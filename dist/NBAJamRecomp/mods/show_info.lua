@@ -10,7 +10,8 @@
 -- as turbo_rules.lua reads it.
 -- Fire: the player on fire is plyrnumonfire (or -1); the baskets in a row are ballnumscored,
 -- for the player ballpnumscored. "FIRE n" shows that count, "ON FIRE" the player on fire.
--- Shown only while the game is in play. The script changes nothing in the game.
+-- Shown only while the game is in play, also on a second screen's Info page (nba.panel).
+-- The script changes nothing in the game.
 mod = {
   name = "Show info",
   description = "Shooting, turbo and on-fire counters for each player on the overlay during play.",
@@ -54,5 +55,7 @@ function on_frame()
     local f = fire == k and "ON FIRE" or (streaker == k and streak > 0 and ("FIRE " .. streak) or "")
     local line = string.format("P%d FG %d/%d %s 3P %d/%d %s %s", k + 1, fm, fa, pct, m3, a3, bar, f)
     nba.text(6, y0 + k * H, line, k < 2 and 0xffffff or 0xffff80)
+    -- the same line on a second screen's Info page (docs/DUALSCREEN.md, D5)
+    nba.panel("P" .. (k + 1), string.format("FG %d/%d 3P %d/%d%s", fm, fa, m3, a3, f ~= "" and (" " .. f) or ""), k < 2 and 0xffffff or 0xffff80)
   end
 end

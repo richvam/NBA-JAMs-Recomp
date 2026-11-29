@@ -284,6 +284,20 @@ public:
 		push_draw(L, d);
 		return 0;
 	}
+	// D5: nba.panel(label, value [, color]): a row on the second screen's Info page
+	static int panel(lua_State *L)
+	{
+		mod_manager *m = mgr(L);
+		if (m->m_panel.size() >= 32) return luaL_error(L, "nba.panel: at most 32 rows in one frame");
+		mod_manager::panel_row r;
+		r.label = luaL_tolstring(L, 1, nullptr); lua_pop(L, 1);
+		if (!lua_isnoneornil(L, 2)) { r.value = luaL_tolstring(L, 2, nullptr); lua_pop(L, 1); }
+		r.color = color_arg(L, 3);
+		if (r.label.size() > 40) r.label.resize(40);
+		if (r.value.size() > 60) r.value.resize(60);
+		m->m_panel.push_back(r);
+		return 0;
+	}
 	static void push_draw(lua_State *L, const mod_draw &d)
 	{
 		mod_manager *m = mgr(L);
@@ -567,7 +581,7 @@ lua_State *mod_manager::new_state(mod_script *mod, bool with_game)
 		{ "rom_write16", mod_api::rom_write16 }, { "rom_write32", mod_api::rom_write32 }, { "rom_find", mod_api::rom_find },
 		{ "read8", mod_api::read8 }, { "write8", mod_api::write8 }, { "read16", mod_api::read16 }, { "write16", mod_api::write16 },
 		{ "read32", mod_api::read32 }, { "write32", mod_api::write32 },
-		{ "press", mod_api::press }, { "input", mod_api::input }, { "hold", mod_api::hold }, { "text", mod_api::text }, { "rect", mod_api::rect }, { "line", mod_api::line },
+		{ "press", mod_api::press }, { "input", mod_api::input }, { "hold", mod_api::hold }, { "text", mod_api::text }, { "rect", mod_api::rect }, { "line", mod_api::line }, { "panel", mod_api::panel },
 		{ nullptr, nullptr },
 	};
 	luaL_newlib(L, api);
@@ -1123,6 +1137,7 @@ void mod_manager::frame()
 {
 	m_frame++;
 	m_draw.clear();
+	m_panel.clear();
 	for (size_t i = 0; i < m_running.size();)
 	{
 		running &r = m_running[i];
@@ -1190,6 +1205,7 @@ void mod_manager::stop()
 	m_press.clear();
 	for (int k = 0; k < 4; k++) { m_hold[k] = 0; m_seen[k] = 0; }
 	m_draw.clear();
+	m_panel.clear();
 	m_mach = nullptr;
 	m_syms.clear();
 	m_syms_loaded = false;
@@ -1261,5 +1277,6 @@ bool mod_manager::load_state(const std::vector<u8> &in, std::string &err, const 
 	m_press = pr;
 	std::copy(seen, seen + 4, m_seen); std::copy(hold, hold + 4, m_hold);
 	m_draw.clear();
+	m_panel.clear();
 	return true;
 }

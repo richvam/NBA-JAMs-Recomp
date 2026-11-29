@@ -1516,6 +1516,9 @@ void app::panel_tick()
 	}
 	ps.online_lines = m_panel_online;
 	ps.desync = ps.net && m_net.desynced();
+	// D5: the Info page, from the running Lua mods' nba.panel rows
+	if (ps.in_game)
+		for (const mod_manager::panel_row &r : m_mods.panel_rows()) ps.info.push_back({ r.label, r.value, r.color });
 	m_panel.set_state(ps);
 	panel_actions();
 #ifdef __ANDROID__

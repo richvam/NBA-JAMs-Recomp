@@ -540,6 +540,9 @@ function on_frame(f)
     nba.rect(1, 2, 30, 40, 0x80112233, true)
     nba.rect(1, 2, 30, 40, 0x00ff00)
     nba.line(0, 0, 9, 4)
+    nba.panel("Score", "45 - 38")
+    nba.panel("Heading")
+    nba.panel("Clock", 12, 0xffff00)
     nba.log("queued")
   end
 end
@@ -578,8 +581,12 @@ end
 		auto at = [&](int x, int y) { return cv.px[size_t(y) * 64 + size_t(x)]; };
 		bool pix = at(1, 2) == 0xff00ff00u && at(30, 41) == 0xff00ff00u && at(5, 5) != 0xff000000u && at(5, 5) != 0xff00ff00u && at(9, 4) == 0xffffffffu && at(0, 0) == 0xffffffffu;
 		CHECK(pix, "draw: the outline, the blended box and both ends of the line land on the overlay canvas");
+		const auto &pr = pmm.panel_rows();
+		CHECK(pr.size() == 3 && pr[0].label == "Score" && pr[0].value == "45 - 38" && pr[1].value.empty() && pr[2].value == "12" && pr[2].color == 0xffffff00u,
+		      "panel: rows for the second screen's Info page, a number as text, a row without a value");
 		pmm.frame();
 		CHECK(pmm.draws().empty(), "draw: the list is emptied before each on_frame (a script draws every frame)");
+		CHECK(pmm.panel_rows().empty(), "panel: the rows are emptied before each on_frame too");
 		// online: only presses for this computer's player, into its own input
 		pmm.stop();
 		pmm.start("nbajamte", *pm);
