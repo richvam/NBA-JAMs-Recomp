@@ -185,7 +185,9 @@ bool panel::draw(unsigned now_ms)
 	// a page without buttons says why
 	std::string note;
 	if (m_page == pp_game && !m_st.in_game) note = "Pick a game on the main screen. Its buttons show here while it runs.";
-	if (m_page == pp_info) note = "Info: score, clock and teams come in a later update.";
+	if (m_page == pp_info && m_st.info.empty())
+		note = m_st.in_game ? "No info for this game yet. Turn on the Panel info mod (Lua mods) for the score and clock, or a mod that adds its own rows."
+		                    : "Score, clock and what Lua mods add show here during a game.";
 	if (!note.empty())
 	{
 		int y = kTop + 14;
@@ -193,6 +195,26 @@ bool panel::draw(unsigned now_ms)
 		{
 			draw_text(cv, 10, y, l, face::list, ink_of(0xffe0e0e0));
 			y += text_h(face::list) + 5;
+		}
+	}
+	if (m_page == pp_info && !m_st.info.empty())
+	{
+		// label on the left, value on the right; a row with no value is a heading
+		int y = kTop + 8;
+		int const lh = text_h(face::list) + 7;
+		for (const panel_info_row &r : m_st.info)
+		{
+			if (y + text_h(face::list) > m_cv.h - kTabH - 4) break;
+			if (r.value.empty())
+				draw_text(cv, 10, y, fit_px(r.label, cv.w - 20, face::list), face::list, ink_of(0xffffc040));
+			else
+			{
+				std::string const v = fit_px(r.value, (cv.w - 20) * 3 / 5, face::list);
+				int const vw = text_w(v, face::list);
+				draw_text(cv, 10, y, fit_px(r.label, cv.w - 30 - vw, face::note), face::note, ink_of(0xffa0a8b8));
+				draw_text(cv, cv.w - 10 - vw, y, v, face::list, ink_of(r.color | 0xff000000u));
+			}
+			y += lh;
 		}
 	}
 	if (m_page == pp_online)

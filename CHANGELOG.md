@@ -12,6 +12,7 @@ Sections, in this order: **Added**, **Changed**, **Fixed**, **Online**, **Known 
 ## Unreleased
 
 ### Added
+- The second screen's Info page, filled by Lua mods: the new Panel info mod shows the score, quarter and clock in all five games, and Show info adds each player's shooting and fire. Mods can add their own rows with nba.panel(label, value, color).
 - The second screen's Online page: your role, the room code while hosting, every player's ping, the input delay and a desync warning, with Online menu and Leave (tap twice) buttons.
 - The second screen's panel has buttons: on the Game page, Pause menu, Screenshot, Save, Load, slot, Reset and Quit (tap twice); on the Video page, Look, Shape, Scaling, Scanlines and Volume. Online, Save, Load and Reset are off, as in the pause menu.
 - Android with two screens: the second screen now shows the panel (a status line and Game, Online, Info and Video pages, filled in by later updates) instead of a test pattern. On a computer, start the program with --panel-window to see the panel in a second window.
