@@ -12,6 +12,7 @@ Sections, in this order: **Added**, **Changed**, **Fixed**, **Online**, **Known 
 ## Unreleased
 
 ### Added
+- Android with two screens: the second screen now shows the panel (a status line and Game, Online, Info and Video pages, filled in by later updates) instead of a test pattern. On a computer, start the program with --panel-window to see the panel in a second window.
 - Android handhelds with two screens, such as the AYN Thor: the game opens on the larger screen, and the other screen shows a test pattern for now (the first step towards a menu panel there). Settings, Screens, "Game on" picks the screen or turns this off; a change applies the next time the app starts. Phones with one screen are unchanged.
 - A log file for bug reports: logs/nbajam_recomp.log in the data folder (the session before is kept as nbajam_recomp.old.log). It holds the version, the system, controllers, games started, Lua script messages and online events (joins, nicknames, address changes, disconnects, desyncs); each file stays under about 512 KB.
 - Frame time display, like MangoHUD, in the menus' lettering and colours: frame rate against the game's own rate, frame time with the longest, emulation time, GPU time and a graph of the last 120 frames. F10 or Settings, Video, "Show frame times".
