@@ -217,7 +217,21 @@ screen make_settings(const settings_state &st)
 	             button(st_touch_reset, "Put them back where they were") };
 	touch.panels = { tc };
 
+#ifdef __ANDROID__
+	// D1: handhelds with two screens (docs/DUALSCREEN.md)
+	tab screens;
+	screens.name = "Screens";
+	panel ds;
+	ds.title = "Two screens";
+	ds.r = { 0.1f, 0.0f, 0.8f, 0.9f };
+	ds.items = { label(st.dual_status.empty() ? "One screen" : st.dual_status),
+	             picker(st_dual_screen, "Game on", { "Larger screen", "This screen", "Other screen", "One screen only" }, st.dual_screen),
+	             label("The other screen gets the panel."), label("A new screen for the game is used"), label("the next time the app starts.") };
+	screens.panels = { ds };
+	s.tabs = { video, sound, game, prog, touch, screens };
+#else
 	s.tabs = { video, sound, game, prog, touch };
+#endif
 	s.fix_focus();
 	return s;
 }
@@ -233,6 +247,7 @@ void show_settings(screen &s, const settings_state &st)
 	sli(st_scanlines, st.scanlines); sli(st_volume, st.volume); sli(st_menu_volume, st.menu_volume);
 	tog(st_menu_music, st.menu_music); tog(st_menu_sounds, st.menu_sounds);
 	pick(st_touch, st.touch_mode); sli(st_touch_size, st.touch_size); sli(st_touch_opacity, st.touch_opacity);
+	pick(st_dual_screen, st.dual_screen);
 }
 
 void read_settings(const screen &s, settings_state &st)
@@ -246,6 +261,7 @@ void read_settings(const screen &s, settings_state &st)
 	sli(st_scanlines, st.scanlines); sli(st_volume, st.volume); sli(st_menu_volume, st.menu_volume);
 	tog(st_menu_music, st.menu_music); tog(st_menu_sounds, st.menu_sounds);
 	pick(st_touch, st.touch_mode); sli(st_touch_size, st.touch_size); sli(st_touch_opacity, st.touch_opacity);
+	pick(st_dual_screen, st.dual_screen);
 }
 
 const std::vector<std::string> &pause_button_names()
