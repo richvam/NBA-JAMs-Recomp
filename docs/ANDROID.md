@@ -45,3 +45,25 @@ The app's folder is `Android/data/io.github.richvam.NBA_JAMs_Recomp/files` on sh
 which a computer sees over USB: `roms/`, `saves/`, `states/`, `mods/`, `nbajam_recomp.ini` and
 `frame_times.log` (Settings, Video, "Log frame times") are there. ROMs are added in the app with
 "Add ROMs" or "Add a ROM folder" (the system file picker; no storage permission).
+
+## Two screens
+
+On handhelds with a second screen (AYN Thor, AYANEO Pocket DS, Retroid Pocket with the
+dual-screen add-on) the game opens on one screen and a touch panel fills the other
+([DUALSCREEN.md](DUALSCREEN.md)). The launcher icon opens `NBAJamActivity$Launcher`, which
+shows nothing: it reads `dual_screen=` from `nbajam_recomp.ini`, opens the game's activity on
+the chosen display and closes. SDL's activity can't be moved once it runs, so a new choice in
+**Settings**, **Screens** applies at the next start. `tools/ci/android_emu_test.sh` starts
+`NBAJamActivity` directly, as before.
+
+No per-device presets: "Larger screen" compares the screens' physical size (pixels / dpi), so
+it doesn't matter which screen a device reports as the built-in one.
+
+| Device | Screens | Expected with "Larger screen" | Checked on the device |
+|---|---|---|---|
+| AYN Thor | 6" top (external display), 3.92" bottom (built-in) | game on top, panel below | not tested |
+| AYANEO Pocket DS | larger top screen, smaller bottom one reported as built-in | game on top, panel below | not tested |
+| Retroid Pocket with the dual-screen add-on | the handheld's screen and the add-on's | game on the larger of the two | not tested |
+
+The log file has a "second screen" line with the panel's size and what the app found.
+

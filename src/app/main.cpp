@@ -1523,6 +1523,14 @@ void app::panel_tick()
 	panel_actions();
 #ifdef __ANDROID__
 	std::lock_guard<std::mutex> l(g_panel_mx);
+	// D6: the second screen goes to the log file, for bug reports from other handhelds
+	static int logged_w = -1, logged_h = -1;
+	if (g_panel_w != logged_w || g_panel_h != logged_h)
+	{
+		logged_w = g_panel_w; logged_h = g_panel_h;
+		if (g_panel_win) SDL_Log("second screen: panel %d x %d (%s)", g_panel_w, g_panel_h, android_dual_status().c_str());
+		else SDL_Log("second screen: none");
+	}
 	if (!g_panel_win) return;
 	m_panel.set_size(g_panel_w, g_panel_h);
 	if (now - m_panel_shown < 33 || !m_panel.draw(now)) return;

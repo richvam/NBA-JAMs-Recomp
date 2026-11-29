@@ -159,6 +159,23 @@ next. On Android they show by default while no controller is connected and hide 
 is; on a computer they are off until switched on. **Settings**, tab **Touch**: Automatic, On or Off, their size and opacity, **Arrange**
 (drag each one where you want it; kept for next time) and back to the default places.
 
+**Two screens** (Android handhelds such as the AYN Thor): the game opens on the larger screen
+and the other one becomes a touch panel with four pages, picked with the tabs at its bottom:
+
+* **Game**: Pause menu or Resume, Screenshot, Save and Load (with save states on in
+  **Settings**, **Program**), the slot, Reset, and Quit (tap twice).
+* **Online**: your role, the room code while hosting, each player's ping, the input delay and
+  a desync warning; **Online menu** from the game list, and **Leave** (tap twice).
+* **Info**: what Lua mods show there. Turn on **Panel info** (Lua mods) for the score, quarter
+  and clock in every game, and **Show info** for each player's shooting on T.E. and SE.
+* **Video**: Look, Shape, Scaling, Scanlines and Volume.
+
+The panel never presses game buttons: the game is played with the device's controls, and
+online, Save, Load and Reset are off as in the pause menu. **Settings**, tab **Screens**,
+"Game on": Larger screen, This screen, Other screen, or One screen only (used the next time
+the app starts). On a computer, `NBAJamRecomp --panel-window` shows the panel in a second
+window.
+
 In a game, by default:
 
 | | Move | Shoot | Pass | Turbo | Start | Coin |
@@ -411,6 +428,7 @@ nothing. To write your own, see [`mods/README.txt`](dist/NBAJamRecomp/mods/READM
 | The program closes by itself (Windows) | It writes a report in the `crashes` folder of its data folder (About shows which folder): a `.txt` and a `.dmp`. Attach both to an issue on GitHub. |
 | A controller does nothing | Open **Controls**: the top line shows the pad the program sees. Select an action and press the button you want. |
 | Android: the new APK does not install over the old one | A test build may be signed with another key than the one you have. Copy `Android/data/io.github.richvam.NBA_JAMs_Recomp/files` to a computer, uninstall, install the new one, and copy the folder back. Releases are all signed with one key and install over each other. |
+| Android, two screens: the game opens on the small screen, or the panel is missing | **Settings**, **Screens**: choose "Other screen" (or "This screen"), then close the app and start it again. The log file (`logs/`) has a "second screen" line that says what the app found; attach it to an issue. |
 | Android: the touch controls are missing | They hide while a controller is connected. **Settings**, **Touch**: set them to On. |
 | I cannot find my saves or settings | Open **About**: the "Data" line shows the folder. |
 | Online: "your ROMs (or Lua mods) are not the same as the host's" | Use the same ROM files. |

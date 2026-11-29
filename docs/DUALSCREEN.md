@@ -5,7 +5,7 @@ menus and game information. Game controls stay on the device's buttons and stick
 game screen stays clear. The mode works in all five games, offline and online. On a phone with one screen,
 nothing changes.
 
-Status: D1 to D5 are built, not yet tested on a device. The rest is planned.
+Status: D1 to D6 are built, not yet tested on a device. The rest is planned.
 
 ## 1. What other projects do (research, November 2026)
 
@@ -120,7 +120,7 @@ Extras that cost little:
 | **D3** (built) | Game page: Pause menu/Resume, Screenshot, Save, Load, Slot, Reset, Quit (a second tap confirms). Video page: Look, Shape, Scaling, Scanlines, Volume. Each runs the code of the pause menu or the F key with the same checks (Save, Load, Reset offline only). The status line shows what a button just did | Pause, states and settings from the panel work in all five games |
 | **D4** (built) | Online page: role and nickname, the room code while hosting, each player's ping, jitter and relay, player count, input delay, a red desync warning (refreshed twice a second). Online menu button from the game list; Leave (two taps) works in the room and in a game. Chat is left for later: the netplay protocol has no chat message, so it needs a new packet that every player must have | Thor vs PC online for a whole game with the panel used throughout: no desync over 30-frame hashes |
 | **D5** (built) | `nba.panel(label, value, color)` in the Lua API: rows for the Info page, cleared each frame like the drawings. `panel_info.lua` (all five games): score, quarter and clock. `show_info.lua` (T.E., SE) adds a row per player. A game with no mod on shows how to turn one on | Rows from a mod show during play in every game |
-| **D6** | Device presets (Thor, AYANEO Pocket DS, Retroid add-on), docs in README §4 and `ANDROID.md`, release | Each preset has been checked on the device, or marked "not tested" |
+| **D6** (built) | No per-model presets: "Larger screen" uses physical size, which covers the Thor, the Pocket DS and the Retroid add-on whichever screen each calls built-in. The device table in `ANDROID.md` marks each "not tested". The second screen's size goes to the log file. README §4 and §7 describe the panel. The release itself is the project owner's step | Each device checked on hardware, or marked "not tested" |
 
 ## 7. Risks
 
