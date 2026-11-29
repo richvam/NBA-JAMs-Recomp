@@ -37,6 +37,9 @@ public class NBAJamActivity extends SDLActivity {
     private int mCopied, mFailed;
 
     public static native void nativeRomsImported(int copied, int failed);
+    // D2: the panel's surface (null when it goes) and its touches; kind 0 down, 1 move, 2 up
+    public static native void nativePanelSurface(android.view.Surface s, int w, int h);
+    public static native void nativePanelTouch(int kind, int id, float x, float y);
 
     // Online play: Wi-Fi drops broadcast packets (the home-network search) unless the app
     // holds a multicast lock; it is held while the app runs
@@ -384,7 +387,7 @@ public class NBAJamActivity extends SDLActivity {
             if (d == null || mPanel != null) return;
             try {
                 mPanel = new android.app.Presentation(mAct, d);
-                mPanel.setContentView(new TestPattern(mPanel.getContext()));
+                mPanel.setContentView(new PanelView(mPanel.getContext()));
                 mPanel.setOnDismissListener(x -> { if (x == mPanel) mPanel = null; });
                 mPanel.show();
             } catch (Exception e) {   // the display was removed meanwhile, or the system refused
@@ -398,45 +401,43 @@ public class NBAJamActivity extends SDLActivity {
         @Override public void onDisplayChanged(int id) { update(); }
     }
 
-    // D1's test pattern: colour bars, a grid, the display's size, and a dot under each finger
-    static final class TestPattern extends android.view.View {
-        private final android.graphics.Paint mPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-        private final float[] mX = new float[10], mY = new float[10];
-        private int mN, mTaps;
+    // D2: the panel's surface. Native code draws into it (src/app/panel.cpp) and gets every
+    // touch, as fractions of the panel, through a queue the main loop reads once a frame.
+    static final class PanelView extends android.view.SurfaceView implements android.view.SurfaceHolder.Callback {
+        PanelView(Context c) {
+            super(c);
+            getHolder().addCallback(this);
+            setFocusable(true);
+        }
 
-        TestPattern(Context c) { super(c); setFocusable(true); }
+        @Override public void surfaceCreated(android.view.SurfaceHolder h) { }
+        @Override public void surfaceChanged(android.view.SurfaceHolder h, int format, int w, int ht) { nativePanelSurface(h.getSurface(), w, ht); }
+        // returns only once native code has let go of the surface (it holds a lock while drawing)
+        @Override public void surfaceDestroyed(android.view.SurfaceHolder h) { nativePanelSurface(null, 0, 0); }
 
         @Override
         public boolean onTouchEvent(android.view.MotionEvent e) {
+            float w = Math.max(1, getWidth()), h = Math.max(1, getHeight());
             int a = e.getActionMasked();
-            if (a == android.view.MotionEvent.ACTION_DOWN || a == android.view.MotionEvent.ACTION_POINTER_DOWN) mTaps++;
-            mN = a == android.view.MotionEvent.ACTION_UP || a == android.view.MotionEvent.ACTION_CANCEL ? 0 : Math.min(10, e.getPointerCount());
-            for (int k = 0; k < mN; k++) { mX[k] = e.getX(k); mY[k] = e.getY(k); }
-            if (a == android.view.MotionEvent.ACTION_POINTER_UP) mN = 0;
-            invalidate();
-            return true;
-        }
-
-        @Override
-        protected void onDraw(android.graphics.Canvas c) {
-            int w = getWidth(), h = getHeight();
-            int[] bars = { 0xffffffff, 0xffffff00, 0xff00ffff, 0xff00ff00, 0xffff00ff, 0xffff0000, 0xff0000ff, 0xff000000 };
-            for (int k = 0; k < bars.length; k++) {
-                mPaint.setColor(bars[k]);
-                c.drawRect(w * k / (float) bars.length, 0, w * (k + 1) / (float) bars.length, h / 3f, mPaint);
+            switch (a) {
+                case android.view.MotionEvent.ACTION_DOWN:
+                case android.view.MotionEvent.ACTION_POINTER_DOWN:
+                case android.view.MotionEvent.ACTION_UP:
+                case android.view.MotionEvent.ACTION_POINTER_UP: {
+                    int k = e.getActionIndex();
+                    boolean down = a == android.view.MotionEvent.ACTION_DOWN || a == android.view.MotionEvent.ACTION_POINTER_DOWN;
+                    nativePanelTouch(down ? 0 : 2, e.getPointerId(k), e.getX(k) / w, e.getY(k) / h);
+                    break;
+                }
+                case android.view.MotionEvent.ACTION_MOVE:
+                    for (int k = 0; k < e.getPointerCount(); k++) nativePanelTouch(1, e.getPointerId(k), e.getX(k) / w, e.getY(k) / h);
+                    break;
+                case android.view.MotionEvent.ACTION_CANCEL:
+                    // lifted outside the panel: never a choice
+                    for (int k = 0; k < e.getPointerCount(); k++) nativePanelTouch(2, e.getPointerId(k), -1, -1);
+                    break;
             }
-            mPaint.setColor(0xff101018);
-            c.drawRect(0, h / 3f, w, h, mPaint);
-            mPaint.setColor(0xff404050);
-            mPaint.setStrokeWidth(1);
-            for (int x = 0; x < w; x += 40) c.drawLine(x, h / 3f, x, h, mPaint);
-            for (int y = h / 3; y < h; y += 40) c.drawLine(0, y, w, y, mPaint);
-            mPaint.setColor(0xffffffff);
-            mPaint.setTextSize(h / 16f);
-            c.drawText("NBA JAM Recomp - second screen test (D1)", 20, h / 3f + h / 10f, mPaint);
-            c.drawText(w + " x " + h + "   taps: " + mTaps, 20, h / 3f + h / 5f, mPaint);
-            mPaint.setColor(0xffff8000);
-            for (int k = 0; k < mN; k++) c.drawCircle(mX[k], mY[k], h / 14f, mPaint);
+            return true;
         }
     }
 
