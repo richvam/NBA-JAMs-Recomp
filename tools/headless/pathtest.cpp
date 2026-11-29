@@ -47,6 +47,26 @@ int main()
 	CHECK(get(user / "mods" / "quarter_length.lua") == "edited by the user", "a script the user edited is never overwritten");
 	CHECK(fs::exists(user / "mods" / "new_mod.lua"), "a script added by a new version is copied");
 	CHECK(!fs::exists(user / "README.txt"), "program documentation is not copied");
+	// an unedited earlier shipped version (on shipped_history.lst) is replaced by the new one;
+	// an edited one stays, also in lib/
+	{
+		auto hex = [](uint64_t h) { char b[17]; snprintf(b, sizeof b, "%016llx", (unsigned long long)h); return std::string(b); };
+		put(user / "mods" / "panel_info.lua", "shipped v1\r\n");
+		put(user / "mods" / "lib" / "jam.lua", "lib v1");
+		put(root / "v1.lua", "shipped v1\n");          // the same text with Unix line ends: the same hash
+		put(root / "lib_v1.lua", "lib v1");
+		put(exe / "mods" / "panel_info.lua", "shipped v2");
+		put(exe / "mods" / "lib" / "jam.lua", "lib v2");
+		put(exe / "mods" / "shipped_history.lst", "# history\npanel_info.lua " + hex(shipped_hash((root / "v1.lua").string())) +
+		                                          "\nlib/jam.lua " + hex(shipped_hash((root / "lib_v1.lua").string())) + "\n");
+		CHECK(shipped_hash((user / "mods" / "panel_info.lua").string()) == shipped_hash((root / "v1.lua").string()), "the hash leaves carriage returns out");
+		seed_data_dir(p);
+		CHECK(get(user / "mods" / "panel_info.lua") == "shipped v2", "an earlier shipped version nobody edited is updated");
+		CHECK(get(user / "mods" / "lib" / "jam.lua") == "lib v2", "the same for a library in lib/");
+		CHECK(get(user / "mods" / "quarter_length.lua") == "edited by the user", "an edited script still stays");
+		CHECK(!fs::exists(user / "mods" / "shipped_history.lst"), "the history list itself is not copied");
+		fs::remove(exe / "mods" / "panel_info.lua"); fs::remove_all(exe / "mods" / "lib"); fs::remove(exe / "mods" / "shipped_history.lst");
+	}
 	fs::remove_all(user);
 
 	// ---- an old setup next to the executable ----
