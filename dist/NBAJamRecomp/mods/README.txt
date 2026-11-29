@@ -28,7 +28,7 @@ nothing in an online game (it says so in the log); all the others run online too
   hitboxes.lua       T.E., SE                the game's collision boxes on the overlay.
   no_select_timer.lua all five                no countdown on team select (and initials).
   operator_settings.lua T.E., SE                the service menu adjustments, as options.
-  panel_info.lua     all five                second screen: box score (T.E., SE), clock.
+  panel_info.lua     all five                second screen: box score (not 1993), clock.
   practice.lua       all five                the game clock and shot clock stand still.
   quarter_length.lua all five                the length of a quarter.
   random_matchup.lua T.E., SE                random teams and player pairs. Not online.
@@ -187,6 +187,9 @@ Symbols
 -------
   nba.sym("name")              the bit address of a name from the game's source, for the
                                revision that is running, or nil.
+  nba.sym_name(address)        the name of a symbol at that address, or nil; where several
+                               share it, one in capital letters (an image's label, such as
+                               the name picture PIPPEN) is preferred.
 They come from mods/sym/<game>_<crc>.lua, where <crc> is the CRC-32 of the program ROM, so
 a symbol file is only used on the exact revision it was made from. For a game built from
 its source the file is made by tools/map2sym.py from the assembler's .map; it holds names
