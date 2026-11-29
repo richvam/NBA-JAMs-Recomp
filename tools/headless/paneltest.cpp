@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <string>
 #include <thread>
+#include <vector>
 
 static int g_run = 0, g_fail = 0;
 #define CHECK(c, what) do { g_run++; if (c) printf("ok   %s\n", what); else { g_fail++; printf("FAIL %s\n", what); } } while (0)
@@ -69,6 +70,40 @@ int main(int argc, char **argv)
 	while (q.push({})) pushed++;
 	CHECK(pushed == 256, "a full queue refuses more");
 
+	// D3: the Game and Video pages' buttons become actions
+	auto press = [&](panel_action a) {
+		int bx, by, bw, bh;
+		p.draw(0);
+		if (!p.button_rect(a, bx, by, bw, bh)) return false;
+		tap(p, 9, (bx + bw / 2.0f) / p.image().w, (by + bh / 2.0f) / p.image().h);
+		return true;
+	};
+	int bx, by, bw, bh;
+	tab_centre(p, pp_game, x, y); tap(p, 1, x, y);
+	CHECK(!p.button_rect(pa_pause, bx, by, bw, bh), "no game running: the Game page has no buttons");
+	panel_state st;
+	st.in_game = true; st.states = true; st.look = "CRT"; st.shape = "Original 4:3"; st.scaling = "Fit";
+	p.set_state(st);
+	p.take_actions();
+	CHECK(press(pa_pause) && p.take_actions() == std::vector<panel_action>{ pa_pause }, "Pause menu sends its action");
+	CHECK(press(pa_load) && p.take_actions().empty(), "Load does nothing while the slot is empty");
+	st.slot_info[0] = "12:30"; p.set_state(st);
+	CHECK(press(pa_load) && p.take_actions() == std::vector<panel_action>{ pa_load }, "Load works once the slot has a state");
+	press(pa_quit);
+	CHECK(p.take_actions().empty(), "the first tap on Quit only asks");
+	press(pa_quit);
+	CHECK(p.take_actions() == std::vector<panel_action>{ pa_quit }, "the second tap on Quit quits");
+	press(pa_quit); press(pa_shot);
+	press(pa_quit);
+	CHECK(p.take_actions() == std::vector<panel_action>{ pa_shot }, "another button in between cancels the question");
+	p.take_actions();
+	st.online = true; st.states = false; p.set_state(st);
+	CHECK(press(pa_reset) && p.take_actions().empty(), "online: Reset is off");
+	CHECK(press(pa_save) && p.take_actions().empty(), "online: Save is off");
+	tab_centre(p, pp_video, x, y); tap(p, 1, x, y);
+	CHECK(press(pa_look) && press(pa_volume_up) && p.take_actions() == (std::vector<panel_action>{ pa_look, pa_volume_up }), "the Video page sends its actions");
+	st.online = false; st.states = true; p.set_state(st);
+	tab_centre(p, pp_game, x, y); tap(p, 1, x, y);
 	p.set_status("In a game: NBA JAM T.E.");
 	p.draw(48);
 	if (argc > 1)

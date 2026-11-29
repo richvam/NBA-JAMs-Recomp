@@ -8,6 +8,7 @@
 #include <atomic>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 struct panel_touch
 {
@@ -46,6 +47,26 @@ private:
 
 enum panel_page { pp_game, pp_online, pp_info, pp_video, pp_count };
 
+// What a panel button asks the app to do (D3). Each is something the pause menu or a key
+// already does, so the app runs the same code; none is game input.
+enum panel_action
+{
+	pa_none, pa_pause, pa_resume, pa_shot, pa_save, pa_load, pa_slot, pa_reset, pa_quit,
+	pa_look, pa_shape, pa_scaling, pa_scanlines, pa_volume_down, pa_volume_up,
+};
+
+// What the app tells the panel each frame, to draw the pages
+struct panel_state
+{
+	bool in_game = false, paused = false, online = false;
+	bool states = false;            // save states are on and the game is offline
+	int slot = 0;                   // 0..2
+	std::string slot_info[3];       // when each slot was saved, "" empty
+	std::string look, shape, scaling;
+	int scanlines = 60, volume = 80;   // percent
+	bool operator==(const panel_state &) const = default;
+};
+
 class panel
 {
 public:
@@ -54,6 +75,9 @@ public:
 	void set_size(int px_w, int px_h);
 	// one line at the top: what the main screen is doing ("In a game: NBA JAM T.E.")
 	void set_status(const std::string &s);
+	void set_state(const panel_state &st);
+	// the buttons tapped since the last call, oldest first
+	std::vector<panel_action> take_actions();
 	void touch(const panel_touch &t);
 	// redraws when something changed; true when the picture is new
 	bool draw(unsigned now_ms);
@@ -63,13 +87,23 @@ public:
 	static const char *page_name(panel_page p);
 	// where a page's tab is, in picture pixels (for tests)
 	void tab_rect(panel_page p, int &x, int &y, int &w, int &h) const;
+	// where a button of the page on show is, from the last draw; false when it is not there
+	bool button_rect(panel_action a, int &x, int &y, int &w, int &h) const;
 private:
 	canvas m_cv;
 	std::string m_status;
 	panel_page m_page = pp_game;
-	int m_pressed = -1;          // the tab under a finger, -1 none
+	panel_state m_st;
+	struct hit { int x, y, w, h, id; bool enabled; };   // id: a panel_action, or kTab + page
+	std::vector<hit> m_hits;     // what can be tapped, from the last draw
+	std::vector<panel_action> m_actions;
+	bool m_confirm_quit = false; // Quit was tapped once: the next tap on it quits
+	static constexpr int kTab = 1000;
+	int m_pressed = -1;          // the hit id under a finger, -1 none
 	long long m_finger = -1;     // the finger that pressed it
 	int m_taps = 0;
 	bool m_dirty = true;
-	int tab_at(float fx, float fy) const;
+	int hit_at(float fx, float fy) const;
+	void layout();
+	void button(int col, int row, int cols, panel_action a, const std::string &label, bool enabled);
 };
