@@ -102,6 +102,45 @@ int main(int argc, char **argv)
 	CHECK(press(pa_save) && p.take_actions().empty(), "online: Save is off");
 	tab_centre(p, pp_video, x, y); tap(p, 1, x, y);
 	CHECK(press(pa_look) && press(pa_volume_up) && p.take_actions() == (std::vector<panel_action>{ pa_look, pa_volume_up }), "the Video page sends its actions");
+	// D4: the Online page
+	{
+		panel q;
+		q.set_size(1240, 1080);
+		panel_state o;
+		float ox, oy;
+		q.tab_rect(pp_online, bx, by, bw, bh);
+		ox = (bx + bw / 2.0f) / q.image().w; oy = (by + bh / 2.0f) / q.image().h;
+		tap(q, 1, ox, oy);
+		auto qpress = [&](panel_action a) {
+			q.draw(0);
+			if (!q.button_rect(a, bx, by, bw, bh)) return false;
+			tap(q, 9, (bx + bw / 2.0f) / q.image().w, (by + bh / 2.0f) / q.image().h);
+			return true;
+		};
+		q.set_state(o);
+		CHECK(qpress(pa_online_menu) && q.take_actions().empty(), "Online menu is off away from the game list");
+		o.at_menu = true; q.set_state(o);
+		CHECK(qpress(pa_online_menu) && q.take_actions() == std::vector<panel_action>{ pa_online_menu }, "Online menu opens from the game list");
+		o.net = 1; o.online_lines = { "Hosting as Pocket", "Code: 7KQ2-M9", "Player 2: 41 ms" }; q.set_state(o);
+		CHECK(!q.button_rect(pa_online_menu, bx, by, bw, bh), "in a room: no Online menu button");
+		qpress(pa_leave);
+		CHECK(q.take_actions().empty(), "the first tap on Leave only asks");
+		qpress(pa_leave);
+		CHECK(q.take_actions() == std::vector<panel_action>{ pa_leave }, "the second tap leaves");
+		o.net = 2; o.desync = true; o.online_lines.push_back("DESYNC: restart the online game"); q.set_state(o);
+		q.draw(0);
+		if (argc > 1)
+		{
+			std::string f = std::string(argv[1]) + "/panel_online.ppm";
+			if (FILE *out = fopen(f.c_str(), "wb"))
+			{
+				const canvas &c = q.image();
+				fprintf(out, "P6\n%d %d\n255\n", c.w, c.h);
+				for (uint32_t v : c.px) { unsigned char b[3] = { (unsigned char)(v >> 16), (unsigned char)(v >> 8), (unsigned char)v }; fwrite(b, 1, 3, out); }
+				fclose(out);
+			}
+		}
+	}
 	st.online = false; st.states = true; p.set_state(st);
 	tab_centre(p, pp_game, x, y); tap(p, 1, x, y);
 	p.set_status("In a game: NBA JAM T.E.");

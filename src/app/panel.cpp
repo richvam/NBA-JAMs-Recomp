@@ -32,7 +32,7 @@ void panel::set_status(const std::string &s)
 void panel::set_state(const panel_state &st)
 {
 	if (st == m_st) return;
-	if (!st.in_game) m_confirm_quit = false;
+	if (!st.in_game && !st.net) m_confirm = pa_none;
 	m_st = st;
 	m_dirty = true;
 	layout();
@@ -90,6 +90,11 @@ void panel::layout()
 		button(1, 2, 2, pa_reset, "", !s.online);
 		button(0, 3, 1, pa_quit, "", true);
 	}
+	else if (m_page == pp_online)
+	{
+		if (s.net) button(0, 3, 1, pa_leave, "", true);
+		else button(0, 3, 1, pa_online_menu, "", s.at_menu);
+	}
 	else if (m_page == pp_video)
 	{
 		button(0, 0, 2, pa_look, "", true);
@@ -132,16 +137,16 @@ void panel::touch(const panel_touch &t)
 			m_finger = -1;
 			m_dirty = true;
 			if (id < 0) break;
-			if (id >= kTab) { m_page = panel_page(id - kTab); m_confirm_quit = false; layout(); break; }
-			if (id == pa_quit && !m_confirm_quit) { m_confirm_quit = true; break; }   // a second tap quits
-			m_confirm_quit = false;
+			if (id >= kTab) { m_page = panel_page(id - kTab); m_confirm = pa_none; layout(); break; }
+			if ((id == pa_quit || id == pa_leave) && m_confirm != id) { m_confirm = id; break; }   // a second tap does it
+			m_confirm = pa_none;
 			m_actions.push_back(panel_action(id));
 			break;
 		}
 	}
 }
 
-static std::string label_of(panel_action a, const panel_state &s, bool confirm_quit)
+static std::string label_of(panel_action a, const panel_state &s, int confirm)
 {
 	switch (a)
 	{
@@ -152,13 +157,15 @@ static std::string label_of(panel_action a, const panel_state &s, bool confirm_q
 		case pa_load: return "Load";
 		case pa_slot: return "Slot " + std::to_string(s.slot + 1) + (s.slot_info[s.slot].empty() ? ": empty" : ": " + s.slot_info[s.slot]);
 		case pa_reset: return "Reset";
-		case pa_quit: return confirm_quit ? "Tap again to quit" : s.online ? "Leave online game" : "Quit game";
+		case pa_quit: return confirm == pa_quit ? "Tap again to quit" : s.online ? "Leave online game" : "Quit game";
 		case pa_look: return "Look: " + s.look;
 		case pa_shape: return "Shape: " + s.shape;
 		case pa_scaling: return "Scaling: " + s.scaling;
 		case pa_scanlines: return "Scanlines " + std::to_string(s.scanlines) + "%";
 		case pa_volume_down: return "Volume -";
 		case pa_volume_up: return "Volume + (" + std::to_string(s.volume) + "%)";
+		case pa_online_menu: return s.at_menu ? "Online menu" : "Online menu (from the game list)";
+		case pa_leave: return confirm == pa_leave ? "Tap again to leave" : s.net == 2 ? "Leave the online game" : "Leave the room";
 		default: return "";
 	}
 }
@@ -178,7 +185,6 @@ bool panel::draw(unsigned now_ms)
 	// a page without buttons says why
 	std::string note;
 	if (m_page == pp_game && !m_st.in_game) note = "Pick a game on the main screen. Its buttons show here while it runs.";
-	if (m_page == pp_online) note = "Online: room, players, pings and chat come in a later update.";
 	if (m_page == pp_info) note = "Info: score, clock and teams come in a later update.";
 	if (!note.empty())
 	{
@@ -189,16 +195,27 @@ bool panel::draw(unsigned now_ms)
 			y += text_h(face::list) + 5;
 		}
 	}
+	if (m_page == pp_online)
+	{
+		int y = kTop + 8;
+		int const bottom = m_cv.h - kTabH - (m_cv.h - kTop - kTabH - kGap) / 4 - 2;
+		for (size_t i = 0; i < m_st.online_lines.size() && y + text_h(face::note) < bottom; i++)
+		{
+			bool const warn = m_st.desync && i + 1 == m_st.online_lines.size();
+			draw_text(cv, 10, y, fit_px(m_st.online_lines[i], cv.w - 20, face::note), face::note, ink_of(warn ? 0xffff6060 : i == 0 ? 0xffffc040 : 0xffe0e0e0));
+			y += text_h(face::note) + 6;
+		}
+	}
 	for (const hit &b : m_hits)
 	{
 		bool const tab = b.id >= kTab;
 		bool const current = tab && b.id - kTab == m_page;
 		uint32_t bg = !b.enabled ? 0xff141820 : b.id == m_pressed ? 0xff3a5a90 : current ? 0xff2a3a58 : tab ? 0xff182030 : 0xff22304a;
-		if (b.id == pa_quit && m_confirm_quit) bg = b.id == m_pressed ? 0xffb04040 : 0xff803030;
+		if (b.id == m_confirm) bg = b.id == m_pressed ? 0xffb04040 : 0xff803030;
 		cv.fill(b.x, b.y, b.w, b.h, bg);
 		cv.frame(b.x, b.y, b.w, b.h, b.enabled ? 0xff40506c : 0xff262c38);
 		if (current) cv.fill(b.x + 1, b.y, b.w - 2, 3, 0xffffc040);
-		std::string const t = fit_px(tab ? page_name(panel_page(b.id - kTab)) : label_of(panel_action(b.id), m_st, m_confirm_quit), b.w - 8, face::list);
+		std::string const t = fit_px(tab ? page_name(panel_page(b.id - kTab)) : label_of(panel_action(b.id), m_st, m_confirm), b.w - 8, face::list);
 		uint32_t const ink = !b.enabled ? 0xff505868 : current || !tab ? 0xffffffff : 0xffa0a8b8;
 		draw_text(cv, b.x + (b.w - text_w(t, face::list)) / 2, b.y + (b.h - text_h(face::list)) / 2, t, face::list, ink_of(ink));
 	}

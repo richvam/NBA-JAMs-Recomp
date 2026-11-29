@@ -477,6 +477,9 @@ private:
 	void panel_tick();
 	void panel_actions();                     // D3: the panel's buttons, run between frames
 	int m_panel_slots_for = -1;               // the game whose slots the panel has read
+	unsigned m_panel_online_at = 0;           // D4: when the Online page's lines were made
+	int m_panel_online_net = -1;
+	std::vector<std::string> m_panel_online;
 	void next_look();
 	void next_scaling();
 	void next_shape();
@@ -1485,6 +1488,34 @@ void app::panel_tick()
 	ps.scaling = view_scaling_name(m_cfg.scaling);
 	ps.scanlines = int(m_cfg.scan_strength * 100 + 0.5f);
 	ps.volume = int(m_cfg.volume * 100 + 0.5f);
+	// D4: the Online page, from what the lobby screen shows; worked out twice a second
+	ps.at_menu = m_screen == screen::menu;
+	ps.net = !m_net.active() ? 0 : m_net_game && m_mach ? 2 : 1;
+	if (now - m_panel_online_at >= 500 || ps.net != m_panel_online_net)
+	{
+		m_panel_online_at = now;
+		m_panel_online_net = ps.net;
+		m_panel_online.clear();
+		if (!ps.net) m_panel_online = { "Not online", "Host or join from the Online menu.", "Up to four players, on any mix of devices." };
+		else
+		{
+			const bool host = m_net.role() == netplay::mode::host;
+			m_panel_online.push_back((host ? std::string("Hosting as ") : "Player " + std::to_string(m_net.local_slot() + 1) + ": ") + m_net.name_of(m_net.local_slot()));
+			if (host && ps.net == 1)
+			{
+				std::string code;
+				net_code_note(code);
+				if (!code.empty()) m_panel_online.push_back("Code: " + code);
+			}
+			for (const netplay::link_info &l : m_net.links())
+				m_panel_online.push_back(m_net.name_of(l.slot) + ": " + std::to_string(l.ping) + " ms" + (l.jitter > 4 ? " (+/-" + std::to_string(l.jitter) + ")" : "") + (l.relayed ? ", relayed" : ""));
+			if (m_net.links().empty() && !host) m_panel_online.push_back("Ping: " + std::to_string(m_net.ping_ms()) + " ms");
+			m_panel_online.push_back("Players: " + std::to_string(m_net.players()) + "   Input delay: " + std::to_string(m_net.delay()) + " frames");
+			if (m_net.desynced()) m_panel_online.push_back("DESYNC: restart the online game");
+		}
+	}
+	ps.online_lines = m_panel_online;
+	ps.desync = ps.net && m_net.desynced();
 	m_panel.set_state(ps);
 	panel_actions();
 #ifdef __ANDROID__
@@ -1570,6 +1601,12 @@ void app::panel_actions()
 			case pa_scanlines: next_scanlines(); video = true; break;
 			case pa_volume_down: change_volume(-1); video = true; break;
 			case pa_volume_up: change_volume(1); video = true; break;
+			case pa_online_menu: if (m_screen == screen::menu && !m_net.active()) open_online(); break;
+			case pa_leave:
+				// as Leave in the lobby, and Quit in the pause menu of an online game
+				if (m_net_game && m_mach) stop_game();
+				else if (m_net.active()) { m_net.stop(); if (m_screen == screen::net_lobby) m_screen = screen::net_menu; }
+				break;
 			default: break;
 		}
 	}
