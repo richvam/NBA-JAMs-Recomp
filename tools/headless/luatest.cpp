@@ -396,7 +396,7 @@ assert(nba.include("lib/loop_a.lua") ~= nil, "libraries that include each other 
 		const unsigned at = 0xff800000u + 200 * 16;
 		char tbl[512];
 		snprintf(tbl, sizeof tbl, "return {\n  scores = 0x010F2F30,\n  found = { addr = 0x01001000, pattern = { 0x09E0, -1, 0x2222 }, at = 0x%08X },\n"
-		                          "  wrong = { addr = 0x01002000, pattern = { 0x09E0, 0x5555 }, at = 0x%08X },\n  [\"odd name\"] = 0x10,\n}\n", at, at);
+		                          "  wrong = { addr = 0x01002000, pattern = { 0x09E0, 0x5555 }, at = 0x%08X },\n  [\"odd name\"] = 0x10,\n  pippen_x = 0xFFC3AE40, PIPPEN = 0xFFC3AE40, zz = 0xFFC3AE40,\n}\n", at, at);
 		write_file(sd / "sym" / ("nbajamte_" + std::string(crc) + ".lua"), tbl);
 		write_file(sd / "sym" / "nbajamte_00000000.lua", "return { scores = 1 }\n");
 		write_file(sd / "symuser.lua", R"(
@@ -406,6 +406,8 @@ function on_load()
   assert(nba.sym("found") == 0x01001000, "entry whose pattern is in the ROM")
   assert(nba.sym("wrong") == nil, "entry whose pattern is not in the ROM is left out")
   assert(nba.sym("odd name") == 0x10 and nba.sym("nothing") == nil, "any name; unknown is nil")
+  assert(nba.sym_name(0x010F2F30) == "scores" and nba.sym_name(0x12345678) == nil, "sym_name: the name at an address")
+  assert(nba.sym_name(0xFFC3AE40) == "PIPPEN", "sym_name: an image label in capitals wins over another name there")
   nba.log("symbols ok")
 end
 )");

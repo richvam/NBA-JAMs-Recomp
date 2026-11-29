@@ -187,7 +187,8 @@ int main(int argc, char **argv)
 		b.rows = { { "FG'S", { "5/9", "8/14", "4/13", "2/14" } }, { "3 PTS", { "0/2", "0/1", "0/0", "1/7" } },
 		           { "POINTS", { "10", "16", "8", "5" } }, { "DUNKS", { "0", "5", "1", "0" } },
 		           { "ASSISTS", { "0", "0", "3", "3" } }, { "STEALS", { "0", "4", "7", "1" } },
-		           { "BLOCKS", { "2", "8", "0", "2" } }, { "REBNDS", { "0/1", "2/4", "1/3", "1/3" } } };
+		           { "BLOCKS", { "2", "8", "0", "2" } }, { "REBNDS", { "0/1", "2/4", "1/3", "1/3" } },
+		           { "INJURED", { "3", "9", "5", "8" }, true }, { "TRNOVR", { "3", "6", "1", "2" }, true } };
 		q.set_state(o);
 		CHECK(q.draw(0), "the box score draws");
 		// green under Rodman's 16 points: somewhere right of the middle of the blue panel
@@ -200,6 +201,14 @@ int main(int argc, char **argv)
 				if (((v >> 8) & 0xff) > 0xc0 && ((v >> 16) & 0xff) < 0x80 && (v & 0xff) < 0xa0) { green = true; break; }
 			}
 		CHECK(green, "the better teammate's number is green");
+		bool red = false;
+		for (int yy = 60; yy < c.h - 40 && !red; yy++)
+			for (int xx = c.w / 4; xx < c.w / 2; xx++)
+			{
+				uint32_t v = c.px[size_t(yy) * c.w + xx];
+				if (((v >> 16) & 0xff) > 0xe0 && ((v >> 8) & 0xff) < 0x70 && (v & 0xff) < 0x70) { red = true; break; }
+			}
+		CHECK(red, "ten rows fit, and the larger number of a low row (injuries, turnovers) is red");
 		if (argc > 1)
 		{
 			std::string f = std::string(argv[1]) + "/panel_box.ppm";

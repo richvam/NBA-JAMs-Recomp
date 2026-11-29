@@ -477,6 +477,20 @@ public:
 		if (it == t.end()) lua_pushnil(L); else lua_pushinteger(L, lua_Integer(it->second));
 		return 1;
 	}
+	// nba.sym_name(addr): the name of a symbol at that address, or nil. Where several share
+	// it, a name of capital letters alone is preferred (an image's label, e.g. "PIPPEN").
+	static int sym_name(lua_State *L)
+	{
+		u32 const a = u32(luaL_checkinteger(L, 1));
+		mod_manager *m = mgr(L);
+		if (!m || !m->m_mach) return luaL_error(L, "nba.sym_name: no game is running");
+		std::string best;
+		auto caps = [](const std::string &n) { for (char c : n) if (!((c >= 'A' && c <= 'Z') || c == '_')) return false; return !n.empty(); };
+		for (const auto &kv : m->symbols())
+			if (kv.second == a && (best.empty() || (caps(kv.first) && !caps(best)))) best = kv.first;
+		if (best.empty()) lua_pushnil(L); else lua_pushstring(L, best.c_str());
+		return 1;
+	}
 	static int rom_size(lua_State *L) { lua_pushinteger(L, lua_Integer(rom(L).size() / 2)); return 1; }
 	static int rom_read16(lua_State *L) { size_t w = rom_word(L, 1); lua_pushinteger(L, rw(rom(L), w)); return 1; }
 	static int rom_read32(lua_State *L)
@@ -618,7 +632,7 @@ lua_State *mod_manager::new_state(mod_script *mod, bool with_game)
 	lua_setfield(L, LUA_REGISTRYINDEX, "nba_mod");
 
 	static const luaL_Reg api[] = {
-		{ "log", mod_api::log }, { "option", mod_api::option }, { "frame", mod_api::frame }, { "include", mod_api::include }, { "sym", mod_api::sym }, { "save", mod_api::save }, { "load", mod_api::load }, { "date", mod_api::date },
+		{ "log", mod_api::log }, { "option", mod_api::option }, { "frame", mod_api::frame }, { "include", mod_api::include }, { "sym", mod_api::sym }, { "sym_name", mod_api::sym_name }, { "save", mod_api::save }, { "load", mod_api::load }, { "date", mod_api::date },
 		{ "rom_size", mod_api::rom_size }, { "rom_read16", mod_api::rom_read16 }, { "rom_read32", mod_api::rom_read32 },
 		{ "rom_write16", mod_api::rom_write16 }, { "rom_write32", mod_api::rom_write32 }, { "rom_find", mod_api::rom_find },
 		{ "read8", mod_api::read8 }, { "write8", mod_api::write8 }, { "read16", mod_api::read16 }, { "write16", mod_api::write16 },
