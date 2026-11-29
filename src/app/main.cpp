@@ -475,6 +475,13 @@ private:
 	unsigned m_panel_shown = 0;               // when the panel's picture was last sent out
 	bool m_panel_held = false;                // the mouse is down in the panel window
 	void panel_tick();
+	void panel_actions();                     // D3: the panel's buttons, run between frames
+	int m_panel_slots_for = -1;               // the game whose slots the panel has read
+	void next_look();
+	void next_scaling();
+	void next_shape();
+	void next_scanlines();
+	void change_volume(int dir);
 	bool panel_event(const SDL_Event &e);     // true: the event was the panel window's
 	std::string m_hud_key;                 // what the touch layer last drawn showed
 	bool touch_shown() const;
@@ -949,6 +956,44 @@ bool app::use_overlay(const std::string &name)
 
 // F8: black -> blurred picture -> each overlay in overlays/ -> black. An overlay that cannot
 // be read is skipped with a message in the log.
+// F4 to F7, - and +, and the panel's Video page (D3)
+void app::next_look()
+{
+	m_cfg.shader = (m_cfg.shader + 1) % kNumShaders;
+	m_guard.reset();    // the player's choice: measured again from it
+	message(std::string("Video: ") + shader_name(m_cfg.shader) + (m_gl.ok() ? "" : " (no OpenGL: approximate)"));
+}
+
+void app::next_scaling()
+{
+	m_cfg.scaling = view_scaling((int(m_cfg.scaling) + 1) % 3);
+	say_view(true);
+}
+
+void app::next_shape()
+{
+	// Widescreen is only offered on a game that really draws a wider picture (W3):
+	// Tournament Edition 4.0 and Special Edition. On the others F7 goes between
+	// Original 4:3 and Stretch; calling a 4:3 picture "Widescreen" would be a lie.
+	const bool wide_ok = m_wide_possible;
+	if (m_cfg.shape == view_shape::original) m_cfg.shape = wide_ok ? view_shape::widescreen : view_shape::stretch;
+	else if (m_cfg.shape == view_shape::widescreen) m_cfg.shape = view_shape::stretch;
+	else m_cfg.shape = view_shape::original;
+	say_view(false);
+}
+
+void app::next_scanlines()
+{
+	m_cfg.scan_strength = m_cfg.scan_strength >= 0.95f ? 0.2f : m_cfg.scan_strength + 0.2f;
+	message("Scanline strength: " + std::to_string(int(m_cfg.scan_strength * 100 + 0.5f)) + "%");
+}
+
+void app::change_volume(int dir)
+{
+	m_cfg.volume = std::clamp(m_cfg.volume + 0.1f * float(dir), 0.0f, 1.0f);
+	message("Volume " + std::to_string(int(m_cfg.volume * 100 + 0.5f)) + "%", 1200);
+}
+
 void app::next_side_fill()
 {
 	if (!m_gl.ok()) { m_cfg.side_fill = 0; message("Sides: need OpenGL (black)", 4000); return; }
@@ -1394,39 +1439,16 @@ void app::poll_events()
 					message(m_cfg.perf_hud ? "Frame times: shown" : "Frame times: hidden", 1500);
 				}
 				if (k == SDLK_F12 || k == SDLK_PRINTSCREEN) m_shot = true;
-				if (k == SDLK_F4)
-				{
-					m_cfg.shader = (m_cfg.shader + 1) % kNumShaders;
-					m_guard.reset();    // the player's choice: measured again from it
-					message(std::string("Video: ") + shader_name(m_cfg.shader) + (m_gl.ok() ? "" : " (no OpenGL: approximate)"));
-				}
-				if (k == SDLK_F5)
-				{
-					m_cfg.scaling = view_scaling((int(m_cfg.scaling) + 1) % 3);
-					say_view(true);
-				}
+				if (k == SDLK_F4) next_look();
+				if (k == SDLK_F5) next_scaling();
 				if (k == SDLK_F8)
 				{
 					next_side_fill();
 				}
-				if (k == SDLK_F7)
-				{
-					// Widescreen is only offered on a game that really draws a wider picture (W3):
-					// Tournament Edition 4.0 and Special Edition. On the others F7 goes between
-					// Original 4:3 and Stretch; calling a 4:3 picture "Widescreen" would be a lie.
-					const bool wide_ok = m_wide_possible;
-					if (m_cfg.shape == view_shape::original) m_cfg.shape = wide_ok ? view_shape::widescreen : view_shape::stretch;
-					else if (m_cfg.shape == view_shape::widescreen) m_cfg.shape = view_shape::stretch;
-					else m_cfg.shape = view_shape::original;
-					say_view(false);
-				}
-				if (k == SDLK_F6)
-				{
-					m_cfg.scan_strength = m_cfg.scan_strength >= 0.95f ? 0.2f : m_cfg.scan_strength + 0.2f;
-					message("Scanline strength: " + std::to_string(int(m_cfg.scan_strength * 100 + 0.5f)) + "%");
-				}
-				if (k == SDLK_MINUS || k == SDLK_KP_MINUS) { m_cfg.volume = std::max(0.0f, m_cfg.volume - 0.1f); message("Volume " + std::to_string(int(m_cfg.volume * 100 + 0.5f)) + "%", 1200); }
-				if (k == SDLK_EQUALS || k == SDLK_PLUS || k == SDLK_KP_PLUS) { m_cfg.volume = std::min(1.0f, m_cfg.volume + 0.1f); message("Volume " + std::to_string(int(m_cfg.volume * 100 + 0.5f)) + "%", 1200); }
+				if (k == SDLK_F7) next_shape();
+				if (k == SDLK_F6) next_scanlines();
+				if (k == SDLK_MINUS || k == SDLK_KP_MINUS) change_volume(-1);
+				if (k == SDLK_EQUALS || k == SDLK_PLUS || k == SDLK_KP_PLUS) change_volume(1);
 				if (m_mach && !m_net_game)
 				{
 					if (k == SDLK_F2) { m_test = !m_test; message(m_test ? "TEST switch: ON (service menu)" : "TEST switch: OFF", 2000); }
@@ -1447,9 +1469,25 @@ void app::panel_tick()
 	unsigned const now = SDL_GetTicks();
 	std::string st = m_net.active() ? "Online" : m_mach ? "In a game" : "Menu";
 	if (m_mach && m_cur_game >= 0) st += std::string(": ") + game_list()[size_t(m_cur_game)].title;
+	if (!m_message.empty() && now < m_message_until) st = m_message;   // what a button just did
 	m_panel.set_status(st);
+	panel_state ps;
+	ps.in_game = m_mach && m_cur_game >= 0 && (m_screen == screen::game || m_screen == screen::pause);
+	ps.paused = m_screen == screen::pause;
+	ps.online = m_net_game;
+	ps.states = ps.in_game && m_cfg.save_states && !m_net_game;
+	if (ps.states && m_panel_slots_for != m_cur_game) { read_slots(); m_panel_slots_for = m_cur_game; }
+	if (!ps.in_game) m_panel_slots_for = -1;
+	ps.slot = m_state_slot;
+	for (int n = 0; n < 3; n++) ps.slot_info[n] = m_slot_info[n];
+	ps.look = shader_name(m_cfg.shader);
+	ps.shape = view_shape_name(m_cfg.shape);
+	ps.scaling = view_scaling_name(m_cfg.scaling);
+	ps.scanlines = int(m_cfg.scan_strength * 100 + 0.5f);
+	ps.volume = int(m_cfg.volume * 100 + 0.5f);
+	m_panel.set_state(ps);
+	panel_actions();
 #ifdef __ANDROID__
-	for (panel_touch t; g_panel_touches.pop(t);) m_panel.touch(t);
 	std::lock_guard<std::mutex> l(g_panel_mx);
 	if (!g_panel_win) return;
 	m_panel.set_size(g_panel_w, g_panel_h);
@@ -1495,6 +1533,47 @@ void app::panel_tick()
 	}
 	if (src) SDL_FreeSurface(src);
 #endif
+}
+
+// Each button runs what the pause menu or a key runs, with the same checks: Save, Load and
+// Reset only offline, so nothing here can desync an online game (D3)
+void app::panel_actions()
+{
+#ifdef __ANDROID__
+	for (panel_touch t; g_panel_touches.pop(t);) m_panel.touch(t);
+#endif
+	bool video = false;
+	for (panel_action a : m_panel.take_actions())
+	{
+		const bool game = m_mach && (m_screen == screen::game || m_screen == screen::pause);
+		switch (a)
+		{
+			case pa_pause: if (m_screen == screen::game && m_mach) open_pause(); break;
+			case pa_resume: if (m_screen == screen::pause) resume_game(); break;
+			case pa_shot:
+				if (game)
+				{
+					int w = m_mach->width(), h = m_mach->height();
+					canvas g(w, h);
+					std::memcpy(g.px.data(), m_mach->frame(), size_t(w) * h * 4);
+					save_screenshot(g.px.data(), w, h);
+				}
+				break;
+			case pa_save: if (game && !m_net_game && m_cfg.save_states) save_slot(m_state_slot); break;
+			case pa_load: if (game && !m_net_game && m_cfg.save_states && load_slot(m_state_slot) && m_screen == screen::pause) resume_game(); break;
+			case pa_slot: m_state_slot = (m_state_slot + 1) % 3; break;
+			case pa_reset: if (game && !m_net_game) { m_mach->reset(); message("Reset", 1500); } break;
+			case pa_quit: if (game) stop_game(); break;
+			case pa_look: next_look(); video = true; break;
+			case pa_shape: next_shape(); video = true; break;
+			case pa_scaling: next_scaling(); video = true; break;
+			case pa_scanlines: next_scanlines(); video = true; break;
+			case pa_volume_down: change_volume(-1); video = true; break;
+			case pa_volume_up: change_volume(1); video = true; break;
+			default: break;
+		}
+	}
+	if (video) save_config(m_cfgpath, m_cfg);
 }
 
 bool app::panel_event(const SDL_Event &e)
