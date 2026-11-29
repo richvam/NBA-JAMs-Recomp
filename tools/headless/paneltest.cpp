@@ -141,6 +141,37 @@ int main(int argc, char **argv)
 			}
 		}
 	}
+	// D5: the Info page draws what mods send, and changes the picture when they change
+	{
+		panel q;
+		q.set_size(1240, 1080);
+		q.tab_rect(pp_info, bx, by, bw, bh);
+		tap(q, 1, (bx + bw / 2.0f) / q.image().w, (by + bh / 2.0f) / q.image().h);
+		CHECK(q.page() == pp_info, "the Info tab opens the Info page");
+		panel_state o;
+		o.in_game = true;
+		q.set_state(o);
+		q.draw(0);
+		std::vector<uint32_t> empty = q.image().px;
+		o.info = { { "NBA JAM T.E.", "", 0xffffffff }, { "Score", "45 - 38", 0xffffffff }, { "Quarter", "3rd", 0xffffffff }, { "Clock", "1:24.6", 0xffffff40 } };
+		q.set_state(o);
+		CHECK(q.draw(16) && q.image().px != empty, "rows from a mod are drawn");
+		CHECK(!q.draw(32), "the same rows again: nothing to draw");
+		o.info[1].value = "47 - 38";
+		q.set_state(o);
+		CHECK(q.draw(48), "a changed row redraws");
+		if (argc > 1)
+		{
+			std::string f = std::string(argv[1]) + "/panel_info.ppm";
+			if (FILE *out = fopen(f.c_str(), "wb"))
+			{
+				const canvas &c = q.image();
+				fprintf(out, "P6\n%d %d\n255\n", c.w, c.h);
+				for (uint32_t v : c.px) { unsigned char b[3] = { (unsigned char)(v >> 16), (unsigned char)(v >> 8), (unsigned char)v }; fwrite(b, 1, 3, out); }
+				fclose(out);
+			}
+		}
+	}
 	st.online = false; st.states = true; p.set_state(st);
 	tab_centre(p, pp_game, x, y); tap(p, 1, x, y);
 	p.set_status("In a game: NBA JAM T.E.");
