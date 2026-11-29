@@ -2,6 +2,9 @@
 #include "paths.h"
 #include <filesystem>
 #include <fstream>
+#include <set>
+#include <cstdint>
+#include <cstdio>
 
 namespace fs = std::filesystem;
 
@@ -118,6 +121,48 @@ bool make_portable(const app_paths &p)
 	return true;
 }
 
+// 64-bit FNV-1a of a file with carriage returns left out (tools/shipped_history.py); 0 if unreadable
+uint64_t shipped_hash(const std::string &path)
+{
+	std::ifstream f(path, std::ios::binary);
+	if (!f) return 0;
+	uint64_t h = 0xcbf29ce484222325ull;
+	char buf[4096];
+	while (f.read(buf, sizeof buf) || f.gcount() > 0)
+	{
+		for (std::streamsize i = 0; i < f.gcount(); i++)
+		{
+			unsigned char const b = static_cast<unsigned char>(buf[i]);
+			if (b == 13) continue;
+			h = (h ^ b) * 0x100000001b3ull;
+		}
+		if (!f) break;
+	}
+	return h;
+}
+
+// mods/shipped_history.lst: every version of the shipped scripts a release carried. A user's
+// copy that matches one of them was never edited, so a newer shipped version may replace it.
+static std::set<std::string> shipped_history(const fs::path &mods)
+{
+	std::set<std::string> out;
+	std::ifstream f(mods / "shipped_history.lst");
+	for (std::string line; std::getline(f, line);)
+	{
+		if (line.empty() || line[0] == '#') continue;
+		if (!line.empty() && line.back() == '\r') line.pop_back();
+		out.insert(line);
+	}
+	return out;
+}
+
+static std::string hex16(uint64_t h)
+{
+	char b[17];
+	snprintf(b, sizeof b, "%016llx", static_cast<unsigned long long>(h));
+	return b;
+}
+
 void seed_data_dir(const app_paths &p)
 {
 	if (p.portable) return;
@@ -126,9 +171,17 @@ void seed_data_dir(const app_paths &p)
 	if (fs::equivalent(from, to, ec)) return;
 	fs::create_directories(to / "roms", ec);
 	fs::create_directories(to / "mods", ec);
-	// shipped scripts and read-me files, only those the user does not have (never overwrite:
-	// the user may have edited a script)
+	// shipped scripts and read-me files: copied when the user has none of that name, and
+	// replaced by a newer shipped version only when the user's copy is an earlier shipped
+	// version (on mods/shipped_history.lst): a script the user edited is never overwritten
 	fs::create_directories(to / "overlays", ec);
+	const std::set<std::string> history = shipped_history(from / "mods");
+	auto update = [&](const fs::path &src, const fs::path &dst, const std::string &rel) {
+		if (!fs::exists(dst, ec)) { fs::copy_file(src, dst, ec); return; }
+		uint64_t const have = shipped_hash(S(dst)), now = shipped_hash(S(src));
+		if (have && now && have != now && history.count(rel + " " + hex16(have)))
+			fs::copy_file(src, dst, fs::copy_options::overwrite_existing, ec);
+	};
 	for (const char *d : { "mods", "roms", "overlays" })
 	{
 		if (!fs::is_directory(from / d, ec)) continue;
@@ -137,7 +190,8 @@ void seed_data_dir(const app_paths &p)
 			std::string ext = S(it->path().extension());
 			if (!it->is_regular_file(ec) || (ext != ".lua" && ext != ".txt" && ext != ".png" && ext != ".cfg")) continue;
 			fs::path dst = to / d / it->path().filename();
-			if (!fs::exists(dst, ec)) fs::copy_file(it->path(), dst, ec);
+			if (std::string(d) == "mods") update(it->path(), dst, S(it->path().filename()));
+			else if (!fs::exists(dst, ec)) fs::copy_file(it->path(), dst, ec);
 		}
 	}	// the mods' shared files and symbol tables (roadmap 1.1, 1.2): libraries only when the
 	// user has none of that name; symbol tables are the program's data, so always the shipped one
@@ -151,7 +205,7 @@ void seed_data_dir(const app_paths &p)
 			if (!it->is_regular_file(ec) || S(it->path().extension()) != ".lua") continue;
 			fs::path dst = to / "mods" / d / it->path().filename();
 			if (std::string(d) == "sym") fs::copy_file(it->path(), dst, fs::copy_options::overwrite_existing, ec);
-			else if (!fs::exists(dst, ec)) fs::copy_file(it->path(), dst, ec);
+			else update(it->path(), dst, "lib/" + S(it->path().filename()));
 		}
 	}
 }

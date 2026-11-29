@@ -8,6 +8,9 @@ X (Delete) turns the highlighted mod on or off. A (Enter) opens its page:
 Settings are saved in mods.ini next to the program.
 The page is only in the main menu, not in the pause menu during a game: changing mods in the
 middle of a game could leave it in a state the scripts do not expect.
+A new version of the program updates the included scripts (and this file) in your mods
+folder, but only those you have not changed: a script you edited is kept as it is. To get the
+new version of one you edited, delete it and start the program again.
 
 Included scripts
 ----------------

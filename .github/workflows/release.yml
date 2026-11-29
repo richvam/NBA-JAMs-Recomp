@@ -29,6 +29,9 @@ jobs:
       - uses: actions/checkout@v4
       - run: python3 tools/ci/check_repo.py --self-test
       - run: python3 tools/ci/check_repo.py
+      # every shipped script's current version is on mods/shipped_history.lst, so the next
+      # release can update a user's unedited copy (src/app/paths.cpp, seed_data_dir)
+      - run: python3 tools/shipped_history.py --check
 
   linux:
     name: Linux ${{ matrix.arch }} (build, ROM-free Lua tests, package)

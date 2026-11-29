@@ -14,6 +14,7 @@
 // The environment variable NBAJAM_DATA_DIR overrides the data folder (tests, odd setups).
 // No SDL in here, so the headless tests can use it.
 #pragma once
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -49,3 +50,5 @@ bool make_portable(const app_paths &p);
 // read-me files shipped next to the executable that the user does not have yet. Never
 // overwrites a file. Does nothing in a portable copy.
 void seed_data_dir(const app_paths &p);
+// 64-bit FNV-1a of a file without its carriage returns (tools/shipped_history.py); 0 if unreadable
+uint64_t shipped_hash(const std::string &path);
