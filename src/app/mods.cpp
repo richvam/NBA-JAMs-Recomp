@@ -298,6 +298,48 @@ public:
 		m->m_panel.push_back(r);
 		return 0;
 	}
+	// nba.panel_box{ title =, score = { a, b }, names = { 4 }, who = { 4 },
+	//                rows = { { label, v1, v2, v3, v4, low = true }, ... } }
+	static int panel_box(lua_State *L)
+	{
+		luaL_checktype(L, 1, LUA_TTABLE);
+		::panel_box b;
+		b.on = true;
+		// the value on top of the stack as text ("" for nil), at most 32 characters
+		auto str = [&](int idx) {
+			std::string r;
+			if (!lua_isnoneornil(L, idx)) { r = luaL_tolstring(L, idx, nullptr); lua_pop(L, 1); }
+			if (r.size() > 32) r.resize(32);
+			return r;
+		};
+		lua_getfield(L, 1, "title"); b.title = str(-1); lua_pop(L, 1);
+		lua_getfield(L, 1, "score");
+		if (lua_istable(L, -1)) for (int k = 0; k < 2; k++) { lua_rawgeti(L, -1, k + 1); b.score[k] = int(lua_tointeger(L, -1)); lua_pop(L, 1); }
+		lua_pop(L, 1);
+		for (const char *key : { "names", "who" })
+		{
+			lua_getfield(L, 1, key);
+			if (lua_istable(L, -1))
+				for (int k = 0; k < 4; k++) { lua_rawgeti(L, -1, k + 1); (key[0] == 'n' ? b.names : b.who)[k] = str(-1); lua_pop(L, 1); }
+			lua_pop(L, 1);
+		}
+		lua_getfield(L, 1, "rows");
+		if (lua_istable(L, -1))
+			for (int i = 1; i <= 12; i++)
+			{
+				lua_rawgeti(L, -1, i);
+				if (!lua_istable(L, -1)) { lua_pop(L, 1); break; }
+				::panel_box::row r;
+				lua_rawgeti(L, -1, 1); r.label = str(-1); lua_pop(L, 1);
+				for (int k = 0; k < 4; k++) { lua_rawgeti(L, -1, k + 2); r.v[k] = str(-1); lua_pop(L, 1); }
+				lua_getfield(L, -1, "low"); r.low = lua_toboolean(L, -1); lua_pop(L, 1);
+				b.rows.push_back(r);
+				lua_pop(L, 1);
+			}
+		lua_pop(L, 1);
+		mgr(L)->m_box = b;
+		return 0;
+	}
 	static void push_draw(lua_State *L, const mod_draw &d)
 	{
 		mod_manager *m = mgr(L);
@@ -581,7 +623,7 @@ lua_State *mod_manager::new_state(mod_script *mod, bool with_game)
 		{ "rom_write16", mod_api::rom_write16 }, { "rom_write32", mod_api::rom_write32 }, { "rom_find", mod_api::rom_find },
 		{ "read8", mod_api::read8 }, { "write8", mod_api::write8 }, { "read16", mod_api::read16 }, { "write16", mod_api::write16 },
 		{ "read32", mod_api::read32 }, { "write32", mod_api::write32 },
-		{ "press", mod_api::press }, { "input", mod_api::input }, { "hold", mod_api::hold }, { "text", mod_api::text }, { "rect", mod_api::rect }, { "line", mod_api::line }, { "panel", mod_api::panel },
+		{ "press", mod_api::press }, { "input", mod_api::input }, { "hold", mod_api::hold }, { "text", mod_api::text }, { "rect", mod_api::rect }, { "line", mod_api::line }, { "panel", mod_api::panel }, { "panel_box", mod_api::panel_box },
 		{ nullptr, nullptr },
 	};
 	luaL_newlib(L, api);
@@ -1138,6 +1180,7 @@ void mod_manager::frame()
 	m_frame++;
 	m_draw.clear();
 	m_panel.clear();
+	m_box = panel_box{};
 	for (size_t i = 0; i < m_running.size();)
 	{
 		running &r = m_running[i];
@@ -1206,6 +1249,7 @@ void mod_manager::stop()
 	for (int k = 0; k < 4; k++) { m_hold[k] = 0; m_seen[k] = 0; }
 	m_draw.clear();
 	m_panel.clear();
+	m_box = panel_box{};
 	m_mach = nullptr;
 	m_syms.clear();
 	m_syms_loaded = false;
@@ -1278,5 +1322,6 @@ bool mod_manager::load_state(const std::vector<u8> &in, std::string &err, const 
 	std::copy(seen, seen + 4, m_seen); std::copy(hold, hold + 4, m_hold);
 	m_draw.clear();
 	m_panel.clear();
+	m_box = panel_box{};
 	return true;
 }

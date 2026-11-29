@@ -64,6 +64,26 @@ struct panel_info_row
 	bool operator==(const panel_info_row &) const = default;
 };
 
+// The Info page as the game's own stats screen (from nba.panel_box): the score and a title
+// across the top, team 1 (players 1-2) in blue on the left and team 2 in red on the right,
+// one row per stat with a value for each player. In each team the larger number of a row is
+// green, or red for a row marked `low` (injuries, turnovers: more is worse).
+struct panel_box
+{
+	bool on = false;
+	std::string title;                  // "1ST QTR  2:41"
+	int score[2] = { 0, 0 };
+	std::string names[4], who[4];       // who: "P1", "CPU"...
+	struct row
+	{
+		std::string label, v[4];
+		bool low = false;
+		bool operator==(const row &) const = default;
+	};
+	std::vector<row> rows;
+	bool operator==(const panel_box &) const = default;
+};
+
 // What the app tells the panel each frame, to draw the pages
 struct panel_state
 {
@@ -80,6 +100,7 @@ struct panel_state
 	bool desync = false;
 	// D5: the Info page
 	std::vector<panel_info_row> info;
+	panel_box box;
 	bool operator==(const panel_state &) const = default;
 };
 
@@ -121,5 +142,6 @@ private:
 	bool m_dirty = true;
 	int hit_at(float fx, float fy) const;
 	void layout();
+	void draw_box(canvas &cv) const;
 	void button(int col, int row, int cols, panel_action a, const std::string &label, bool enabled);
 };

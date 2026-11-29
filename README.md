@@ -166,8 +166,10 @@ and the other one becomes a touch panel with four pages, picked with the tabs at
   **Settings**, **Program**), the slot, Reset, and Quit (tap twice).
 * **Online**: your role, the room code while hosting, each player's ping, the input delay and
   a desync warning; **Online menu** from the game list, and **Leave** (tap twice).
-* **Info**: what Lua mods show there. Turn on **Panel info** (Lua mods) for the score, quarter
-  and clock in every game, and **Show info** for each player's shooting on T.E. and SE.
+* **Info**: what Lua mods show there. Turn on **Panel info** (Lua mods): on T.E. and SE the
+  page looks like the game's halftime stats screen (score, quarter and clock, then each
+  player's field goals, 3-pointers, points, dunks, assists, steals, blocks and rebounds, the
+  better teammate's number in green); on the other games, the score, quarter and clock.
 * **Video**: Look, Shape, Scaling, Scanlines and Volume.
 
 The panel never presses game buttons: the game is played with the device's controls, and

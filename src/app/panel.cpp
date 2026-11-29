@@ -185,7 +185,8 @@ bool panel::draw(unsigned now_ms)
 	// a page without buttons says why
 	std::string note;
 	if (m_page == pp_game && !m_st.in_game) note = "Pick a game on the main screen. Its buttons show here while it runs.";
-	if (m_page == pp_info && m_st.info.empty())
+	if (m_page == pp_info && m_st.box.on) draw_box(cv);
+	else if (m_page == pp_info && m_st.info.empty())
 		note = m_st.in_game ? "No info for this game yet. Turn on the Panel info mod (Lua mods) for the score and clock, or a mod that adds its own rows."
 		                    : "Score, clock and what Lua mods add show here during a game.";
 	if (!note.empty())
@@ -197,7 +198,7 @@ bool panel::draw(unsigned now_ms)
 			y += text_h(face::list) + 5;
 		}
 	}
-	if (m_page == pp_info && !m_st.info.empty())
+	if (m_page == pp_info && !m_st.box.on && !m_st.info.empty())
 	{
 		// label on the left, value on the right; a row with no value is a heading
 		int y = kTop + 8;
@@ -242,4 +243,89 @@ bool panel::draw(unsigned now_ms)
 		draw_text(cv, b.x + (b.w - text_w(t, face::list)) / 2, b.y + (b.h - text_h(face::list)) / 2, t, face::list, ink_of(ink));
 	}
 	return true;
+}
+
+// the first number in a cell ("8/14" -> 8, "57%" -> 57), -1 for none
+static int lead_number(const std::string &v)
+{
+	size_t i = 0;
+	while (i < v.size() && !(v[i] >= '0' && v[i] <= '9')) i++;
+	if (i == v.size()) return -1;
+	int n = 0;
+	while (i < v.size() && v[i] >= '0' && v[i] <= '9') n = n * 10 + (v[i++] - '0');
+	return n;
+}
+
+// D5: the Info page drawn like the game's halftime stats screen
+void panel::draw_box(canvas &cv) const
+{
+	using namespace ui;
+	const panel_box &b = m_st.box;
+	int const top = kTop, bottom = cv.h - kTabH;
+	// the title bar: the scores at both ends, the title between, in the game's yellow
+	int const th = text_h(face::title) + 8;
+	for (int y = top; y < top + th; y++)
+	{
+		int const k = (y - top) * 60 / th;
+		cv.fill(0, y, cv.w / 2, 1, 0xff000000u | uint32_t(30 + k) << 16 | uint32_t(20) << 8 | uint32_t(120 + k));
+		cv.fill(cv.w / 2, y, cv.w - cv.w / 2, 1, 0xff000000u | uint32_t(120 + k) << 16 | uint32_t(20) << 8 | uint32_t(60 + k));
+	}
+	ink const gold = { 0xffffff60, 0xffe0a000, 0xff000000 };
+	std::string const s1 = std::to_string(b.score[0]), s2 = std::to_string(b.score[1]);
+	draw_text(cv, 6, top + 4, s1, face::title, gold);
+	draw_text(cv, cv.w - 6 - text_w(s2, face::title), top + 4, s2, face::title, gold);
+	int const room = cv.w - 24 - text_w(s1, face::title) - text_w(s2, face::title);
+	std::string const t = fit_px(b.title, room, face::list);
+	draw_text(cv, (cv.w - text_w(t, face::list)) / 2, top + (th - text_h(face::list)) / 2, t, face::list, gold);
+
+	// the two team panels
+	int const y0 = top + th + 2, half = cv.w / 2;
+	for (int tm = 0; tm < 2; tm++)
+	{
+		int const x0 = tm * half + 1, w = (tm ? cv.w - half : half) - 2;
+		uint32_t const frame = tm ? 0xffd02020 : 0xff2050e0, fill = tm ? 0xff2a0a24 : 0xff0c0c40, band = tm ? 0xff801030 : 0xff1838a0;
+		cv.fill(x0, y0, w, bottom - y0 - 1, fill);
+		cv.frame(x0, y0, w, bottom - y0 - 1, frame);
+		cv.frame(x0 + 1, y0 + 1, w - 2, bottom - y0 - 3, frame);
+		// the players' names, yellow on the team's band
+		int const nh = text_h(face::note) + 6;
+		cv.fill(x0 + 2, y0 + 2, w - 4, nh, band);
+		cv.fill(x0 + w / 2, y0 + 2, 1, nh, 0xff000000);
+		for (int j = 0; j < 2; j++)
+		{
+			std::string const n = fit_px(b.names[tm * 2 + j], w / 2 - 6, face::note);
+			int const cx = x0 + w / 4 + j * (w / 2);
+			draw_text(cv, cx - text_w(n, face::note) / 2, y0 + 5, n, face::note, ink_of(0xffffe040));
+		}
+		// the rows: player A's value, the label, player B's value
+		int const rows = int(b.rows.size()), wh = text_h(face::note) + 6;
+		int const area = bottom - y0 - 4 - nh - wh;
+		int const rh = rows ? std::max(text_h(face::note) + 2, std::min(text_h(face::note) + 8, area / rows)) : 0;
+		int y = y0 + 3 + nh + 2;
+		for (const panel_box::row &r : b.rows)
+		{
+			if (y + text_h(face::note) > bottom - wh - 2) break;
+			int const a = lead_number(r.v[tm * 2]), c = lead_number(r.v[tm * 2 + 1]);
+			int const best = a == c || a < 0 || c < 0 ? -1 : (a > c ? 0 : 1);
+			std::string const lab = fit_px(r.label, w * 2 / 5, face::note);
+			draw_text(cv, x0 + (w - text_w(lab, face::note)) / 2, y, lab, face::note, ink_of(0xffe8e8f0));
+			for (int j = 0; j < 2; j++)
+			{
+				std::string const v = fit_px(r.v[tm * 2 + j], w * 3 / 10 - 4, face::note);
+				uint32_t const col = best == j ? (r.low ? 0xffff4040 : 0xff40ff60) : 0xffe8e8f0;
+				int const vx = j == 0 ? x0 + 5 : x0 + w - 5 - text_w(v, face::note);
+				draw_text(cv, vx, y, v, face::note, ink_of(col));
+			}
+			y += rh;
+		}
+		// who plays each one, at the bottom
+		cv.fill(x0 + 2, bottom - wh - 2, w - 4, wh, band);
+		cv.fill(x0 + w / 2, bottom - wh - 2, 1, wh, 0xff000000);
+		for (int j = 0; j < 2; j++)
+		{
+			std::string const n = fit_px(b.who[tm * 2 + j], w / 2 - 6, face::note);
+			int const cx = x0 + w / 4 + j * (w / 2);
+			draw_text(cv, cx - text_w(n, face::note) / 2, bottom - wh + 1, n, face::note, ink_of(0xffffffff));
+		}
+	}
 }
