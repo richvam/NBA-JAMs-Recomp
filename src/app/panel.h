@@ -53,6 +53,7 @@ enum panel_action
 {
 	pa_none, pa_pause, pa_resume, pa_shot, pa_save, pa_load, pa_slot, pa_reset, pa_quit,
 	pa_look, pa_shape, pa_scaling, pa_scanlines, pa_volume_down, pa_volume_up,
+	pa_online_menu, pa_leave,   // D4
 };
 
 // What the app tells the panel each frame, to draw the pages
@@ -64,6 +65,11 @@ struct panel_state
 	std::string slot_info[3];       // when each slot was saved, "" empty
 	std::string look, shape, scaling;
 	int scanlines = 60, volume = 80;   // percent
+	// D4: the Online page
+	bool at_menu = false;           // the game list is up: the online menu can open
+	int net = 0;                    // 0 not online, 1 in the lobby, 2 in an online game
+	std::vector<std::string> online_lines;   // role, code, players and pings, delay
+	bool desync = false;
 	bool operator==(const panel_state &) const = default;
 };
 
@@ -97,7 +103,7 @@ private:
 	struct hit { int x, y, w, h, id; bool enabled; };   // id: a panel_action, or kTab + page
 	std::vector<hit> m_hits;     // what can be tapped, from the last draw
 	std::vector<panel_action> m_actions;
-	bool m_confirm_quit = false; // Quit was tapped once: the next tap on it quits
+	int m_confirm = pa_none;     // Quit or Leave was tapped once: the next tap on it does it
 	static constexpr int kTab = 1000;
 	int m_pressed = -1;          // the hit id under a finger, -1 none
 	long long m_finger = -1;     // the finger that pressed it
