@@ -239,6 +239,7 @@ struct config
 	int touch_mode = 2;
 #endif
 	std::string touch_layout;     // touch_layout::save(); empty = the default places
+	int dual_screen = 0;          // D1, Android: 0 automatic (the game on the larger screen), 1 this screen, 2 the other screen, 3 one screen only
 	bool smooth = false;          // legacy (SDL renderer fallback)
 	bool scanlines = false;       // legacy
 	int shader = 3;               // 0 sharp, 1 smooth, 2 scanlines, 3 CRT, 4 CRT curved
@@ -304,6 +305,7 @@ static void save_config(const std::string &path, config &c)
 	  << "\n# scaling: integer (whole multiples of the game's lines), fit (fills the height, crisp pixels), smooth (fills the height, filtered)\nscaling=" << view_scaling_id(c.scaling) << "\n# frame_time_log=1 writes how long each 120 game frames took to draw to frame_times.log in the data folder\nframe_time_log=" << c.frame_log << "\n# perf_hud=1 shows the frame rate and frame times over the game (F10 switches it)\nperf_hud=" << c.perf_hud << "\n# max_view_width: the widest the Widescreen view gets: widest (as wide as the window, up to 1000 columns), 16:9 or 21:9; a wider window gets sides\nmax_view_width=" << (c.max_wide == 1 ? "16:9" : c.max_wide == 2 ? "21:9" : "widest") << "\n# side_fill: around a 4:3 picture on a wider screen: black, blur (the picture, blurred and dimmed), overlay (an image from overlays/ in the data folder)\nside_fill=" << (c.side_fill == 1 ? "blur" : c.side_fill == 2 ? "overlay" : "black") << "\noverlay=" << c.overlay << "\n# overlay_opacity: 0.1 to 1, for overlays with a transparent opening\noverlay_opacity=" << c.overlay_opacity << "\nscanline_strength=" << c.scan_strength
 	  << "\n# opengl=0 uses the basic SDL renderer (no shaders)\nopengl=" << c.use_opengl
 	  << "\n\n[touch]\n# touch_controls: auto (on a touch screen while no controller is connected), on or off\ntouch_controls=" << (c.touch_mode == 1 ? "on" : c.touch_mode == 2 ? "off" : "auto")
+	  << "\n\n[screens]\n# dual_screen (Android with two screens): auto (the game on the larger screen), this (the screen the app opens on), other, off (one screen only)\ndual_screen=" << (c.dual_screen == 1 ? "this" : c.dual_screen == 2 ? "other" : c.dual_screen == 3 ? "off" : "auto")
 	  << "\n# where each control is (x,y as fractions of the window: stick, shoot, pass, turbo, start, coin), then size and opacity\ntouch_layout=" << c.touch_layout
 	  << "\n\n[audio]\nvolume=" << c.volume
 	  << "\n\n[network]\nport=" << c.net_port << "\ninput_delay=" << c.net_delay << "\nupnp=" << c.net_upnp << "\nstun=" << c.net_stun << "\nstun_server=" << c.net_stun_server << "\n# nickname: what the other players see you as online (up to 16 characters)\nnickname=" << c.net_name << "\nlast_host=" << c.net_host << "\nrecent_hosts=" << [&] { std::string r; for (auto &h : c.net_recent) r += (r.empty() ? "" : ",") + h; return r; }()
@@ -351,6 +353,7 @@ static void load_config(const std::string &path, config &c)
 		else if (k == "tv_margins") c.tv_margins = atoi(v.c_str()) != 0;
 		else if (k == "touch_controls") c.touch_mode = v == "on" ? 1 : v == "off" ? 2 : 0;
 		else if (k == "touch_layout") c.touch_layout = v;
+		else if (k == "dual_screen") c.dual_screen = v == "this" ? 1 : v == "other" ? 2 : v == "off" ? 3 : 0;
 		else if (k == "frame_time_log") c.frame_log = atoi(v.c_str()) != 0;
 		else if (k == "perf_hud") c.perf_hud = atoi(v.c_str()) != 0;
 		else if (k == "nickname") c.net_name = netplay::clean_name(v);
@@ -1008,6 +1011,40 @@ void app::perf_frame(double emu_ms, double hz)
 }
 
 #ifdef __ANDROID__
+// D1: tells the activity which screen the game wants (docs/DUALSCREEN.md)
+static void android_dual_screen(int mode)
+{
+	JNIEnv *env = static_cast<JNIEnv *>(SDL_AndroidGetJNIEnv());
+	jobject act = static_cast<jobject>(SDL_AndroidGetActivity());
+	if (!env || !act) return;
+	jclass cls = env->GetObjectClass(act);
+	jmethodID m = env->GetStaticMethodID(cls, "setDualScreen", "(I)V");
+	if (m) env->CallStaticVoidMethod(cls, m, jint(mode));
+	if (env->ExceptionCheck()) env->ExceptionClear();
+	env->DeleteLocalRef(cls);
+	env->DeleteLocalRef(act);
+}
+
+static std::string android_dual_status()
+{
+	std::string r = "One screen";
+	JNIEnv *env = static_cast<JNIEnv *>(SDL_AndroidGetJNIEnv());
+	jobject act = static_cast<jobject>(SDL_AndroidGetActivity());
+	if (!env || !act) return r;
+	jclass cls = env->GetObjectClass(act);
+	jmethodID m = env->GetStaticMethodID(cls, "dualScreenStatus", "()Ljava/lang/String;");
+	jstring js = m ? static_cast<jstring>(env->CallStaticObjectMethod(cls, m)) : nullptr;
+	if (env->ExceptionCheck()) { env->ExceptionClear(); js = nullptr; }
+	if (js)
+	{
+		if (const char *c = env->GetStringUTFChars(js, nullptr)) { r = c; env->ReleaseStringUTFChars(js, c); }
+		env->DeleteLocalRef(js);
+	}
+	env->DeleteLocalRef(cls);
+	env->DeleteLocalRef(act);
+	return r;
+}
+
 static bool android_power_save()
 {
 	JNIEnv *env = static_cast<JNIEnv *>(SDL_AndroidGetJNIEnv());
@@ -2090,6 +2127,10 @@ ui::settings_state app::settings_now()
 	st.save_states = m_cfg.save_states;
 	st.pause_buttons = m_cfg.pause_buttons;
 	st.menu_music = m_cfg.menu_music; st.menu_sounds = m_cfg.menu_sounds; st.menu_volume = m_cfg.menu_volume;
+	st.dual_screen = m_cfg.dual_screen;
+#ifdef __ANDROID__
+	st.dual_status = android_dual_status();
+#endif
 	st.touch_mode = m_cfg.touch_mode; st.touch_size = m_touch.layout.size; st.touch_opacity = m_touch.layout.opacity;
 	return st;
 }
@@ -2113,6 +2154,10 @@ void app::apply_settings(const ui::settings_state &want)
 	m_cfg.frame_log = want.frame_log;
 	m_cfg.perf_hud = want.perf_hud;
 	m_cfg.touch_mode = std::clamp(want.touch_mode, 0, 2);
+	m_cfg.dual_screen = std::clamp(want.dual_screen, 0, 3);
+#ifdef __ANDROID__
+	if (want.dual_screen != had.dual_screen) android_dual_screen(m_cfg.dual_screen);
+#endif
 	m_touch.layout.size = std::clamp(want.touch_size, touch_layout::kMinSize, touch_layout::kMaxSize);
 	m_touch.layout.opacity = std::clamp(want.touch_opacity, touch_layout::kMinOpacity, touch_layout::kMaxOpacity);
 	m_cfg.touch_layout = m_touch.layout.save();
@@ -3638,6 +3683,9 @@ int app::run()
 	choose_data_folder();
 	m_cfgpath = path_join(m_base, "nbajam_recomp.ini");
 	load_config(m_cfgpath, m_cfg);
+#ifdef __ANDROID__
+	android_dual_screen(m_cfg.dual_screen);   // D1: the activity may have read an older file
+#endif
 	if (!m_cfg.touch_layout.empty()) m_touch.layout.load(m_cfg.touch_layout);   // the saved places (R7.3); defaults otherwise
 	if (m_cfg.news) m_news.start();          // background; the menu never waits for it
 	m_cat = std::make_unique<game_catalog>(m_base);
