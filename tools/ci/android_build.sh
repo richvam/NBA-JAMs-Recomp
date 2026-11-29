@@ -49,6 +49,24 @@ ed(p + '/app/src/main/AndroidManifest.xml', 'android:preferMinimalPostProcessing
 # broadcasts on Wi-Fi for the home-network search (the multicast lock)
 ed(p + '/app/src/main/AndroidManifest.xml', '<uses-permission android:name="android.permission.VIBRATE" />', '<uses-permission android:name="android.permission.VIBRATE" />\n    <uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />\n    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />\n    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />')
 ed(p + '/app/src/main/AndroidManifest.xml', '<activity android:name="SDLActivity"', '<activity android:name="io.github.richvam.nbajam.NBAJamActivity"')
+# D1 (docs/DUALSCREEN.md): the launcher icon opens a small activity that picks the screen for
+# the game on handhelds with two, then opens the game's activity there
+m = p + '/app/src/main/AndroidManifest.xml'
+ed(m, '''            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+''', '')
+ed(m, '</application>', '''    <activity android:name="io.github.richvam.nbajam.NBAJamActivity$Launcher"
+            android:label="@string/app_name"
+            android:theme="@android:style/Theme.NoDisplay"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>''')
 ed(p + '/app/src/main/res/values/strings.xml', '<string name="app_name">Game</string>', '<string name="app_name">NBA JAM Recomp</string>')
 PY
 # the files the other packages ship next to the program, as APK assets with a list of them;

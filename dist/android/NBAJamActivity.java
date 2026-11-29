@@ -17,6 +17,8 @@ import android.net.Uri;
 import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
 
@@ -43,6 +45,7 @@ public class NBAJamActivity extends SDLActivity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        mDual = new DualScreen(this);
         try {
             WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
             if (wm != null) {
@@ -55,8 +58,41 @@ public class NBAJamActivity extends SDLActivity {
         }
     }
 
+    // D1: the second screen (docs/DUALSCREEN.md)
+    private DualScreen mDual;
+    private static volatile int sDualMode = -1;   // set by native code before the activity has one
+
+    // called from native code (any thread) when the setting is read or changed:
+    // 0 automatic, 1 the game on the screen the app opened on, 2 on the other screen, 3 one screen only
+    public static void setDualScreen(int mode) {
+        sDualMode = mode;
+        final SDLActivity a = mSingleton;
+        if (!(a instanceof NBAJamActivity)) return;
+        a.runOnUiThread(() -> { if (((NBAJamActivity) a).mDual != null) ((NBAJamActivity) a).mDual.setMode(mode); });
+    }
+
+    // what the settings show about the screens, e.g. "Second screen: 1240 x 1080, in use"
+    public static String dualScreenStatus() {
+        final SDLActivity a = mSingleton;
+        DualScreen d = a instanceof NBAJamActivity ? ((NBAJamActivity) a).mDual : null;
+        return d == null ? "One screen" : d.status();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (mDual != null) mDual.resume();
+    }
+
+    @Override
+    protected void onPause() {
+        if (mDual != null) mDual.pause();
+        super.onPause();
+    }
+
     @Override
     protected void onDestroy() {
+        if (mDual != null) mDual.pause();
         if (mMulticast != null && mMulticast.isHeld()) mMulticast.release();
         super.onDestroy();
     }
@@ -239,5 +275,196 @@ public class NBAJamActivity extends SDLActivity {
         }
         if (tmp.renameTo(d)) mCopied++;
         else { tmp.delete(); mFailed++; }
+    }
+
+    // ------------------------------------------------------------------ D1: the second screen
+    // Finds a second display with DisplayManager (never by model name), keeps a Presentation
+    // on the screen the game is not on, and follows displays coming and going. On the AYN
+    // Thor the top screen is the external (presentation) display, so the game is moved there
+    // when the app starts; other devices report the bottom one, which then needs no move.
+    // Phase D1 shows a test pattern that also draws every touch, to check touch routing.
+    static final class DualScreen implements android.hardware.display.DisplayManager.DisplayListener {
+        private final android.app.Activity mAct;
+        private final android.hardware.display.DisplayManager mDm;
+        private android.app.Presentation mPanel;
+        private int mMode;
+        private boolean mResumed;
+
+        DualScreen(android.app.Activity a) {
+            mAct = a;
+            mDm = (android.hardware.display.DisplayManager) a.getSystemService(Context.DISPLAY_SERVICE);
+            mMode = sDualMode >= 0 ? sDualMode : readMode(a);
+            if (mDm != null) mDm.registerDisplayListener(this, new Handler(Looper.getMainLooper()));
+        }
+
+        // dual_screen= in nbajam_recomp.ini (the native side writes it); read here because the
+        // move happens before native code runs
+        static int readMode(Context c) {
+            try {
+                File f = new File(c.getExternalFilesDir(null), "nbajam_recomp.ini");
+                try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.FileReader(f))) {
+                    for (String l; (l = r.readLine()) != null;) {
+                        l = l.trim();
+                        if (!l.startsWith("dual_screen")) continue;
+                        String v = l.substring(l.indexOf('=') + 1).trim();
+                        return v.equals("this") ? 1 : v.equals("other") ? 2 : v.equals("off") ? 3 : 0;
+                    }
+                }
+            } catch (Exception e) {
+                // no file yet: automatic
+            }
+            return 0;
+        }
+
+        static android.view.Display current(android.app.Activity a) {
+            return Build.VERSION.SDK_INT >= 30 ? a.getDisplay() : a.getWindowManager().getDefaultDisplay();
+        }
+
+        static long area(android.view.Display d) {
+            android.util.DisplayMetrics m = new android.util.DisplayMetrics();
+            d.getRealMetrics(m);
+            // physical size, so a small screen with many pixels is still the small one
+            double w = m.widthPixels / Math.max(1.0, m.xdpi), h = m.heightPixels / Math.max(1.0, m.ydpi);
+            return (long) (w * h * 1000);
+        }
+
+        // the presentation display that is not the one the activity is on, or null
+        android.view.Display other() {
+            if (mDm == null) return null;
+            android.view.Display cur = current(mAct);
+            for (android.view.Display d : mDm.getDisplays(android.hardware.display.DisplayManager.DISPLAY_CATEGORY_PRESENTATION))
+                if (cur == null || d.getDisplayId() != cur.getDisplayId()) return d;
+            // a presentation display that the game is on: the panel goes on the built-in one
+            if (cur != null && cur.getDisplayId() != android.view.Display.DEFAULT_DISPLAY) {
+                android.view.Display d = mDm.getDisplay(android.view.Display.DEFAULT_DISPLAY);
+                if (d != null) return d;
+            }
+            return null;
+        }
+
+        // Which display the game should open on, or -1 for wherever Android puts it. Read by
+        // Launcher before the game's activity (and native code) exists.
+        static int gameDisplay(android.app.Activity a) {
+            if (Build.VERSION.SDK_INT < 26) return -1;
+            int mode = readMode(a);
+            if (mode == 1 || mode == 3) return -1;
+            android.hardware.display.DisplayManager dm = (android.hardware.display.DisplayManager) a.getSystemService(Context.DISPLAY_SERVICE);
+            android.view.Display cur = current(a);
+            if (dm == null || cur == null) return -1;
+            for (android.view.Display d : dm.getDisplays(android.hardware.display.DisplayManager.DISPLAY_CATEGORY_PRESENTATION)) {
+                if (d.getDisplayId() == cur.getDisplayId()) continue;
+                if (mode == 0 && area(d) <= area(cur)) return -1;   // automatic: the larger screen
+                return d.getDisplayId();
+            }
+            return -1;
+        }
+
+        void setMode(int mode) { mMode = mode; update(); }
+        void resume() { mResumed = true; update(); }
+        void pause() { mResumed = false; hide(); }
+
+        String status() {
+            android.view.Display d = other();
+            if (d == null) return "One screen";
+            android.util.DisplayMetrics m = new android.util.DisplayMetrics();
+            d.getRealMetrics(m);
+            return "Second screen: " + m.widthPixels + " x " + m.heightPixels + (mPanel != null ? ", in use" : mMode == 3 ? ", not used" : "");
+        }
+
+        private void hide() {
+            if (mPanel != null) {
+                try { mPanel.dismiss(); } catch (Exception e) { /* its display went away */ }
+                mPanel = null;
+            }
+        }
+
+        private void update() {
+            android.view.Display d = mMode == 3 || !mResumed ? null : other();
+            if (mPanel != null && (d == null || mPanel.getDisplay().getDisplayId() != d.getDisplayId())) hide();
+            if (d == null || mPanel != null) return;
+            try {
+                mPanel = new android.app.Presentation(mAct, d);
+                mPanel.setContentView(new TestPattern(mPanel.getContext()));
+                mPanel.setOnDismissListener(x -> { if (x == mPanel) mPanel = null; });
+                mPanel.show();
+            } catch (Exception e) {   // the display was removed meanwhile, or the system refused
+                android.util.Log.w("NBAJam", "second screen: " + e);
+                mPanel = null;
+            }
+        }
+
+        @Override public void onDisplayAdded(int id) { update(); }
+        @Override public void onDisplayRemoved(int id) { update(); }
+        @Override public void onDisplayChanged(int id) { update(); }
+    }
+
+    // D1's test pattern: colour bars, a grid, the display's size, and a dot under each finger
+    static final class TestPattern extends android.view.View {
+        private final android.graphics.Paint mPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final float[] mX = new float[10], mY = new float[10];
+        private int mN, mTaps;
+
+        TestPattern(Context c) { super(c); setFocusable(true); }
+
+        @Override
+        public boolean onTouchEvent(android.view.MotionEvent e) {
+            int a = e.getActionMasked();
+            if (a == android.view.MotionEvent.ACTION_DOWN || a == android.view.MotionEvent.ACTION_POINTER_DOWN) mTaps++;
+            mN = a == android.view.MotionEvent.ACTION_UP || a == android.view.MotionEvent.ACTION_CANCEL ? 0 : Math.min(10, e.getPointerCount());
+            for (int k = 0; k < mN; k++) { mX[k] = e.getX(k); mY[k] = e.getY(k); }
+            if (a == android.view.MotionEvent.ACTION_POINTER_UP) mN = 0;
+            invalidate();
+            return true;
+        }
+
+        @Override
+        protected void onDraw(android.graphics.Canvas c) {
+            int w = getWidth(), h = getHeight();
+            int[] bars = { 0xffffffff, 0xffffff00, 0xff00ffff, 0xff00ff00, 0xffff00ff, 0xffff0000, 0xff0000ff, 0xff000000 };
+            for (int k = 0; k < bars.length; k++) {
+                mPaint.setColor(bars[k]);
+                c.drawRect(w * k / (float) bars.length, 0, w * (k + 1) / (float) bars.length, h / 3f, mPaint);
+            }
+            mPaint.setColor(0xff101018);
+            c.drawRect(0, h / 3f, w, h, mPaint);
+            mPaint.setColor(0xff404050);
+            mPaint.setStrokeWidth(1);
+            for (int x = 0; x < w; x += 40) c.drawLine(x, h / 3f, x, h, mPaint);
+            for (int y = h / 3; y < h; y += 40) c.drawLine(0, y, w, y, mPaint);
+            mPaint.setColor(0xffffffff);
+            mPaint.setTextSize(h / 16f);
+            c.drawText("NBA JAM Recomp - second screen test (D1)", 20, h / 3f + h / 10f, mPaint);
+            c.drawText(w + " x " + h + "   taps: " + mTaps, 20, h / 3f + h / 5f, mPaint);
+            mPaint.setColor(0xffff8000);
+            for (int k = 0; k < mN; k++) c.drawCircle(mX[k], mY[k], h / 14f, mPaint);
+        }
+    }
+
+    // D1: the app's launcher entry. It shows nothing: it picks the screen for the game and opens
+    // the game's activity there. Moving SDL's activity after it has started is not possible
+    // (closing it shuts down the native side), so the choice is made before it exists.
+    public static final class Launcher extends android.app.Activity {
+        @Override
+        protected void onCreate(Bundle state) {
+            super.onCreate(state);
+            Intent i = new Intent(this, NBAJamActivity.class);
+            if (getIntent() != null && getIntent().getExtras() != null) i.putExtras(getIntent().getExtras());
+            int id = DualScreen.gameDisplay(this);
+            try {
+                if (id >= 0) {
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    android.app.ActivityOptions o = android.app.ActivityOptions.makeBasic();
+                    o.setLaunchDisplayId(id);
+                    startActivity(i, o.toBundle());
+                } else {
+                    startActivity(i);
+                }
+            } catch (Exception e) {
+                // the system refused that display: open the game where Android puts it
+                android.util.Log.w("NBAJam", "could not open the game on display " + id + ": " + e);
+                startActivity(new Intent(this, NBAJamActivity.class));
+            }
+            finish();
+        }
     }
 }
