@@ -1519,6 +1519,7 @@ void app::panel_tick()
 	// D5: the Info page, from the running Lua mods' nba.panel rows
 	if (ps.in_game)
 		for (const mod_manager::panel_row &r : m_mods.panel_rows()) ps.info.push_back({ r.label, r.value, r.color });
+	if (ps.in_game) ps.box = m_mods.panel_box_now();
 	m_panel.set_state(ps);
 	panel_actions();
 #ifdef __ANDROID__

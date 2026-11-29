@@ -543,6 +543,8 @@ function on_frame(f)
     nba.panel("Score", "45 - 38")
     nba.panel("Heading")
     nba.panel("Clock", 12, 0xffff00)
+    nba.panel_box{ title = "HALFTIME", score = { 26, 13 }, names = { "PIPPEN", "RODMAN", "ANTHONY", "MAYBERRY" },
+                   who = { "P1", "CPU", "CPU", "CPU" }, rows = { { "POINTS", 10, 16, 8, 5 }, { "TRNOVR", 3, 6, 1, 2, low = true } } }
     nba.log("queued")
   end
 end
@@ -584,9 +586,14 @@ end
 		const auto &pr = pmm.panel_rows();
 		CHECK(pr.size() == 3 && pr[0].label == "Score" && pr[0].value == "45 - 38" && pr[1].value.empty() && pr[2].value == "12" && pr[2].color == 0xffffff00u,
 		      "panel: rows for the second screen's Info page, a number as text, a row without a value");
+		const panel_box &bx = pmm.panel_box_now();
+		CHECK(bx.on && bx.title == "HALFTIME" && bx.score[0] == 26 && bx.score[1] == 13 && bx.names[1] == "RODMAN" && bx.who[0] == "P1" &&
+		          bx.rows.size() == 2 && bx.rows[0].v[1] == "16" && !bx.rows[0].low && bx.rows[1].low && bx.rows[1].label == "TRNOVR",
+		      "panel_box: title, score, names, who and rows (numbers as text, low rows marked)");
 		pmm.frame();
 		CHECK(pmm.draws().empty(), "draw: the list is emptied before each on_frame (a script draws every frame)");
 		CHECK(pmm.panel_rows().empty(), "panel: the rows are emptied before each on_frame too");
+		CHECK(!pmm.panel_box_now().on, "panel_box: emptied before each on_frame too");
 		// online: only presses for this computer's player, into its own input
 		pmm.stop();
 		pmm.start("nbajamte", *pm);
