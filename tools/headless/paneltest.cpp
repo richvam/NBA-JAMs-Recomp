@@ -1,0 +1,87 @@
+// paneltest - the second-screen panel (docs/DUALSCREEN.md, D2) without a screen: its size,
+// tab taps, the touch queue, and the drawn picture.
+// usage: paneltest [out_dir]   (writes panel.ppm there when given)
+#include "panel.h"
+#include <cstdio>
+#include <string>
+#include <thread>
+
+static int g_run = 0, g_fail = 0;
+#define CHECK(c, what) do { g_run++; if (c) printf("ok   %s\n", what); else { g_fail++; printf("FAIL %s\n", what); } } while (0)
+
+static void tap(panel &p, long long id, float x, float y, float ux = -1, float uy = -1)
+{
+	p.touch({ panel_touch::down, id, x, y });
+	p.touch({ panel_touch::up, id, ux < 0 ? x : ux, uy < 0 ? y : uy });
+}
+
+// the centre of a tab, as fractions of the panel
+static void tab_centre(const panel &p, panel_page pg, float &fx, float &fy)
+{
+	int x, y, w, h;
+	p.tab_rect(pg, x, y, w, h);
+	fx = (x + w / 2.0f) / p.image().w;
+	fy = (y + h / 2.0f) / p.image().h;
+}
+
+int main(int argc, char **argv)
+{
+	panel p;
+	p.set_size(1240, 1080);   // the AYN Thor's bottom screen
+	CHECK(p.image().h == 240 && p.image().w == 276, "the picture keeps 240 lines and the screen's shape");
+	p.set_size(1080, 1240);
+	CHECK(p.image().w == 209, "a portrait screen gets a narrower picture");
+	p.set_size(1240, 1080);
+	CHECK(p.draw(0), "the first draw makes a picture");
+	CHECK(!p.draw(16), "nothing changed: no new picture");
+	CHECK(p.page() == pp_game, "the Game page is first");
+
+	float x, y;
+	tab_centre(p, pp_online, x, y);
+	tap(p, 1, x, y);
+	CHECK(p.page() == pp_online, "a tap on a tab opens its page");
+	CHECK(p.draw(32), "a tap redraws");
+	tab_centre(p, pp_video, x, y);
+	float x2, y2;
+	tab_centre(p, pp_info, x2, y2);
+	tap(p, 2, x, y, x2, y2);
+	CHECK(p.page() == pp_online, "sliding off a tab before lifting chooses nothing");
+	tap(p, 3, 0.5f, 0.3f);
+	CHECK(p.page() == pp_online, "a tap above the tabs does not change the page");
+	p.touch({ panel_touch::down, 4, x, y });
+	p.touch({ panel_touch::up, 5, x, y });
+	CHECK(p.page() == pp_online, "another finger lifting does not finish a tap");
+	p.touch({ panel_touch::up, 4, x, y });
+	CHECK(p.page() == pp_video, "the finger that pressed lifts: the tab is chosen");
+	CHECK(p.taps() == 4, "every finger down is counted");
+
+	// the queue: one thread writes, the main loop reads, in order and nothing lost
+	panel_touch_queue q;
+	const int n = 100000;
+	std::thread w([&] { for (int i = 0; i < n;) if (q.push({ panel_touch::move, i, 0, 0 })) i++; else std::this_thread::yield(); });
+	int got = 0;
+	bool order = true;
+	panel_touch t;
+	while (got < n) if (q.pop(t)) { order = order && t.id == got; got++; }
+	w.join();
+	CHECK(order && got == n, "the touch queue keeps every touch, in order, across threads");
+	int pushed = 0;
+	while (q.push({})) pushed++;
+	CHECK(pushed == 256, "a full queue refuses more");
+
+	p.set_status("In a game: NBA JAM T.E.");
+	p.draw(48);
+	if (argc > 1)
+	{
+		std::string f = std::string(argv[1]) + "/panel.ppm";
+		if (FILE *o = fopen(f.c_str(), "wb"))
+		{
+			const canvas &c = p.image();
+			fprintf(o, "P6\n%d %d\n255\n", c.w, c.h);
+			for (uint32_t v : c.px) { unsigned char b[3] = { (unsigned char)(v >> 16), (unsigned char)(v >> 8), (unsigned char)v }; fwrite(b, 1, 3, o); }
+			fclose(o);
+		}
+	}
+	printf("%d run, %d failed\n", g_run, g_fail);
+	return g_fail ? 1 : 0;
+}

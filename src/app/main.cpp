@@ -17,6 +17,7 @@
 #include "miniz.h"
 #include "gl_present.h"
 #include "touch_pad.h"
+#include "panel.h"
 #include "netplay.h"
 #include "nat.h"
 #include "mods.h"
@@ -450,6 +451,7 @@ public:
 	// --pad-script <file>: the controller-only audit (U7.1). A virtual controller follows the
 	// script and the keyboard is ignored.
 	void use_pad_script(const std::string &path) { m_script_path = path; }
+	void use_panel_window() { m_panel_window = true; }
 private:
 	std::string m_script_path;
 	pad_script m_script;
@@ -465,6 +467,15 @@ private:
 	enum class screen { menu, settings, net_menu, net_lobby, game, about, mods, mod_detail, controls, news, pause, touch_arrange };
 	// on-screen touch controls (R7.3)
 	touch_pad m_touch;
+	// D2: the second-screen panel (docs/DUALSCREEN.md): an Android Presentation, or on a
+	// computer a second window with --panel-window
+	panel m_panel;
+	bool m_panel_window = false;
+	SDL_Window *m_panel_win = nullptr;
+	unsigned m_panel_shown = 0;               // when the panel's picture was last sent out
+	bool m_panel_held = false;                // the mouse is down in the panel window
+	void panel_tick();
+	bool panel_event(const SDL_Event &e);     // true: the event was the panel window's
 	std::string m_hud_key;                 // what the touch layer last drawn showed
 	bool touch_shown() const;
 	void update_hud(bool show);
@@ -762,6 +773,25 @@ int app::copy_into_roms(const std::string &from, std::string &err)
 // R7.2: the Java side (dist/android/NBAJamActivity.java) copies what was chosen in the system
 // file picker into roms/ and reports here, from its own thread; the main loop rescans
 static Uint32 g_roms_imported_event = 0;
+
+// D2: the second screen's surface and touches, from Java's UI thread (NBAJamActivity.PanelView)
+#include <android/native_window_jni.h>
+#include <mutex>
+static std::mutex g_panel_mx;                 // guards g_panel_win: Java may take it away at any time
+static ANativeWindow *g_panel_win = nullptr;
+static int g_panel_w = 0, g_panel_h = 0;      // the surface's size in pixels
+static panel_touch_queue g_panel_touches;
+extern "C" JNIEXPORT void JNICALL Java_io_github_richvam_nbajam_NBAJamActivity_nativePanelSurface(JNIEnv *env, jclass, jobject surface, jint w, jint h)
+{
+	std::lock_guard<std::mutex> l(g_panel_mx);
+	if (g_panel_win) ANativeWindow_release(g_panel_win);
+	g_panel_win = surface ? ANativeWindow_fromSurface(env, surface) : nullptr;
+	g_panel_w = w; g_panel_h = h;
+}
+extern "C" JNIEXPORT void JNICALL Java_io_github_richvam_nbajam_NBAJamActivity_nativePanelTouch(JNIEnv *, jclass, jint kind, jint id, jfloat x, jfloat y)
+{
+	g_panel_touches.push({ panel_touch::kind_t(std::clamp(int(kind), 0, 2)), id, x, y });
+}
 extern "C" JNIEXPORT void JNICALL Java_io_github_richvam_nbajam_NBAJamActivity_nativeRomsImported(JNIEnv *, jclass, jint copied, jint failed)
 {
 	if (!g_roms_imported_event) return;
@@ -1176,9 +1206,11 @@ void app::poll_events()
 	// each screen change goes to the log (the Android tests follow the menus by it)
 	static screen logged = screen(-1);
 	if (m_screen != logged) { logged = m_screen; SDL_Log("screen: %s", screen_name()); }
+	panel_tick();
 	SDL_Event e;
 	while (SDL_PollEvent(&e))
 	{
+		if (panel_event(e)) continue;
 		if (m_scripted && (e.type == SDL_KEYDOWN || e.type == SDL_KEYUP || e.type == SDL_TEXTINPUT)) continue;   // the keyboard is unplugged
 		// the rebuilt screens take their input through the toolkit's one layer (U1.3); releases
 		// are always passed on, so nothing stays "held" after a screen change
@@ -1408,6 +1440,104 @@ void app::poll_events()
 }
 
 // ---------------------------------------------------------------- the controller-only audit (U7.1)
+// D2: what the panel shows on its status line, its touches, and its picture sent out at most
+// 30 times a second, and only when it changed
+void app::panel_tick()
+{
+	unsigned const now = SDL_GetTicks();
+	std::string st = m_net.active() ? "Online" : m_mach ? "In a game" : "Menu";
+	if (m_mach && m_cur_game >= 0) st += std::string(": ") + game_list()[size_t(m_cur_game)].title;
+	m_panel.set_status(st);
+#ifdef __ANDROID__
+	for (panel_touch t; g_panel_touches.pop(t);) m_panel.touch(t);
+	std::lock_guard<std::mutex> l(g_panel_mx);
+	if (!g_panel_win) return;
+	m_panel.set_size(g_panel_w, g_panel_h);
+	if (now - m_panel_shown < 33 || !m_panel.draw(now)) return;
+	m_panel_shown = now;
+	const canvas &c = m_panel.image();
+	// the picture at its own size: the system scales it to the screen
+	ANativeWindow_setBuffersGeometry(g_panel_win, c.w, c.h, WINDOW_FORMAT_RGBX_8888);
+	ANativeWindow_Buffer b;
+	if (ANativeWindow_lock(g_panel_win, &b, nullptr) != 0) return;
+	for (int y = 0; y < std::min(c.h, int(b.height)); y++)
+	{
+		uint32_t *d = static_cast<uint32_t *>(b.bits) + size_t(y) * b.stride;
+		const uint32_t *src = &c.px[size_t(y) * c.w];
+		for (int x = 0; x < std::min(c.w, int(b.width)); x++)
+		{
+			uint32_t const v = src[x];   // 0xAARRGGBB; the buffer is R, G, B, X in memory
+			d[x] = 0xff000000u | (v & 0x00ff00u) | ((v >> 16) & 0xffu) | ((v & 0xffu) << 16);
+		}
+	}
+	ANativeWindow_unlockAndPost(g_panel_win);
+#else
+	if (!m_panel_window) return;
+	if (!m_panel_win)
+	{
+		// a 1240 x 1080 screen (the AYN Thor's bottom one) at half size; no GL in this window
+		m_panel_win = SDL_CreateWindow("NBA JAM Recomp - panel", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, 620, 540, SDL_WINDOW_RESIZABLE);
+		if (!m_panel_win) { SDL_Log("panel window: %s", SDL_GetError()); m_panel_window = false; return; }
+		m_panel_shown = 0;
+	}
+	int ww, wh;
+	SDL_GetWindowSize(m_panel_win, &ww, &wh);
+	m_panel.set_size(ww, wh);
+	if (now - m_panel_shown < 33 || !m_panel.draw(now)) return;
+	m_panel_shown = now;
+	SDL_Surface *ws = SDL_GetWindowSurface(m_panel_win);
+	const canvas &c = m_panel.image();
+	SDL_Surface *src = SDL_CreateRGBSurfaceWithFormatFrom(const_cast<uint32_t *>(c.px.data()), c.w, c.h, 32, c.w * 4, SDL_PIXELFORMAT_ARGB8888);
+	if (ws && src)
+	{
+		SDL_BlitScaled(src, nullptr, ws, nullptr);
+		SDL_UpdateWindowSurface(m_panel_win);
+	}
+	if (src) SDL_FreeSurface(src);
+#endif
+}
+
+bool app::panel_event(const SDL_Event &e)
+{
+	if (!m_panel_win) return false;
+	Uint32 const id = SDL_GetWindowID(m_panel_win);
+	int ww = 1, wh = 1;
+	SDL_GetWindowSize(m_panel_win, &ww, &wh);
+	switch (e.type)
+	{
+		case SDL_WINDOWEVENT:
+			if (e.window.windowID != id) return false;
+			if (e.window.event == SDL_WINDOWEVENT_CLOSE)
+			{
+				SDL_DestroyWindow(m_panel_win);
+				m_panel_win = nullptr;
+				m_panel_window = false;
+			}
+			else m_panel_shown = 0, m_panel.set_size(ww, wh);
+			return true;
+		case SDL_MOUSEBUTTONDOWN:
+		case SDL_MOUSEBUTTONUP:
+			if (e.button.windowID != id) return false;
+			if (e.button.button == SDL_BUTTON_LEFT)
+			{
+				m_panel_held = e.type == SDL_MOUSEBUTTONDOWN;
+				m_panel.touch({ m_panel_held ? panel_touch::down : panel_touch::up, 0, float(e.button.x) / ww, float(e.button.y) / wh });
+			}
+			return true;
+		case SDL_MOUSEMOTION:
+			if (e.motion.windowID != id) return false;
+			if (m_panel_held) m_panel.touch({ panel_touch::move, 0, float(e.motion.x) / ww, float(e.motion.y) / wh });
+			return true;
+		case SDL_MOUSEWHEEL:
+			return e.wheel.windowID == id;
+		case SDL_KEYDOWN:
+		case SDL_KEYUP:
+			return false;   // keys go to the game, whichever window has them
+		default:
+			return false;
+	}
+}
+
 const char *app::screen_name() const
 {
 	if (m_editing) return "typing";
@@ -3807,6 +3937,7 @@ int main(int argc, char **argv)
 		if (argc > 1 && std::string(argv[1]) == "--ui-gallery") a.show_gallery();
 		if (argc > 1 && std::string(argv[1]) == "--rom-art") a.show_rom_art();
 		if (argc > 2 && std::string(argv[1]) == "--pad-script") a.use_pad_script(argv[2]);
+		for (int i = 1; i < argc; i++) if (std::string(argv[i]) == "--panel-window") a.use_panel_window();   // D2: the second screen as a window
 		return a.run();
 	}
 	catch (const std::exception &e)
