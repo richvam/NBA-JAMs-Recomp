@@ -166,10 +166,12 @@ and the other one becomes a touch panel with four pages, picked with the tabs at
   **Settings**, **Program**), the slot, Reset, and Quit (tap twice).
 * **Online**: your role, the room code while hosting, each player's ping, the input delay and
   a desync warning; **Online menu** from the game list, and **Leave** (tap twice).
-* **Info**: what Lua mods show there. Turn on **Panel info** (Lua mods): on T.E. and SE the
-  page looks like the game's halftime stats screen (score, quarter and clock, then each
-  player's field goals, 3-pointers, points, dunks, assists, steals, blocks and rebounds, the
-  better teammate's number in green); on the other games, the score, quarter and clock.
+* **Info**: what Lua mods show there. Turn on **Panel info** (Lua mods): on T.E., SE, Hangtime
+  and Maximum Hangtime the page looks like the game's halftime stats screen (score, quarter
+  and clock, then each player's field goals, 3-pointers, points, dunks, assists, steals,
+  blocks and rebounds, on the Hangtimes injuries and turnovers too; the better teammate's
+  number in green, the worse in red for injuries and turnovers). NBA JAM (1993) shows the
+  score, quarter and clock: its stats are not known.
 * **Video**: Look, Shape, Scaling, Scanlines and Volume.
 
 The panel never presses game buttons: the game is played with the device's controls, and

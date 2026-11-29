@@ -12,6 +12,7 @@ Sections, in this order: **Added**, **Changed**, **Fixed**, **Online**, **Known 
 ## Unreleased
 
 ### Added
+- The halftime-stats look of the second screen's Info page now covers NBA Hangtime and Maximum Hangtime too, with their INJURED and TRNOVR rows, and players' names there. Lua: nba.sym_name(address) gives the symbol at an address.
 - The second screen's Info page looks like the game's halftime stats screen on T.E. and SE (Panel info mod): the score, quarter and clock, then each player's stats in blue and red team panels with the better teammate's number in green. Mods can fill it with nba.panel_box.
 - The README and Android notes describe the two-screen panel. The log file records the second screen the app found, for bug reports from other dual-screen handhelds.
 - The second screen's Info page, filled by Lua mods: the new Panel info mod shows the score, quarter and clock in all five games, and Show info adds each player's shooting and fire. Mods can add their own rows with nba.panel(label, value, color).
