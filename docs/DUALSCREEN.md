@@ -5,7 +5,7 @@ menus and game information. Game controls stay on the device's buttons and stick
 game screen stays clear. The mode works in all five games, offline and online. On a phone with one screen,
 nothing changes.
 
-Status: D1 is built, not yet tested on a device. The rest is planned.
+Status: D1 and D2 are built, not yet tested on a device. The rest is planned.
 
 ## 1. What other projects do (research, November 2026)
 
@@ -116,7 +116,7 @@ Extras that cost little:
 | Phase | Work | Done when |
 |---|---|---|
 | **D1** (built) | Find the display, the setting, `Launcher`, `Presentation` with a test pattern (colour bars, size, a dot and a count for each touch), hot-plug handling, safe on one screen | The Thor shows the game on top and the pattern on the bottom. Taps there are counted on the first try. Turning the second screen off and on does not crash. Phones behave as before |
-| **D2** | `panel.cpp` canvas renderer, `--panel-window` on desktop, touch queue | Desktop and Thor show the same panel. Taps register on the first try |
+| **D2** (built) | `src/app/panel.cpp` draws the panel (status line, page, tab strip) with the menu lettering, 240 lines high in the screen's shape. Android: a `SurfaceView` in the Presentation; native code copies the picture in with `ANativeWindow_lock` at most 30 times a second, only when it changed. Touches go through a lock-free queue read once a frame. Computers: `--panel-window` opens it as a second window (mouse = finger). `paneltest` checks it in CI | Desktop and Thor show the same panel. Tabs switch on the first tap |
 | **D3** | Game and Video pages | Pause, states and settings from the panel work in all five games |
 | **D4** | Online page, chat, netplay check | Thor vs PC online for a whole game with the panel used throughout: no desync over 30-frame hashes |
 | **D5** | Info page through Lua hooks, `panel.*` mod API | Hooks for T.E. 4.0 first, then the rest |
