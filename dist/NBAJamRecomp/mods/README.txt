@@ -28,7 +28,7 @@ nothing in an online game (it says so in the log); all the others run online too
   hitboxes.lua       T.E., SE                the game's collision boxes on the overlay.
   no_select_timer.lua all five                no countdown on team select (and initials).
   operator_settings.lua T.E., SE                the service menu adjustments, as options.
-  panel_info.lua     all five                score, quarter and clock on a second screen.
+  panel_info.lua     all five                second screen: box score (T.E., SE), clock.
   practice.lua       all five                the game clock and shot clock stand still.
   quarter_length.lua all five                the length of a quarter.
   random_matchup.lua T.E., SE                random teams and player pairs. Not online.
@@ -140,6 +140,14 @@ Buttons and drawing
                                computer): the label on the left, the value on the right; a
                                row with no value is a heading. At most 32 rows; cleared
                                before each on_frame, like the drawings.
+  nba.panel_box{ title = t, score = { a, b }, names = { 4 names }, who = { 4 },
+                 rows = { { label, v1, v2, v3, v4 [, low = true] }, ... } }
+                               the Info page drawn like the game's halftime stats screen: the
+                               score and title across the top, players 1-2 in a blue panel and
+                               3-4 in a red one, a row per stat (at most 12). In each team the
+                               larger first number of a row is green, or red when low = true
+                               (turnovers, injuries). Takes the place of nba.panel rows;
+                               cleared before each on_frame.
 Example:
   function on_frame(f)
     if f == 2000 then nba.press(1, "start", 4) end

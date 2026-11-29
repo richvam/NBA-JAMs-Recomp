@@ -172,6 +172,45 @@ int main(int argc, char **argv)
 			}
 		}
 	}
+	// D5: the box score, as the game's halftime stats screen
+	{
+		panel q;
+		q.set_size(1240, 1080);
+		q.tab_rect(pp_info, bx, by, bw, bh);
+		tap(q, 1, (bx + bw / 2.0f) / q.image().w, (by + bh / 2.0f) / q.image().h);
+		panel_state o;
+		o.in_game = true;
+		panel_box &b = o.box;
+		b.on = true; b.title = "2ND QTR  0:00.0"; b.score[0] = 26; b.score[1] = 13;
+		const char *n[4] = { "PIPPEN", "RODMAN", "ANTHONY", "MAYBERRY" }, *w[4] = { "P1", "CPU", "CPU", "CPU" };
+		for (int k = 0; k < 4; k++) { b.names[k] = n[k]; b.who[k] = w[k]; }
+		b.rows = { { "FG'S", { "5/9", "8/14", "4/13", "2/14" } }, { "3 PTS", { "0/2", "0/1", "0/0", "1/7" } },
+		           { "POINTS", { "10", "16", "8", "5" } }, { "DUNKS", { "0", "5", "1", "0" } },
+		           { "ASSISTS", { "0", "0", "3", "3" } }, { "STEALS", { "0", "4", "7", "1" } },
+		           { "BLOCKS", { "2", "8", "0", "2" } }, { "REBNDS", { "0/1", "2/4", "1/3", "1/3" } } };
+		q.set_state(o);
+		CHECK(q.draw(0), "the box score draws");
+		// green under Rodman's 16 points: somewhere right of the middle of the blue panel
+		bool green = false;
+		const canvas &c = q.image();
+		for (int yy = 60; yy < c.h - 40 && !green; yy++)
+			for (int xx = c.w / 4; xx < c.w / 2; xx++)
+			{
+				uint32_t v = c.px[size_t(yy) * c.w + xx];
+				if (((v >> 8) & 0xff) > 0xc0 && ((v >> 16) & 0xff) < 0x80 && (v & 0xff) < 0xa0) { green = true; break; }
+			}
+		CHECK(green, "the better teammate's number is green");
+		if (argc > 1)
+		{
+			std::string f = std::string(argv[1]) + "/panel_box.ppm";
+			if (FILE *out = fopen(f.c_str(), "wb"))
+			{
+				fprintf(out, "P6\n%d %d\n255\n", c.w, c.h);
+				for (uint32_t v : c.px) { unsigned char bb[3] = { (unsigned char)(v >> 16), (unsigned char)(v >> 8), (unsigned char)v }; fwrite(bb, 1, 3, out); }
+				fclose(out);
+			}
+		}
+	}
 	st.online = false; st.states = true; p.set_state(st);
 	tab_centre(p, pp_game, x, y); tap(p, 1, x, y);
 	p.set_status("In a game: NBA JAM T.E.");

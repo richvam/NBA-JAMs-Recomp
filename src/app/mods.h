@@ -30,6 +30,7 @@
 // read files back. { append = true, header = h } adds to the end instead (h first when it
 // creates the file), up to 64 MB a file. nba.date() is the local date and time (nil online).
 #pragma once
+#include "panel.h"
 #include "machine.h"
 #include <map>
 #include <memory>
@@ -126,6 +127,8 @@ public:
 	// (docs/DUALSCREEN.md, D5), cleared before each frame as the drawings are
 	struct panel_row { std::string label, value; u32 color = 0xffffffff; };
 	const std::vector<panel_row> &panel_rows() const { return m_panel; }
+	// nba.panel_box{...}: the Info page as the game's stats screen (panel.h), cleared each frame
+	const panel_box &panel_box_now() const { return m_box; }
 	void stop();
 
 	// Save states (roadmap N1.2): the running scripts' data (see lua_state.ipp) and the
@@ -180,6 +183,7 @@ private:
 	int m_hold[4] = {};      // frames each player's buttons are still kept from the game (nba.hold)
 	std::vector<mod_draw> m_draw;
 	std::vector<panel_row> m_panel;
+	panel_box m_box;
 	struct saved { bool enabled, all_games; std::vector<std::string> games; std::map<std::string, int> opt; };
 	std::vector<saved> m_saved;      // a player's own settings during an online game
 
