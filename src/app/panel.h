@@ -56,6 +56,14 @@ enum panel_action
 	pa_online_menu, pa_leave,   // D4
 };
 
+// D5: a row of the Info page, from a Lua mod's nba.panel(label, value, color)
+struct panel_info_row
+{
+	std::string label, value;
+	uint32_t color = 0xffffffff;
+	bool operator==(const panel_info_row &) const = default;
+};
+
 // What the app tells the panel each frame, to draw the pages
 struct panel_state
 {
@@ -70,6 +78,8 @@ struct panel_state
 	int net = 0;                    // 0 not online, 1 in the lobby, 2 in an online game
 	std::vector<std::string> online_lines;   // role, code, players and pings, delay
 	bool desync = false;
+	// D5: the Info page
+	std::vector<panel_info_row> info;
 	bool operator==(const panel_state &) const = default;
 };
 

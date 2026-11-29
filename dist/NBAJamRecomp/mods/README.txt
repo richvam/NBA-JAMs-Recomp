@@ -28,6 +28,7 @@ nothing in an online game (it says so in the log); all the others run online too
   hitboxes.lua       T.E., SE                the game's collision boxes on the overlay.
   no_select_timer.lua all five                no countdown on team select (and initials).
   operator_settings.lua T.E., SE                the service menu adjustments, as options.
+  panel_info.lua     all five                score, quarter and clock on a second screen.
   practice.lua       all five                the game clock and shot clock stand still.
   quarter_length.lua all five                the length of a quarter.
   random_matchup.lua T.E., SE                random teams and player pairs. Not online.
@@ -133,6 +134,12 @@ Buttons and drawing
                                drawing is on the program's overlay, never in the game's
                                memory, and screenshots (F12) leave it out. Draw again in every
                                on_frame: the drawings are cleared before each one.
+  nba.panel(label [, value [, color]])
+                               a row on the Info page of a second screen (dual-screen
+                               handhelds such as the AYN Thor, or --panel-window on a
+                               computer): the label on the left, the value on the right; a
+                               row with no value is a heading. At most 32 rows; cleared
+                               before each on_frame, like the drawings.
 Example:
   function on_frame(f)
     if f == 2000 then nba.press(1, "start", 4) end

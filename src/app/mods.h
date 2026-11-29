@@ -122,6 +122,10 @@ public:
 	// those of a player a script holds with nba.hold (roadmap 6.F2), so the game does not see them.
 	void take_inputs(cabinet_inputs &in);
 	const std::vector<mod_draw> &draws() const { return m_draw; }
+	// nba.panel(label, value [, color]): a row on the Info page of the second-screen panel
+	// (docs/DUALSCREEN.md, D5), cleared before each frame as the drawings are
+	struct panel_row { std::string label, value; u32 color = 0xffffffff; };
+	const std::vector<panel_row> &panel_rows() const { return m_panel; }
 	void stop();
 
 	// Save states (roadmap N1.2): the running scripts' data (see lua_state.ipp) and the
@@ -175,6 +179,7 @@ private:
 	u32 m_seen[4] = {};      // each player's buttons this frame (nba.input)
 	int m_hold[4] = {};      // frames each player's buttons are still kept from the game (nba.hold)
 	std::vector<mod_draw> m_draw;
+	std::vector<panel_row> m_panel;
 	struct saved { bool enabled, all_games; std::vector<std::string> games; std::map<std::string, int> opt; };
 	std::vector<saved> m_saved;      // a player's own settings during an online game
 
