@@ -1,9 +1,8 @@
 NBA JAM Recomp - Midway's NBA JAM saga recompiled from its source code
 =====================================================================
-Created by Pocket_lucho with Claude (Anthropic).
+A fork of NBA JAM Recompiled by Pocket_lucho, made with Claude (Anthropic).
 Downloads and news: https://github.com/richvam/NBA-JAMs-Recomp/releases
 Original project:   https://github.com/PocketLucho/NBA-JAM---Recompiled
-If you want to support me, go to https://buymeacoffee.com/pocket_lucho
 
 Run NBAJamRecomp.exe (64-bit Windows 10/11, no installation), NBAJamRecomp on
 Linux, or NBA JAM Recomp in Applications on a Mac. Everything works
