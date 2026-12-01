@@ -334,7 +334,7 @@ def md_players(rows_te, lim_te, rows_se, lim_se):
 
 
 def write_docs(top, nums, te, se):
-    p = top + '/README.md'
+    p = top + '/docs/GUIDE.md'
     s = open(p, encoding='utf-8', newline='').read()
     nl = '\r\n' if '\r\n' in s else '\n'
     md = md_tables(nums).replace('\n', nl)
@@ -342,7 +342,7 @@ def write_docs(top, nums, te, se):
         i = s.index('<!-- codes:start'); j = s.index('<!-- codes:end -->') + len('<!-- codes:end -->')
         s = s[:i] + md + s[j:]
     else:
-        k = s.index(nl + '## 5. Online')
+        k = s.index(nl + '## Online')
         s = s[:k] + nl + md + nl + s[k:]
     open(p, 'w', encoding='utf-8', newline='').write(s)
     open(top + '/docs/CODES.md', 'w', encoding='utf-8', newline='\n').write(md_players(*te, *se) + '\n')
@@ -370,7 +370,7 @@ if __name__ == '__main__':
     print(f'T.E.: {len(CODES)} codes, {la} secret players; SE: {len(CODES)} codes, {lb} secret players')
     print('SE adds:', ', '.join(sorted(nb[k] for k in nb.keys() - na.keys())))
     print('SE drops:', ', '.join(sorted(na[k] for k in na.keys() - nb.keys())))
-    if nums:   # with every source given: README.md's code tables and docs/CODES.md (roadmap 2.5)
+    if nums:   # with every source given: docs/GUIDE.md's code tables and docs/CODES.md (roadmap 2.5)
         import os
         write_docs(os.path.realpath(os.path.join(lib, '../../../..')), nums, (a, la), (b, lb))
-        print('README.md code tables and docs/CODES.md written')
+        print('docs/GUIDE.md code tables and docs/CODES.md written')
