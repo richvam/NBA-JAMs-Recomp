@@ -188,6 +188,7 @@ Sections, in this order: **Added**, **Changed**, **Fixed**, **Online**, **Known 
 
 ### Fixed
 - An update now replaces the included Lua mods in your mods folder with their new versions, unless you edited them. Before, a mod already there was kept as it was: Panel info, for example, stayed at its old version and showed Hangtime without the stats screen.
+- With an overlay border as the sides of a 4:3 picture, menus, the pause menu and the messages at the bottom were cut off at both edges. The border is now drawn only around a 4:3 game picture.
 - Android: the app no longer closes when the screen size or density changes (a fault in the new log file when Android starts the program again in the same process).
 - "Music on" in the menus' bottom corner is no longer drawn over the Back button.
 - Android: a TV remote's centre key now chooses in the menus.

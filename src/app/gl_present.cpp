@@ -284,7 +284,9 @@ void gl_presenter::present(const uint32_t *px, int w, int h, int shader, const v
 	p_glClearColor(0, 0, 0, 1);
 	p_glClear(GL_COLOR_BUFFER_BIT);
 	static const float quad[] = { -1, -1, 0, 1, 1, -1, 1, 1, -1, 1, 0, 0, 1, 1, 1, 0 };
-	if (side_fill == 2 && m_bezel && !m_ov_alpha) draw_overlay(ww, wh);    // an opaque image goes behind the picture
+	// the overlay frames a 4:3 picture; a wider picture (a menu, Widescreen, Stretch) would be covered by it
+	bool const framed = side_fill == 2 && m_bezel && dh > 0 && dw * 3 <= dh * 4 + 3;
+	if (framed && !m_ov_alpha) draw_overlay(ww, wh);    // an opaque image goes behind the picture
 	if ((dw < ww || dh < wh) && side_fill == 1)
 	{
 		// behind the picture, over the whole window
@@ -327,7 +329,7 @@ void gl_presenter::present(const uint32_t *px, int w, int h, int shader, const v
 	p_glEnableVertexAttribArray(0);
 	p_glEnableVertexAttribArray(1);
 	p_glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-	if (side_fill == 2 && m_bezel && m_ov_alpha) draw_overlay(ww, wh);     // a border with an opening goes over it
+	if (framed && m_ov_alpha) draw_overlay(ww, wh);     // a border with an opening goes over it
 	if (m_hud_on && m_hud) draw_hud(ww, wh);                               // the touch controls, over everything
 	if (m_timing && !m_timing_skip)
 	{
