@@ -636,7 +636,7 @@ screen make_about(const about_state &st)
 	add_text(a.items, st.data_dir, px, 3);
 	a.items.push_back(header("WHAT THIS IS"));
 	add_text(a.items, "A recompilation of Midway's NBA JAM saga from the original source code that was made public.", px);
-	add_text(a.items, "Created by Pocket_lucho with Claude (Anthropic).", px);
+	add_text(a.items, "A fork of NBA JAM Recompiled by Pocket_lucho, made with Claude (Anthropic).", px);
 	a.items.push_back(header("BUILT FROM SOURCE"));
 	a.items.push_back(label("T.E. rev 4.0 (identical to the final ROM)"));
 	a.items.push_back(label("T.E. Special Edition rev 5.02 (identical)"));
@@ -696,13 +696,11 @@ screen make_about(const about_state &st)
 	add_text(c.items, "Own TI GSPA assembler and Midway's LOAD2 (emu2).", px);
 	c.items.push_back(header("EMULATION"));
 	add_text(c.items, "MAME cores (TMS34010, 6809, ADSP-2105) and ymfm.", px);
-	c.items.push_back(header("SOURCES"));
+	c.items.push_back(header("SOURCES AND ORIGINAL PROJECT"));
 	c.items.push_back(label("github.com/historicalsource and Asure"));
 	c.items.push_back(label("github.com/PocketLucho/NBA-JAM---Recompiled"));
 	c.items.push_back(header("RELEASES"));
 	c.items.push_back(label("github.com/richvam/NBA-JAMs-Recomp"));
-	c.items.push_back(header("IF YOU WANT TO SUPPORT POCKET_LUCHO"));
-	c.items.push_back(label("buymeacoffee.com/pocket_lucho"));
 	c.items.push_back(label(""));
 	c.items.push_back(label("NBA JAM (c) Midway. Non-profit fan project."));
 	cred.panels = { c };

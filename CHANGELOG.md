@@ -147,6 +147,7 @@ Sections, in this order: **Added**, **Changed**, **Fixed**, **Online**, **Known 
 - New Lua mod cpu_vs_cpu.lua (every game): whole games between two computer teams, one after another, for watching.
 
 ### Changed
+- The README is shorter and laid out like other recomp projects; the full detail moved to docs/GUIDE.md. The project is now named as a fork of Pocket_lucho's NBA JAM Recompiled, and the support link was removed from the README, README.txt and the About screen.
 - The README files and the in-app help describe Android: installing, adding ROMs, touch controls, and playing online against computers.
 - Android: the menus keep clear of rounded screen corners and camera cut-outs, and typing a name or code uses the game's own keyboard without the phone's keyboard opening over it.
 - Online codes: with both IPv4 and IPv6 (most phones) the code to type is the short 10-character one again; the longer code with the IPv6 address is shown under it, for when the short one does not connect.
