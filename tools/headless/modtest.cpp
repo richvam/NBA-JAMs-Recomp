@@ -50,6 +50,7 @@ int main(int argc, char **argv)
 	struct log_expectation { std::string kind, text; int line; };
 	std::vector<log_expectation> log_expects;
 	std::vector<std::string> log;
+	std::vector<int> auto_shots;
 	const char *expect_file = nullptr;
 	if (argc > 2 && !strcmp(argv[1], "--expect"))
 	{
@@ -166,6 +167,20 @@ int main(int argc, char **argv)
 			char t[16]; snprintf(t, sizeof t, "sound %03x", (ext ? 0x100 : 0) | b); ext = false;
 			log.push_back(t);
 		};
+	// with APP=, nba.other_game reads the other games' ROMs from that folder too
+	std::unique_ptr<game_catalog> other_cat;
+	if (const char *app = getenv("APP"))
+	{
+		other_cat = std::make_unique<game_catalog>(app);
+		mods.set_other_roms([&other_cat](const std::string &id, std::vector<u8> &prog, std::vector<u8> &gfx, bool &wolf, std::string &why) {
+			rom_art::roms r;
+			for (const game_info &o : game_list())
+				if (id == o.id && other_cat->art_roms(o, r) && !r.program.empty() && !r.gfx.empty())
+				{ prog = std::move(r.program); gfx = std::move(r.gfx); wolf = r.wolf; return true; }
+			why = id + ": ROMs not found";
+			return false;
+		});
+	}
 	mods.start(argv[4], m);
 	for (auto &l : mods.take_log()) log.push_back(l);
 	const std::vector<u8> &now = *m.program_rom();
@@ -195,6 +210,25 @@ int main(int argc, char **argv)
 	std::vector<u32> st_hash;
 	std::vector<std::vector<std::string>> st_logs;
 	bool st_load = false;
+	// GFXDUMP=<file>: write the graphics ROMs as loaded (with APP=, the real ones) and go on
+	if (const char *gd = getenv("GFXDUMP"); gd && m.gfx_rom())
+		if (FILE *fo = fopen(gd, "wb")) { fwrite(m.gfx_rom()->data(), 1, m.gfx_rom()->size(), fo); fclose(fo); printf("GFXDUMP %zu bytes\n", m.gfx_rom()->size()); }
+	if (const char *gd = getenv("GFXDUMP"); gd && m.program_rom())
+		if (FILE *fo = fopen((std::string(gd) + ".prog").c_str(), "wb")) { fwrite(m.program_rom()->data(), 1, m.program_rom()->size(), fo); fclose(fo); }
+	// TRACEAT=<hex pc>[:<n>]: from the first time the CPU reaches that address, record the next
+	// n (at most 4096, default 4000) instruction addresses and print them once they are in
+	static offs_t trace_buf[4096];
+	bool trace_done = false;
+	if (const char *ta = getenv("TRACEAT"); ta && m.maincpu())
+	{
+		u32 n = strchr(ta, ':') ? u32(atoi(strchr(ta, ':') + 1)) : 4000;
+		if (n > 4096) n = 4096;
+		m.watch_pc(u32(strtoul(ta, nullptr, 16)), [&m, n] {
+			auto *c = m.maincpu();
+			if (c->m_trace) return;
+			c->m_trace = trace_buf; c->m_trace_pos = 0; c->m_trace_max = n; c->m_trace_stop = false; c->m_trace_lo = 0;
+		});
+	}
 	for (int f = 0; f < frames; f++)
 	{
 		if (st_load)
@@ -233,9 +267,28 @@ int main(int argc, char **argv)
 							}
 		}
 		m.run_frame();
+		// PALDUMP=<frame>:<file>: write the 0x8000 colours (0xAARRGGBB) of that frame
+		if (const char *pd = getenv("PALDUMP"); pd && strchr(pd, ':') && f == atoi(pd) && m.pens())
+			if (FILE *fo = fopen(strchr(pd, ':') + 1, "wb")) { fwrite(m.pens(), 4, 0x8000, fo); fclose(fo); }
+		if (auto *c = m.maincpu(); c && c->m_trace == trace_buf && c->m_trace_stop && !trace_done)
+		{
+			trace_done = true;
+			printf("TRACE frame %d, %u instructions:", f, c->m_trace_pos);
+			for (u32 i = 0; i < c->m_trace_pos && i < 4096; i++) printf(" %x", trace_buf[i]);
+			printf("\n");
+		}
 		mods.frame();
 		std::vector<std::string> frame_log = mods.take_log();
 		if (st_phase != 2) for (auto &l : frame_log) log.push_back(l);
+		// SHOTLOG=<text> (with SHOTPFX): pictures SHOTCOUNT (10) times, SHOTSTEP (5) frames apart, from the frame
+		// a mod logs a line with that text, for events that happen at a frame nobody knows beforehand
+		if (const char *sl = getenv("SHOTLOG"); sl && getenv("SHOTPFX"))
+			for (auto &l : frame_log)
+				if (l.find(sl) != std::string::npos)
+				{
+					int step = getenv("SHOTSTEP") ? atoi(getenv("SHOTSTEP")) : 5, cnt = getenv("SHOTCOUNT") ? atoi(getenv("SHOTCOUNT")) : 10;
+					for (int i = 0; i < cnt; i++) auto_shots.push_back(f + i * step);
+				}
 		if (st_a >= 0 && st_b > st_a)
 		{
 			u32 h = fnv1a(m.frame(), size_t(m.width()) * m.height() * 4, m.state_hash());
@@ -289,6 +342,26 @@ int main(int argc, char **argv)
 			if (FILE *fp = fopen(strchr(shot, ':') + 1, "wb")) { fwrite(png, 1, len, fp); fclose(fp); printf("  frame %6d  picture with the overlay: %s (%d draws)\n", f, strchr(shot, ':') + 1, int(mods.draws().size())); log.push_back("picture with " + std::to_string(mods.draws().size()) + " draws"); }
 			mz_free(png);
 		}
+		// SHOTS=<frame>[,<frame>...] and SHOTPFX=<path prefix>: the same for several frames, <prefix><frame>.png
+		if (const char *shots = getenv("SHOTS"); getenv("SHOTPFX") && (shots || !auto_shots.empty()))
+			for (const char *q = shots ? shots : "0"; *q; )
+			{
+				if ((shots && atoi(q) == f) || std::find(auto_shots.begin(), auto_shots.end(), f) != auto_shots.end())
+				{
+					int w = m.width(), h = m.height();
+					canvas cv(w, h);
+					std::memcpy(cv.px.data(), m.frame(), size_t(w) * h * 4);
+					draw_mod_overlay(cv, mods.draws());
+					std::vector<u8> rgb(size_t(w) * h * 3);
+					for (size_t i = 0; i < size_t(w) * h; i++) { u32 c = cv.px[i]; rgb[i * 3] = u8(c >> 16); rgb[i * 3 + 1] = u8(c >> 8); rgb[i * 3 + 2] = u8(c); }
+					size_t len = 0;
+					void *png = tdefl_write_image_to_png_file_in_memory(rgb.data(), w, h, 3, &len);
+					std::string fn = std::string(getenv("SHOTPFX")) + std::to_string(f) + ".png";
+					if (FILE *fp = fopen(fn.c_str(), "wb")) { fwrite(png, 1, len, fp); fclose(fp); }
+					mz_free(png);
+				}
+				const char *c = strchr(q, ','); if (!c) break; q = c + 1;
+			}
 		for (auto &e : expects)
 			if (e.frame == f)
 			{

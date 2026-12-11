@@ -1979,6 +1979,14 @@ bool app::start_game(int index, bool net_client)
 	}
 	// Lua mods patch the ROM / hook frames; they also count in the netplay fingerprint
 	m_mods.set_netplay(m_net_game);
+	m_mods.set_other_roms([this](const std::string &id, std::vector<u8> &prog, std::vector<u8> &gfx, bool &wolf, std::string &why) {
+		rom_art::roms r;
+		for (const game_info &o : game_list())
+			if (id == o.id && m_cat->art_roms(o, r) && !r.program.empty() && !r.gfx.empty())
+			{ prog = std::move(r.program); gfx = std::move(r.gfx); wolf = r.wolf; return true; }
+		why = id + ": ROMs not found";
+		return false;
+	});
 	m_mods.start(g.id, *m_mach);
 	{
 		// true widescreen: the T.E. and Hangtime games (wide_game_for), with their symbol files

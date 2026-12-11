@@ -20,6 +20,8 @@ void midtunit_video_device::start(const u8 *gfxrom, size_t gfxrom_size)
 	m_gfxrom_size = gfxrom_size;
 #endif
 
+	m_gfx_rom_bytes = gfxrom_size;
+
 	m_local_videoram = std::make_unique<u16[]>(0x100000 / 2);
 	m_target = m_local_videoram.get();
 	m_pitch = 512;
@@ -35,6 +37,31 @@ void midtunit_video_device::start(const u8 *gfxrom, size_t gfxrom_size)
 	INIT_TEMPLATED_DMA_DRAW_GROUP(m_dma_draw_noskip_scale,   false, true);
 	INIT_TEMPLATED_DMA_DRAW_GROUP(m_dma_draw_skip_noscale,   true,  false);
 	INIT_TEMPLATED_DMA_DRAW_GROUP(m_dma_draw_noskip_noscale, false, false);
+}
+
+size_t midtunit_video_device::gfx_capacity() const
+{
+#ifdef NBAJAM_LOWMEM
+	return m_gfx_rom_bytes;      // the caller's buffer, no room after it
+#else
+	// the DMA reaches bit offsets below 0x10000000 (32 MB); T-unit offsets from 0x2000000
+	// bits up are moved down by 0x2000000 first, so an image there needs an address below
+	// 0x10000000 + 0x2000000 bits: the buffer's end is the limit either way
+	return m_gfx_padded.size() > 64 ? m_gfx_padded.size() - 64 : 0;
+#endif
+}
+
+bool midtunit_video_device::add_gfx(size_t byte_off, const u8 *d, size_t n)
+{
+	if (byte_off < m_gfx_rom_bytes || byte_off + n > gfx_capacity() || byte_off + n < byte_off) return false;
+	if (u64(gfx_image_addr(byte_off + n)) >= 0x10000000ull + (m_gfx_rom_large ? 0 : 0x2000000ull)) return false;
+#ifndef NBAJAM_LOWMEM
+	std::memcpy(m_gfx_padded.data() + byte_off, d, n);
+	m_gfxrom_size = std::max(m_gfxrom_size, byte_off + n);
+	return true;
+#else
+	return false;
+#endif
 }
 
 u16 midtunit_video_device::midtunit_gfxrom_r(offs_t offset)

@@ -1,0 +1,15 @@
+# The alley-oop service module (tools/romhack/): a patch of 42 words, built from the T.E. 4.0
+# source with the module added, is applied in on_load; the game then runs with the hook
+# (a call to aoop_tick in every player's frame loop) and does what a Lua command asks.
+# PLAY=1 starts a game, so that there are players to command.
+script tools/modtests/aoop_service.lua
+extra cvc_probe.lua
+game nbajam nbajamte nbajamse
+frames 6000
+env PLAY=1
+nolog error
+nolog refused
+once patch installed
+log jump started
+log seq 17
+nolog still pending
