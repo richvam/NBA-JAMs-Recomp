@@ -51,6 +51,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include <dbghelp.h>
+#include <mmsystem.h>                 // timeBeginPeriod (the frame rate setting)
 #endif
 
 // ---------------------------------------------------------------------------
@@ -1202,6 +1203,41 @@ void app::set_vsync(bool on)
 	m_vsync = int(on);
 	bool ok = m_gl.ok() ? m_gl.set_vsync(on) : (m_ren && SDL_RenderSetVSync(m_ren, on ? 1 : 0) == 0);
 	SDL_Log("vsync %s%s", on ? "on" : "off", ok ? "" : " (not supported here: timed instead)");
+}
+
+// waits until t: sleeps most of the time, then spins the last bit (a sleep can overshoot a
+// millisecond or more)
+static void wait_until(std::chrono::steady_clock::time_point t)
+{
+#ifdef _WIN32
+	// a high-resolution waitable timer: Windows 11 ignores timeBeginPeriod for a window that
+	// is not in front, and Sleep then rounds up to 15.6 ms
+#ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
+#define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002
+#endif
+	static HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+	const auto spin = std::chrono::microseconds(timer ? 300 : 1200);
+#else
+	const auto spin = std::chrono::microseconds(200);   // Linux, macOS and Android sleep to a fraction of a millisecond
+#endif
+	for (;;)
+	{
+		auto now = std::chrono::steady_clock::now();
+		if (now >= t) return;
+		if (t - now > spin + std::chrono::microseconds(300))
+		{
+#ifdef _WIN32
+			if (timer)
+			{
+				LARGE_INTEGER due;
+				due.QuadPart = -std::chrono::duration_cast<std::chrono::nanoseconds>(t - now - spin).count() / 100;
+				if (SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE)) { WaitForSingleObject(timer, INFINITE); continue; }
+			}
+#endif
+			std::this_thread::sleep_for(t - now - spin);
+		}
+		else std::this_thread::yield();
+	}
 }
 
 // the refresh rate of the screen the window is on (60 when it cannot be read)
@@ -3414,7 +3450,11 @@ bool app::step_game(bool menu_open)
 		if (m_audio_ratio != 1.0 && m_abuf.size() > 1)
 		{
 			// Match display: a frame's sound in the time of a display refresh (linear resampling)
-			double want = double(m_abuf.size()) * m_audio_ratio + m_audio_frac;
+			// plus at most 0.5% either way to keep about 40 ms queued (the refresh is never exactly its
+			// nominal rate)
+			const double queued = m_audio ? double(SDL_GetQueuedAudioSize(m_audio)) / sizeof(float) * 1000.0 / 48000.0 : 40.0;
+			const double trim = 1.0 + 0.005 * std::clamp((40.0 - queued) / 40.0, -1.0, 1.0);
+			double want = double(m_abuf.size()) * m_audio_ratio * trim + m_audio_frac;
 			size_t n = size_t(std::max(1.0, std::floor(want)));
 			m_audio_frac = want - double(n);
 			std::vector<float> out(n);
@@ -4152,6 +4192,9 @@ int app::run()
 	using clock = std::chrono::steady_clock;
 	auto next = clock::now();
 	auto acc_last = next;             // Smooth: when the game clock last advanced
+#ifdef _WIN32
+	timeBeginPeriod(1);               // sleeps to the millisecond (the frame rate setting times short waits)
+#endif
 	while (!m_quit)
 	{
 		poll_events();
@@ -4210,9 +4253,10 @@ int app::run()
 		auto now = clock::now();
 		if (mode != 0)
 		{
-			// vsync paces these; where the swap did not wait (vsync off in the driver), wait out the refresh
 			const auto per = std::chrono::nanoseconds(static_cast<long long>(1e9 / dhz));
-			if (now - t0 < per / 2) std::this_thread::sleep_for(per - (now - t0));
+			// vsync paces these; where the swap did not wait (a windowed OpenGL program on some drivers),
+			// the refresh is timed instead, at up to 144 pictures a second so as not to keep a core busy
+			if (now - t0 < per / 2) wait_until(t0 + std::chrono::nanoseconds(static_cast<long long>(1e9 / std::min(dhz, 144.0))));
 			next = clock::now();
 			continue;
 		}
@@ -4220,9 +4264,12 @@ int app::run()
 		next += std::chrono::nanoseconds(static_cast<long long>(1e9 / ghz));
 		// netplay: if frames are piling up (we are behind the others), skip the wait
 		bool behind = m_net_game && m_net.buffered() > m_net.delay() + 1;
-		if (next > now && !behind) std::this_thread::sleep_for(next - now);
+		if (next > now && !behind) wait_until(next);
 		else if (now - next > std::chrono::milliseconds(100)) next = now;
 	}
+#ifdef _WIN32
+	timeEndPeriod(1);
+#endif
 	if (m_mach) stop_game(true);            // a game kept when put away stays kept (R7.5)
 	m_net.stop();
 	save_config(m_cfgpath, m_cfg);
