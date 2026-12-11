@@ -111,6 +111,12 @@ public:
 	// Lua mods: program ROM (interleaved little-endian words, mapped at bit address
 	// 0xff800000) and the main CPU's view of memory (bit addresses, 16-bit words).
 	virtual std::vector<u8> *program_rom() { return nullptr; }
+	virtual const std::vector<u8> *gfx_rom() const { return nullptr; }   // the graphics ROMs as loaded
+	// Pictures a mod adds after the end of the graphics ROMs (nba.gfx_add), in memory only:
+	// gfx_add refuses a write into the ROMs; gfx_image_addr is the image address (ISAG) of a byte
+	virtual bool gfx_add(size_t byte_off, const u8 *d, size_t n) { (void)byte_off; (void)d; (void)n; return false; }
+	virtual size_t gfx_capacity() const { return 0; }
+	virtual u32 gfx_image_addr(size_t byte_off) const { return u32(byte_off * 8); }
 	virtual u16 peek16(u32 bitaddr) { (void)bitaddr; return 0; }
 	virtual void poke16(u32 bitaddr, u16 v) { (void)bitaddr; (void)v; }
 
