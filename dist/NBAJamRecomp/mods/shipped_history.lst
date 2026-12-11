@@ -48,6 +48,8 @@ handicap.lua 148807c8cbd81c3f
 handicap.lua 76324281182e6010
 handicap.lua 8a80ee40043f9a4d
 hitboxes.lua 71e3470a1f779aa5
+lib/aoop.lua 8a3bff5423c17115
+lib/aoop_patch_te.lua 1e9b6ca9cc7ef15b
 lib/codes.lua 077d199321c39ee8
 lib/codes.lua 2e67c48f64d5bc54
 lib/codes.lua 3656eed5f897032f
