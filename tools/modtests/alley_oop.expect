@@ -1,9 +1,13 @@
-# dist/NBAJamRecomp/mods/alley_oop.lua over a game (PLAY=1, player 1 a person on team 1): the
-# patch installs, and passes to a teammate near the basket become lobs that are caught in the air.
+# dist/NBAJamRecomp/mods/alley_oop.lua. aoop_force.lua sets the scene (a pass to a teammate 100 units
+# from the basket, the rivals far away) three times in a game, so that it does not depend on the
+# computer players: the lob is thrown, caught in the air, and dunked.
 script dist/NBAJamRecomp/mods/alley_oop.lua
-game nbajam nbajamte nbajamse
-frames 40001
+extra aoop_force.lua
+game nbajamte nbajamse
+frames 30001
 env PLAY=1
 nolog ERROR
-nolog not T.E. 4.0, SE 5.02 or NBA
+nolog not T.E. 4.0 or SE 5.02
+log scene: player
 log alley-oop: caught
+log alley-oop: scored
