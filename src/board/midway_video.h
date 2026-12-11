@@ -17,6 +17,13 @@ public:
 
 	void start(const u8 *gfxrom, size_t gfxrom_size);
 	void set_gfx_rom_large(bool large) { m_gfx_rom_large = large; }
+	// Mods (nba.gfx_add): pictures written after the end of the graphics ROMs, in memory only.
+	// add_gfx refuses a write into the ROMs themselves or past the DMA address range.
+	// gfx_image_addr is the address an image header (ISAG) gives for a byte offset.
+	bool add_gfx(size_t byte_off, const u8 *d, size_t n);
+	size_t gfx_rom_bytes() const { return m_gfx_rom_bytes; }
+	size_t gfx_capacity() const;
+	u32 gfx_image_addr(size_t byte_off) const { u32 b = u32(byte_off * 8); return (!m_gfx_rom_large && b >= 0x2000000) ? b + 0x2000000 : b; }
 	std::function<void(int)> dma_irq_cb;
 
 	void to_shiftreg(offs_t address, u16 *shiftreg);
@@ -65,6 +72,7 @@ private:
 	kind m_kind;
 	const u8 *m_gfxrom = nullptr;
 	size_t m_gfxrom_size = 0;
+	size_t m_gfx_rom_bytes = 0;   // the ROMs alone, before any add_gfx
 	emu_timer *m_dma_timer = nullptr;
 
 	static constexpr u32 XPOSMASK = 0x3ff;
