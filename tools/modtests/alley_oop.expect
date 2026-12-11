@@ -3,11 +3,11 @@
 # computer players: the lob is thrown, caught in the air, and dunked.
 script dist/NBAJamRecomp/mods/alley_oop.lua
 extra aoop_force.lua
-game nbajamte nbajamse
+game nbajam nbajamte nbajamse
 frames 30001
 env PLAY=1
 nolog ERROR
-nolog not T.E. 4.0 or SE 5.02
+nolog T.E. 4.0 or SE 5.02; not
 log scene: player
 log alley-oop: caught
 log alley-oop: scored

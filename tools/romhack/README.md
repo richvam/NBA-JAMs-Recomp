@@ -57,13 +57,18 @@ The patched game is deterministic (the same hashes in repeated runs) but not ide
 stock game: the extra instructions each frame shift its timing. Both players of an online game
 must have the mod on, like any other script that changes the game.
 
-## NBA JAM (1993): not working yet
+## NBA JAM (1993)
 
 NBA JAM has no source, so `build_patch_jam.py <program.lo> <program.hi> <out.lua>` assembles
-`AOOP.ASM` against addresses found by comparing the ROM with T.E. (hook at 0xFF85A8A0, free ROM
-at 0xFFFB3670, mailbox RAM at 0x01060000, `plyr_startjmp` 0xFF863D70, `plyr_setseq` 0xFF861580).
-The patch installs, the struct offsets are the same, and the lob, run and catch work in a forced
-scene. But the jump command (`plyr_startjmp`) leaves the whole game frozen from the next frame
-(every player and the ball stop), so the generated patch is **not shipped** and `alley_oop.lua`
-does not list `nbajam`. NBA JAM's `plyr_startjmp` also asks for the player to be 64 or more units
-from the rim (`ohpdist`) before it picks a dunk, unlike T.E. The cause of the freeze is not found.
+`AOOP.ASM` against addresses found by comparing the ROM with T.E.: the hook at 0xFF85A8A0, free ROM
+at 0xFFFB3670, mailbox RAM at 0x01060000 (zero in 59500 frames of two games), `plyr_startjmp`
+0xFF863D60 and `plyr_setseq` 0xFF861580. It checks the words at each address before it builds.
+
+`plyr_startjmp` starts with `move a6,-*sp` and `move a7,-*sp`, and the first T.E. words match
+from the second one. An earlier build called that second word: the routine then popped one long
+too many on return and the game froze. It was found with `TRACEAT=<pc>[:<n>]` in modtest, which
+prints the next n instruction addresses after the CPU reaches pc (disassemble them with `dasm rom`).
+
+NBA JAM's `plyr_startjmp` picks its own move from the distance and the direction: the receiver
+logs "sequence 56, jump 0" where T.E. logs a dunk sequence, but pictures show him flying to the
+rim with the ball and dunking it.

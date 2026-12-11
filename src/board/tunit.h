@@ -47,6 +47,7 @@ public:
 	u32 pc() const override;
 	u32 state_hash() const override { return fnv1a(m_ram.data(), m_ram.size() * 2); }
 	std::vector<u8> *program_rom() override { return &m_roms.program; }
+	cpu_device *maincpu() override { return &m_maincpu; }
 	u16 peek16(u32 a) override { return read16(a & ~15u, 0xffff); }
 	void watch_pc(u32 pc, std::function<void()> cb) override { m_maincpu.m_watch_pc = cb ? pc : ~offs_t(0); m_maincpu.m_watch_cb = std::move(cb); }
 	void observe_dma(std::function<void(const u16 *regs)> cb) override { m_video.on_dma = std::move(cb); }
