@@ -1,0 +1,9 @@
+# dist/NBAJamRecomp/mods/alley_oop.lua over a game (PLAY=1, player 1 a person on team 1): the
+# patch installs, and passes to a teammate near the basket become lobs that are caught in the air.
+script dist/NBAJamRecomp/mods/alley_oop.lua
+game nbajamte nbajamse
+frames 40001
+env PLAY=1
+nolog ERROR
+nolog not T.E. 4.0 or SE
+log alley-oop: caught

@@ -42,24 +42,24 @@ aoop_arg	.usect	"aoopvars",16
 aoop_tick
 	PUSH	a0,a1,a2,a3,a4,a5,a6,a7
 	move	@aoop_cmd,a0
-	jrz	#done
+	jrz	aoop_done
 	move	*a13(plyr_num),a1
 	move	@aoop_pnum,a2
 	cmp	a1,a2
-	jrnz	#done			;another player's command
+	jrnz	aoop_done			;another player's command
 	clr	a1
 	move	a1,@aoop_cmd		;taken
 	subk	1,a0
-	jrz	#jump
+	jrz	aoop_jump
 	subk	1,a0
-	jrnz	#done
+	jrnz	aoop_done
 	move	@aoop_arg,a0		;2: a sequence
 	move	*a13(plyr_dir),a7
 	calla	plyr_setseq
-	jruc	#done
-#jump
+	jruc	aoop_done
+aoop_jump
 	calla	plyr_startjmp
-#done
+aoop_done
 	PULL	a0,a1,a2,a3,a4,a5,a6,a7
 	move	@HALT,a0
 	rets
