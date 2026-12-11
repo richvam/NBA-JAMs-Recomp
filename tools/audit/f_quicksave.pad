@@ -1,0 +1,17 @@
+# Quick save and load on the keyboard: F9 saves in the current slot, Shift+F9 loads it. The
+# first game in the list, play a while, F9, play on, Shift+F9. The log says "save state: slot 1
+# saved" and then "slot 1 loaded, ..., as saved". Needs save_states on (the default).
+wait 6000
+expect menu
+tap a
+wait 9000
+expect game
+wait 4000
+key f9
+wait 1500
+shot
+wait 3000
+key shift+f9
+wait 1500
+shot
+quit

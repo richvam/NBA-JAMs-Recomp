@@ -25,7 +25,7 @@ class pad_script
 public:
 	struct action
 	{
-		enum kind_t { none, press, release, shot, expect, log, quit, drop, expect_ready, background, foreground } kind = none;
+		enum kind_t { none, press, release, shot, expect, log, quit, drop, expect_ready, background, foreground, key } kind = none;
 		std::vector<int> buttons;           // press / release: SDL game controller buttons (lt, rt: 100, 101)
 		std::string text;                   // expect: the screen's name; log: the text; drop: the path
 		int n = 0;                          // expect_ready: the number of games
