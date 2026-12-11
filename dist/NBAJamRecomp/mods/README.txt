@@ -25,6 +25,7 @@ nothing in an online game (it says so in the log); all the others run online too
   cpu_vs_cpu.lua     all five                whole games between computer teams. Not online.
   fantasy_draft.lua  T.E., SE                a draft from every team; ladder, slots. Not online.
   fast_boot.lua      all five                skips the power-on tests.
+  alley_oop.lua      NBA JAM, T.E., SE       a pass under the basket becomes a lob, caught and dunked (Hangtime style).
   fire_rules.lua     T.E., SE                baskets needed to catch fire; always or never on fire.
   full_game.lua      all five                a started game is paid through all four quarters.
   handicap.lua       all five                a head start in points for a side.
