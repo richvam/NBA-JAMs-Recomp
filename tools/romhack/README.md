@@ -1,42 +1,56 @@
 # romhack: new game code for the alley-oop (and later the dribble move)
 
-Mods that need the game to do something it has no code for (the T.E. alley-oop: make a computer
-teammate jump and play a sequence) cannot do it with memory writes alone, so they add a small
-module of TMS34010 code to the ROM, **in memory only** (the user's ROM file is never changed), when
-the mod is switched on in the Lua mods menu, before a game starts. Switched off, nothing is patched.
+Mods that need the game to do something it has no code for (the alley-oop: make a computer
+teammate jump and dunk) cannot do it with memory writes alone, so they add a small module of
+TMS34010 code to the ROM, **in memory only** (the user's ROM file is never changed), when the mod
+is switched on in the Lua mods menu, before a game starts. Switched off, nothing is patched.
+T.E. 4.0 and SE 5.02 have a patch each; a ROM that matches neither is left alone.
 
-## How the patch is made
+## How a patch is made
 
-`tools/romhack/build_patch.sh <T.E. build folder> <out.lua>` (a folder made by
-`WORK=<dir> tools/build_roms.sh ...`, its `te` subfolder) copies the T.E. source, adds
-`te/AOOP.ASM`, makes the three small edits in `te/edit.py` and links with `tools/gspasm`:
+```
+tools/romhack/build_patch.sh te <T.E. build folder> dist/NBAJamRecomp/mods/lib/aoop_patch_te.lua
+tools/romhack/build_patch.sh se <SE checkout>       dist/NBAJamRecomp/mods/lib/aoop_patch_se.lua
+```
 
-* `PLYR.ASM`: each player's per-frame loop begins with `MOVE @HALT,A0`; that instruction (3
-  words) is replaced by `CALLA aoop_tick`, which does the same move itself.
+(the T.E. folder is the `te` subfolder of what `WORK=<dir> tools/build_roms.sh ...` leaves; SE is
+built from the nba-jam-tournament-edition-SE checkout). The script copies the source, adds
+`AOOP.ASM`, makes the small edits in `edit.py` and links with `tools/gspasm`:
+
+* `PLYR.ASM` (SE: `PLYR.axx`): each player's per-frame loop begins with `MOVE @HALT,A0`; that
+  instruction (3 words) is replaced by `CALLA aoop_tick`, which does the same move itself.
 * `BB.CMD`: `AOOP.OBJ` is linked last; its code goes after the image tables (section `aoopcode`)
   and its three variables after `SYSWORK` (`aoopvars`), so **no other address moves**.
 
-`diff_patch.py` then compares the result with the original ROM and writes only what changed:
-`dist/NBAJamRecomp/mods/lib/aoop_patch_te.lua` has 42 words (the 3 replaced ones, kept so they
-can be checked, and the 39 of the new module) and the variables' addresses. Nothing else of the
-game is in it.
+`diff_patch.py` then compares the result with the original ROM and writes only what changed: 42
+words (the 3 replaced ones, kept so they can be checked, and the 39 of the new module) and the
+variables' addresses. Nothing else of the game is in the patch.
 
 ## What the module does
 
 `aoop_tick` runs in the player's own process every frame. If the Lua mailbox (`aoop_cmd`,
 `aoop_pnum`, `aoop_arg`) names this player, it does the command once: 1 = `plyr_startjmp` (as if
-shoot was pressed; with no ball that is the block jump, sequence 17), 2 = `plyr_setseq` with
-`aoop_arg`. `lib/aoop.lua` is the Lua side (`install`, `jump`, `seq`).
+shoot was pressed: with the ball, near the rim and facing it, the game's own dunk), 2 =
+`plyr_setseq` with `aoop_arg`. `lib/aoop.lua` is the Lua side (`install`, `jump`, `seq`).
+
+## The alley-oop (`mods/alley_oop.lua`)
+
+When a pass is thrown to a teammate who is 50 to 150 units from the basket, with no opponent
+near the passer: the ball gets lob velocities (a parabola to a point just in front of the rim),
+the receiver is moved under the rim a few pixels a frame, and just before he would jump the
+script gives him the ball for one frame so that `plyr_startjmp` picks a dunk (with the
+opponents' distances raised so that the game does not turn it into a layup). The ball goes back
+onto its lob, and 8 frames after the jump command it is put into his hand: the dunk goes on
+as if he had it all the time, the game's code releases it and the basket counts 2.
 
 ## Checks
 
-`tools/modtests/aoop_service.expect`: the patch installs on T.E. 4.0 (every replaced word is
-checked first), commands are taken, and players enter the game's jump sequences. The patched
-game is deterministic (the same hashes in repeated runs) but not identical to the stock game:
-the extra instructions each frame shift its timing. Both players of an online game must have
-the mod on, like any other script that changes the game.
+* `tools/modtests/aoop_service.expect`: the patch installs on both games, commands are taken and
+  players enter the game's jump sequences.
+* `tools/modtests/alley_oop.expect`: alley-oops happen in a game played with the mod on, without errors.
+* Computer-vs-computer games (12 in parallel, 80000 frames each): about half the lobs end in a
+  basket; the rest are stolen by an opponent, blocked or the dunk is missed.
 
-## Not yet
-
-Special Edition (5.02) needs the same three edits on its own source and its own patch file; the
-alley-oop logic itself (the lob, the receiver's jump and dunk) is built on this and comes next.
+The patched game is deterministic (the same hashes in repeated runs) but not identical to the
+stock game: the extra instructions each frame shift its timing. Both players of an online game
+must have the mod on, like any other script that changes the game.

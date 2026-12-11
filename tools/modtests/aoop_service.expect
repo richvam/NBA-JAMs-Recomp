@@ -3,7 +3,7 @@
 # (a call to aoop_tick in every player's frame loop) and does what a Lua command asks.
 script tools/modtests/aoop_service.lua
 extra cvc_probe.lua
-game nbajamte
+game nbajamte nbajamse
 frames 6000
 nolog error
 nolog refused

@@ -1,4 +1,4 @@
--- lib/aoop.lua - the alley-oop service module for T.E. 4.0 (tools/romhack/).
+-- lib/aoop.lua - the alley-oop service module for T.E. 4.0 and SE 5.02 (tools/romhack/).
 --
 --   local aoop = nba.include("lib/aoop.lua")
 --   aoop.install()          -- in on_load, AFTER any nba.sym calls (the symbol file is chosen by the ROM's
@@ -9,16 +9,23 @@
 -- The command is done by that player's own process on his next turn (the same frame).
 local aoop = { installed = false }
 
-local patch = nba.include("lib/aoop_patch_te.lua")
+local patches = { nba.include("lib/aoop_patch_te.lua"), nba.include("lib/aoop_patch_se.lua") }
+local patch
+
+local function matches(pt)
+  for _, r in ipairs(pt.runs) do
+    for i, w in ipairs(r.old) do
+      if nba.rom_read16(r.addr + (i - 1) * 16) ~= w then return false end
+    end
+  end
+  return true
+end
 
 function aoop.install()
-  for _, r in ipairs(patch.runs) do
-    for i, w in ipairs(r.old) do
-      if nba.rom_read16(r.addr + (i - 1) * 16) ~= w then
-        nba.log("alley-oop: this ROM is not the one the patch is for; not changed")
-        return false
-      end
-    end
+  for _, pt in ipairs(patches) do if matches(pt) then patch = pt break end end
+  if not patch then
+    nba.log("alley-oop: this ROM is not T.E. 4.0 or SE 5.02; not changed")
+    return false
   end
   for _, r in ipairs(patch.runs) do
     for i, w in ipairs(r.new) do nba.rom_write16(r.addr + (i - 1) * 16, w) end
