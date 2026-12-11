@@ -1299,7 +1299,7 @@ int main(int argc, char **argv)
 			CHECK(!st1.find(ps_state_load)->disabled && st1.find(ps_state_load)->value_text == "10:56" && st1.find(ps_slot)->choice == 1,
 			      "Pause menu with save states on: a used slot can be loaded and says when it was saved");
 			settings_state sd;
-			CHECK(!sd.save_states, "Save states are off by default");
+			CHECK(sd.save_states, "Save states are on by default");
 		}
 
 		on.ask("Leave the online game? It ends for you.", ps_quit);

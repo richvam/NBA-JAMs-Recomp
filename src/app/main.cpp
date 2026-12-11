@@ -256,7 +256,7 @@ struct config
 	bool use_opengl = true;
 	float volume = 0.8f;
 	bool news = true;             // ask the Releases feed for the latest version at start (R2.3)
-	bool save_states = false;     // N1.4: Save and Load in the pause menu, offline only
+	bool save_states = true;      // N1.4: Save and Load in the pause menu and on F9, offline only
 	int net_port = 7845;
 	int net_delay = 4;
 	std::string net_host;
@@ -1259,7 +1259,7 @@ void app::poll_events()
 	while (SDL_PollEvent(&e))
 	{
 		if (panel_event(e)) continue;
-		if (m_scripted && (e.type == SDL_KEYDOWN || e.type == SDL_KEYUP || e.type == SDL_TEXTINPUT)) continue;   // the keyboard is unplugged
+		if (m_scripted && (e.type == SDL_KEYDOWN || e.type == SDL_KEYUP || e.type == SDL_TEXTINPUT) && !(e.type != SDL_TEXTINPUT && e.key.windowID == 0xFFFFFFFFu)) continue;   // the keyboard is unplugged, but the script's own `key` presses (windowID marks them) arrive   // the keyboard is unplugged
 		// the rebuilt screens take their input through the toolkit's one layer (U1.3); releases
 		// are always passed on, so nothing stays "held" after a screen change
 		// not while a button is being bound; while text is typed, keys type and only the
@@ -1456,6 +1456,13 @@ void app::poll_events()
 				{
 					if (k == SDLK_F2) { m_test = !m_test; message(m_test ? "TEST switch: ON (service menu)" : "TEST switch: OFF", 2000); }
 					if (k == SDLK_F3) { m_mach->reset(); message("Reset", 1500); }
+					// quick save and load: F9 saves in the current slot, Shift+F9 loads it, Ctrl+F9 changes the slot
+					if (k == SDLK_F9 && m_cfg.save_states && m_screen == screen::game)
+					{
+						if (e.key.keysym.mod & KMOD_CTRL) { m_state_slot = (m_state_slot + 1) % 3; read_slots(); message("State slot " + std::to_string(m_state_slot + 1) + (m_slot_info[m_state_slot].empty() ? ": empty" : ": saved " + m_slot_info[m_state_slot]), 2000); }
+						else if (e.key.keysym.mod & KMOD_SHIFT) load_slot(m_state_slot);
+						else save_slot(m_state_slot);
+					}
 					if (k == SDLK_p || k == SDLK_PAUSE) m_paused = !m_paused;
 				}
 				break;
@@ -1732,6 +1739,27 @@ void app::script_tick()
 		case pad_script::action::background: went_background(); break;
 		case pad_script::action::foreground: came_foreground(); break;
 		case pad_script::action::quit: m_quit = true; break;
+		case pad_script::action::key:
+		{
+			// a key press as the keyboard gives it: "f9", "shift+f9", "ctrl+f9"
+			SDL_Event e;
+			SDL_zero(e);
+			std::string name = a.text;
+			Uint16 mod = 0;
+			for (size_t p; (p = name.find('+')) != std::string::npos && p + 1 < name.size(); name = name.substr(p + 1))
+			{
+				std::string m = name.substr(0, p);
+				if (m == "shift") mod |= KMOD_SHIFT; else if (m == "ctrl") mod |= KMOD_CTRL; else if (m == "alt") mod |= KMOD_ALT;
+			}
+			SDL_Keycode k = SDL_GetKeyFromName(name.c_str());
+			e.type = SDL_KEYDOWN; e.key.windowID = 0xFFFFFFFFu; e.key.state = SDL_PRESSED; e.key.keysym.sym = k; e.key.keysym.mod = mod;
+			e.key.keysym.scancode = SDL_GetScancodeFromKey(k);
+			SDL_PushEvent(&e);
+			e.type = SDL_KEYUP; e.key.state = SDL_RELEASED;
+			SDL_PushEvent(&e);
+			SDL_Log("pad script line %d: key %s", a.line, a.text.c_str());
+			break;
+		}
 		case pad_script::action::drop:
 		{
 			// the same events a drop from the desktop gives
