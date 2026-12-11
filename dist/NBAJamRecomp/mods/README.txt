@@ -25,6 +25,8 @@ nothing in an online game (it says so in the log); all the others run online too
   cpu_vs_cpu.lua     all five                whole games between computer teams. Not online.
   fantasy_draft.lua  T.E., SE                a draft from every team; ladder, slots. Not online.
   fast_boot.lua      all five                skips the power-on tests.
+  alley_oop.lua      NBA JAM, T.E., SE       a pass under the basket becomes a lob, caught and dunked (Hangtime style).
+  spin_move.lua      NBA JAM, T.E., SE       double-tap turbo while running: Hangtime's spin move, with its frames (needs nbahangt.zip).
   fire_rules.lua     T.E., SE                baskets needed to catch fire; always or never on fire.
   full_game.lua      all five                a started game is paid through all four quarters.
   handicap.lua       all five                a head start in points for a side.
@@ -202,6 +204,28 @@ Shipped now: T.E. 4.0 (4144 names), T.E. Special Edition 5.02 (4176) and Maximum
 Hangtime 1.3 (8089), the three games built from source. Example:
   local scores = nba.sym("scores")      -- 0x010EAFD0 on T.E. 4.0, nil on a revision without a file
   if scores then nba.log(nba.read16(scores)) end
+
+Another game's ROMs and new pictures
+------------------------------------
+A script can read the ROMs of another of the five games, when they are in the roms folder too,
+and add pictures to the running game's graphics in memory (spin_move.lua takes Hangtime's spin
+frames this way). Nothing is written to any file.
+  nba.other_game(id)           loads that game's program and graphics ROMs, in on_load only
+                               (they are freed after it): true, or false and the reason
+  nba.other_read16(id, a) / nba.other_read32(id, a)
+                               a word or long of its program ROM (bit address, as nba.rom_read16)
+  nba.other_sym(id, name)      a symbol of that game (its own mods/sym file), or nil
+  nba.other_image(id, header)  an uncompressed picture of that game, from its image header:
+                               width, height and a string of one byte a pixel (its colour index);
+                               nil and the reason for a compressed one
+  nba.gfx_rom_size()           bytes of the running game's graphics ROMs
+  nba.gfx_end()                where a new picture can go: after the ROMs and what mods added
+  nba.gfx_capacity()           how far pictures can be added (32 MB on the T-unit games)
+  nba.gfx_add(offset, data)    writes the bytes at that offset (only past the ROMs) and returns
+                               the address an image header's ISAG field gives the picture
+                               (on the T-unit games, the hardware's -0x2000000 bits included)
+The new pictures last until the game is left; a script adds them again in on_load. Not on
+the Dreamcast build, whose graphics memory is the ROMs' size.
 
 Game events
 -----------

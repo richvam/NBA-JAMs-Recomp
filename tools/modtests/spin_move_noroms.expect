@@ -1,0 +1,10 @@
+# dist/NBAJamRecomp/mods/spin_move.lua without the NBA Hangtime ROMs (no APP: only the program
+# ROMs): the mod says it needs them and changes nothing; the game plays on.
+script dist/NBAJamRecomp/mods/spin_move.lua
+game nbajam nbajamte nbajamse
+frames 3001
+env PLAY=1
+nolog ERROR
+nolog error
+nolog frames added
+log the NBA Hangtime ROMs are needed for the frames
