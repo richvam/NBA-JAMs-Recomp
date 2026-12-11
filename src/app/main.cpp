@@ -669,7 +669,7 @@ private:
 	// R7.6: what a frame costs, in frame_times.log every 120 game frames (frame_time_log=1)
 	struct perf_window
 	{
-		int frames = 0, late = 0;
+		int frames = 0, late = 0, shown = 0;   // shown: game pictures presented (more than frames with Smooth)
 		double emu_sum = 0, emu_max = 0, gap_sum = 0, gap_max = 0;
 		std::chrono::steady_clock::time_point last{};
 	} m_perf;
@@ -1084,10 +1084,11 @@ void app::perf_frame(double emu_ms, double hz)
 	const int queued = m_audio ? int(SDL_GetQueuedAudioSize(m_audio) / sizeof(float) * 1000 / 48000) : 0;
 	int ww = 0, wh = 0;
 	if (m_gl.ok()) m_gl.drawable_size(ww, wh);
-	char line[400];
-	snprintf(line, sizeof line, "%dx%d %s%s: emulation and drawing %.2f ms average, %.2f longest; frames %.2f ms apart (game %.2f), longest %.2f, %d late of %d; GPU %s; audio %d ms queued + %d ms device",
+	char line[480];
+	snprintf(line, sizeof line, "%dx%d %s%s: emulation and drawing %.2f ms average, %.2f longest; frames %.2f ms apart (game %.2f), longest %.2f, %d late of %d; %.1f pictures a second (%s); GPU %s; audio %d ms queued + %d ms device",
 	         ww, wh, shader_name(m_power_save ? std::min(m_guard.shader(m_cfg.shader), 1) : m_guard.shader(m_cfg.shader)), m_power_save ? " (battery saver)" : "",
 	         p.emu_sum / p.frames, p.emu_max, p.gap_sum / p.frames, 1000.0 / hz, p.gap_max, p.late, p.frames,
+	         p.gap_sum > 0 ? p.shown * 1000.0 / p.gap_sum : 0.0, m_cfg.frame_rate == 1 ? "match display" : m_cfg.frame_rate == 2 ? "smooth" : "original",
 	         m_gl.gpu_timing() ? (std::to_string(m_guard.last_avg).substr(0, 5) + " ms average").c_str() : "not measured", queued, m_audio_dev_ms);
 	if (m_cfg.frame_log)
 	{
@@ -1227,6 +1228,7 @@ void app::present(const u32 *pixels, int w, int h, bool game)
 			return;
 		}
 		// a game frame: timed, and drawn with the shader the guard allows (W5.3)
+		m_perf.shown++;
 		int const used = m_power_save ? std::min(m_guard.shader(shader), 1) : m_guard.shader(shader);
 		m_gl.present(pixels, w, h, used, view_for(ww, wh, w, h, game), m_cfg.scan_strength, true, m_cfg.side_fill);
 		if (m_gl.gpu_timing() && m_gl.gpu_ms() >= 0) guard_frame(m_gl.gpu_ms(), ww, wh, used);
