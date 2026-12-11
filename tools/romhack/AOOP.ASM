@@ -20,8 +20,6 @@
 	.option	b,d,l,t
 	.mnolist
 
-	.include	"gsp.equ"
-	.include	"shawn.hdr"
 
 ; two fields of the player process (PLYR.EQU, bit offsets from his PROC; PLYR.EQU itself holds
 ; tables, so it is not included here)
@@ -40,7 +38,7 @@ aoop_arg	.usect	"aoopvars",16
 	.even
 
 aoop_tick
-	PUSH	a0,a1,a2,a3,a4,a5,a6,a7
+	mmtm	sp,a0,a1,a2,a3,a4,a5,a6,a7
 	move	@aoop_cmd,a0
 	jrz	aoop_done
 	move	*a13(plyr_num),a1
@@ -60,6 +58,6 @@ aoop_tick
 aoop_jump
 	calla	plyr_startjmp
 aoop_done
-	PULL	a0,a1,a2,a3,a4,a5,a6,a7
+	mmfm	sp,a0,a1,a2,a3,a4,a5,a6,a7
 	move	@HALT,a0
 	rets

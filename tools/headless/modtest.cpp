@@ -50,6 +50,7 @@ int main(int argc, char **argv)
 	struct log_expectation { std::string kind, text; int line; };
 	std::vector<log_expectation> log_expects;
 	std::vector<std::string> log;
+	std::vector<int> auto_shots;
 	const char *expect_file = nullptr;
 	if (argc > 2 && !strcmp(argv[1], "--expect"))
 	{
@@ -236,6 +237,15 @@ int main(int argc, char **argv)
 		mods.frame();
 		std::vector<std::string> frame_log = mods.take_log();
 		if (st_phase != 2) for (auto &l : frame_log) log.push_back(l);
+		// SHOTLOG=<text> (with SHOTPFX): pictures SHOTCOUNT (10) times, SHOTSTEP (5) frames apart, from the frame
+		// a mod logs a line with that text, for events that happen at a frame nobody knows beforehand
+		if (const char *sl = getenv("SHOTLOG"); sl && getenv("SHOTPFX"))
+			for (auto &l : frame_log)
+				if (l.find(sl) != std::string::npos)
+				{
+					int step = getenv("SHOTSTEP") ? atoi(getenv("SHOTSTEP")) : 5, cnt = getenv("SHOTCOUNT") ? atoi(getenv("SHOTCOUNT")) : 10;
+					for (int i = 0; i < cnt; i++) auto_shots.push_back(f + i * step);
+				}
 		if (st_a >= 0 && st_b > st_a)
 		{
 			u32 h = fnv1a(m.frame(), size_t(m.width()) * m.height() * 4, m.state_hash());
@@ -289,6 +299,26 @@ int main(int argc, char **argv)
 			if (FILE *fp = fopen(strchr(shot, ':') + 1, "wb")) { fwrite(png, 1, len, fp); fclose(fp); printf("  frame %6d  picture with the overlay: %s (%d draws)\n", f, strchr(shot, ':') + 1, int(mods.draws().size())); log.push_back("picture with " + std::to_string(mods.draws().size()) + " draws"); }
 			mz_free(png);
 		}
+		// SHOTS=<frame>[,<frame>...] and SHOTPFX=<path prefix>: the same for several frames, <prefix><frame>.png
+		if (const char *shots = getenv("SHOTS"); getenv("SHOTPFX") && (shots || !auto_shots.empty()))
+			for (const char *q = shots ? shots : "0"; *q; )
+			{
+				if ((shots && atoi(q) == f) || std::find(auto_shots.begin(), auto_shots.end(), f) != auto_shots.end())
+				{
+					int w = m.width(), h = m.height();
+					canvas cv(w, h);
+					std::memcpy(cv.px.data(), m.frame(), size_t(w) * h * 4);
+					draw_mod_overlay(cv, mods.draws());
+					std::vector<u8> rgb(size_t(w) * h * 3);
+					for (size_t i = 0; i < size_t(w) * h; i++) { u32 c = cv.px[i]; rgb[i * 3] = u8(c >> 16); rgb[i * 3 + 1] = u8(c >> 8); rgb[i * 3 + 2] = u8(c); }
+					size_t len = 0;
+					void *png = tdefl_write_image_to_png_file_in_memory(rgb.data(), w, h, 3, &len);
+					std::string fn = std::string(getenv("SHOTPFX")) + std::to_string(f) + ".png";
+					if (FILE *fp = fopen(fn.c_str(), "wb")) { fwrite(png, 1, len, fp); fclose(fp); }
+					mz_free(png);
+				}
+				const char *c = strchr(q, ','); if (!c) break; q = c + 1;
+			}
 		for (auto &e : expects)
 			if (e.frame == f)
 			{
