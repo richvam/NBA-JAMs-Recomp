@@ -67,8 +67,13 @@ ed(m, '</application>', '''    <activity android:name="io.github.richvam.nbajam.
             </intent-filter>
         </activity>
     </application>''')
+# the app is a game: Android lists it under Games, and the launcher and settings treat it as one
+# (isGame is the old flag, appCategory the one from Android 8); the icon is the JAM ball
+ed(m, '<application android:label="@string/app_name"', '<application android:isGame="true"\n        android:appCategory="game"\n        android:roundIcon="@mipmap/ic_launcher_round"\n        android:label="@string/app_name"')
 ed(p + '/app/src/main/res/values/strings.xml', '<string name="app_name">Game</string>', '<string name="app_name">NBA JAM Recomp</string>')
 PY
+# the launcher icon (tools/icons/make_icons.py): legacy, round and adaptive versions
+cp -r dist/android/res/. "$p/app/src/main/res/"
 # the files the other packages ship next to the program, as APK assets with a list of them;
 # the app unpacks them on start (src/app/main.cpp, unpack_android_assets)
 a="$p/app/src/main/assets"; mkdir -p "$a/shipped/roms"
