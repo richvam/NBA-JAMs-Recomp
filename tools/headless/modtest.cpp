@@ -167,6 +167,20 @@ int main(int argc, char **argv)
 			char t[16]; snprintf(t, sizeof t, "sound %03x", (ext ? 0x100 : 0) | b); ext = false;
 			log.push_back(t);
 		};
+	// with APP=, nba.other_game reads the other games' ROMs from that folder too
+	std::unique_ptr<game_catalog> other_cat;
+	if (const char *app = getenv("APP"))
+	{
+		other_cat = std::make_unique<game_catalog>(app);
+		mods.set_other_roms([&other_cat](const std::string &id, std::vector<u8> &prog, std::vector<u8> &gfx, bool &wolf, std::string &why) {
+			rom_art::roms r;
+			for (const game_info &o : game_list())
+				if (id == o.id && other_cat->art_roms(o, r) && !r.program.empty() && !r.gfx.empty())
+				{ prog = std::move(r.program); gfx = std::move(r.gfx); wolf = r.wolf; return true; }
+			why = id + ": ROMs not found";
+			return false;
+		});
+	}
 	mods.start(argv[4], m);
 	for (auto &l : mods.take_log()) log.push_back(l);
 	const std::vector<u8> &now = *m.program_rom();
@@ -196,6 +210,11 @@ int main(int argc, char **argv)
 	std::vector<u32> st_hash;
 	std::vector<std::vector<std::string>> st_logs;
 	bool st_load = false;
+	// GFXDUMP=<file>: write the graphics ROMs as loaded (with APP=, the real ones) and go on
+	if (const char *gd = getenv("GFXDUMP"); gd && m.gfx_rom())
+		if (FILE *fo = fopen(gd, "wb")) { fwrite(m.gfx_rom()->data(), 1, m.gfx_rom()->size(), fo); fclose(fo); printf("GFXDUMP %zu bytes\n", m.gfx_rom()->size()); }
+	if (const char *gd = getenv("GFXDUMP"); gd && m.program_rom())
+		if (FILE *fo = fopen((std::string(gd) + ".prog").c_str(), "wb")) { fwrite(m.program_rom()->data(), 1, m.program_rom()->size(), fo); fclose(fo); }
 	// TRACEAT=<hex pc>[:<n>]: from the first time the CPU reaches that address, record the next
 	// n (at most 4096, default 4000) instruction addresses and print them once they are in
 	static offs_t trace_buf[4096];
@@ -248,6 +267,9 @@ int main(int argc, char **argv)
 							}
 		}
 		m.run_frame();
+		// PALDUMP=<frame>:<file>: write the 0x8000 colours (0xAARRGGBB) of that frame
+		if (const char *pd = getenv("PALDUMP"); pd && strchr(pd, ':') && f == atoi(pd) && m.pens())
+			if (FILE *fo = fopen(strchr(pd, ':') + 1, "wb")) { fwrite(m.pens(), 4, 0x8000, fo); fclose(fo); }
 		if (auto *c = m.maincpu(); c && c->m_trace == trace_buf && c->m_trace_stop && !trace_done)
 		{
 			trace_done = true;

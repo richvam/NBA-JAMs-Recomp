@@ -579,6 +579,116 @@ public:
 		m.poke16(a + 16, u16(v >> 16));
 		return 0;
 	}
+	// Another game's ROMs (nba.other_game): read only, never written, for scripts that take
+	// pictures from a game the player also has (the host loads them with set_other_roms).
+	static mod_manager::other_roms *other(lua_State *L, int arg)
+	{
+		mod_manager *m = mgr(L);
+		std::string id = luaL_checkstring(L, arg);
+		if (m)
+		{
+			auto it = m->m_other.find(id);
+			if (it != m->m_other.end() && it->second.ok) return &it->second;
+		}
+		luaL_error(L, "nba.other_*: call nba.other_game(\"%s\") first", id.c_str());
+		return nullptr;
+	}
+	static u16 other_word(lua_State *L, mod_manager::other_roms *o, lua_Integer a)
+	{
+		if (a < lua_Integer(kRomBase) || (a & 15)) luaL_error(L, "nba.other_read: 0x%x is not a ROM word address", unsigned(a));
+		size_t w = size_t((u32(a) - kRomBase) >> 4);
+		if (w * 2 + 1 >= o->program.size()) luaL_error(L, "nba.other_read: 0x%x is past the ROM", unsigned(a));
+		return u16(o->program[w * 2] | (o->program[w * 2 + 1] << 8));
+	}
+	// nba.other_game(id) -> true, or false and the reason: loads that game's program and
+	// graphics ROMs from the player's ROM folder, in on_load only (they are freed after it)
+	static int other_game(lua_State *L)
+	{
+		mod_manager *m = mgr(L);
+		std::string id = luaL_checkstring(L, 1);
+		if (!m) return 0;
+		auto it = m->m_other.find(id);
+		if (it == m->m_other.end())
+		{
+			mod_manager::other_roms o;
+			if (m->m_other_closed) { lua_pushboolean(L, 0); lua_pushstring(L, "only in on_load"); return 2; }
+			if (!m->m_other_loader) o.why = "this program cannot load other games' ROMs";
+			else o.ok = m->m_other_loader(id, o.program, o.gfx, o.wolf, o.why);
+			it = m->m_other.emplace(id, std::move(o)).first;
+		}
+		lua_pushboolean(L, it->second.ok);
+		if (it->second.ok) return 1;
+		lua_pushstring(L, it->second.why.c_str());
+		return 2;
+	}
+	// nba.other_sym(id, name): a symbol of that game (its own symbol file, by its ROM's CRC), or nil
+	static int other_sym(lua_State *L)
+	{
+		other(L, 1);
+		auto &t = mgr(L)->other_symbols(luaL_checkstring(L, 1));
+		auto it = t.find(luaL_checkstring(L, 2));
+		if (it == t.end()) lua_pushnil(L); else lua_pushinteger(L, lua_Integer(it->second));
+		return 1;
+	}
+	static int other_read16(lua_State *L) { auto *o = other(L, 1); lua_pushinteger(L, other_word(L, o, luaL_checkinteger(L, 2))); return 1; }
+	static int other_read32(lua_State *L)
+	{
+		auto *o = other(L, 1);
+		lua_Integer a = luaL_checkinteger(L, 2);
+		lua_pushinteger(L, lua_Integer(other_word(L, o, a) | (u32(other_word(L, o, a + 16)) << 16)));
+		return 1;
+	}
+	// nba.other_image(id, header) -> w, h, pixels: the picture of an image header (ISIZEX,
+	// ISIZEY, ISAG, ICTRL) in that game, one byte a pixel (the colour index), rows top down.
+	// Only uncompressed pictures (ICTRL bit 7 clear); nil and the reason otherwise.
+	static int other_image(lua_State *L)
+	{
+		auto *o = other(L, 1);
+		lua_Integer h = luaL_checkinteger(L, 2);
+		u32 const w = other_word(L, o, h), ht = other_word(L, o, h + 0x10);
+		u32 sag = other_word(L, o, h + 0x40) | (u32(other_word(L, o, h + 0x50)) << 16);
+		u16 const ctrl = other_word(L, o, h + 0x60);
+		if (ctrl & 0x80) { lua_pushnil(L); lua_pushstring(L, "compressed picture"); return 2; }
+		if (!o->wolf && sag >= 0x2000000) sag -= 0x2000000;
+		int const bpp = ((ctrl >> 12) & 7) ? ((ctrl >> 12) & 7) : 8;
+		if (w == 0 || ht == 0 || w > 1024 || ht > 1024 || (u64(sag) + u64(w) * ht * bpp + 7) / 8 + 3 > o->gfx.size())
+		{ lua_pushnil(L); lua_pushstring(L, "picture out of range"); return 2; }
+		std::string px(size_t(w) * ht, '\0');
+		for (size_t i = 0; i < px.size(); i++)
+		{
+			u64 const bit = u64(sag) + i * u64(bpp);
+			size_t const b = size_t(bit >> 3);
+			u32 const v = u32(o->gfx[b]) | (u32(o->gfx[b + 1]) << 8) | (u32(o->gfx[b + 2]) << 16);
+			px[i] = char((v >> (bit & 7)) & ((1u << bpp) - 1));
+		}
+		lua_pushinteger(L, w); lua_pushinteger(L, ht); lua_pushlstring(L, px.data(), px.size());
+		return 3;
+	}
+	// nba.gfx_rom_size(), nba.gfx_capacity(): bytes of the running game's graphics ROMs, and
+	// how far pictures can be added; nba.gfx_end(): where the next one can go (after the ROMs
+	// and what the mods added so far). nba.gfx_add(byte_offset, data) writes data there (only
+	// after the ROMs, in memory) and returns the image address an image header's ISAG gives it.
+	static int gfx_rom_size(lua_State *L) { auto *g = mach(L).gfx_rom(); lua_pushinteger(L, g ? lua_Integer(g->size()) : 0); return 1; }
+	static int gfx_end(lua_State *L)
+	{
+		auto *g = mach(L).gfx_rom();
+		size_t e = g ? g->size() : 0;
+		if (mod_manager *m = mgr(L)) e = std::max(e, m->m_gfx_end);
+		lua_pushinteger(L, lua_Integer(e));
+		return 1;
+	}
+	static int gfx_capacity(lua_State *L) { lua_pushinteger(L, lua_Integer(mach(L).gfx_capacity())); return 1; }
+	static int gfx_add(lua_State *L)
+	{
+		lua_Integer off = luaL_checkinteger(L, 1);
+		size_t n = 0;
+		const char *d = luaL_checklstring(L, 2, &n);
+		arcade_machine &m = mach(L);
+		if (off < 0 || !m.gfx_add(size_t(off), reinterpret_cast<const u8 *>(d), n)) return luaL_error(L, "nba.gfx_add: cannot write %d bytes at 0x%x", int(n), unsigned(off));
+		if (mod_manager *mm = mgr(L)) mm->m_gfx_end = std::max(mm->m_gfx_end, size_t(off) + n);
+		lua_pushinteger(L, lua_Integer(m.gfx_image_addr(size_t(off))));
+		return 1;
+	}
 	static int read8(lua_State *L)
 	{
 		u32 a = u32(luaL_checkinteger(L, 1));
@@ -635,6 +745,8 @@ lua_State *mod_manager::new_state(mod_script *mod, bool with_game)
 		{ "log", mod_api::log }, { "option", mod_api::option }, { "frame", mod_api::frame }, { "include", mod_api::include }, { "sym", mod_api::sym }, { "sym_name", mod_api::sym_name }, { "save", mod_api::save }, { "load", mod_api::load }, { "date", mod_api::date },
 		{ "rom_size", mod_api::rom_size }, { "rom_read16", mod_api::rom_read16 }, { "rom_read32", mod_api::rom_read32 },
 		{ "rom_write16", mod_api::rom_write16 }, { "rom_write32", mod_api::rom_write32 }, { "rom_find", mod_api::rom_find },
+		{ "other_game", mod_api::other_game }, { "other_read16", mod_api::other_read16 }, { "other_read32", mod_api::other_read32 }, { "other_image", mod_api::other_image }, { "other_sym", mod_api::other_sym },
+		{ "gfx_rom_size", mod_api::gfx_rom_size }, { "gfx_capacity", mod_api::gfx_capacity }, { "gfx_end", mod_api::gfx_end }, { "gfx_add", mod_api::gfx_add },
 		{ "read8", mod_api::read8 }, { "write8", mod_api::write8 }, { "read16", mod_api::read16 }, { "write16", mod_api::write16 },
 		{ "read32", mod_api::read32 }, { "write32", mod_api::write32 },
 		{ "press", mod_api::press }, { "input", mod_api::input }, { "hold", mod_api::hold }, { "text", mod_api::text }, { "rect", mod_api::rect }, { "line", mod_api::line }, { "panel", mod_api::panel }, { "panel_box", mod_api::panel_box },
@@ -836,24 +948,19 @@ std::string mod_manager::symbols_file() const
 // mods/sym/<game>_<crc>.lua returns a table: name = address, or name = { addr = a, pattern =
 // { words... }, at = b } for an address found by hand, which is used only when the ROM holds
 // those words at `at` (default: addr). It runs in a sandbox with nothing but the base library.
-const std::map<std::string, u32> &mod_manager::symbols()
+static void read_symbols(const std::string &file, const std::vector<u8> *rom, std::map<std::string, u32> &m_syms)
 {
-	if (m_syms_loaded) return m_syms;
-	m_syms_loaded = true;
-	m_syms.clear();
-	std::string file = symbols_file();
-	if (file.empty()) return m_syms;
+	if (file.empty()) return;
 	lua_State *L = luaL_newstate();
-	if (!L) return m_syms;
+	if (!L) return;
 	luaL_requiref(L, LUA_GNAME, luaopen_base, 1);
 	lua_pop(L, 1);
 	for (const char *g : { "dofile", "loadfile", "load" }) { lua_pushnil(L); lua_setglobal(L, g); }
 	std::string name = file.substr(file.find_last_of('/') + 1);
-	if (load_script(L, file, "sym/" + name) != LUA_OK) { lua_close(L); return m_syms; }      // no file: no symbols
+	if (load_script(L, file, "sym/" + name) != LUA_OK) { lua_close(L); return; }      // no file: no symbols
 	lua_sethook(L, budget_hook, LUA_MASKCOUNT, kLoadBudget);
-	if (lua_pcall(L, 0, 1, 0) != LUA_OK || !lua_istable(L, -1)) { fprintf(stderr, "mod: %s: not a symbol table\n", name.c_str()); lua_close(L); return m_syms; }
+	if (lua_pcall(L, 0, 1, 0) != LUA_OK || !lua_istable(L, -1)) { fprintf(stderr, "mod: %s: not a symbol table\n", name.c_str()); lua_close(L); return; }
 	lua_sethook(L, nullptr, 0, 0);
-	std::vector<u8> *rom = m_mach->program_rom();
 	int t = lua_gettop(L), dropped = 0;
 	lua_pushnil(L);
 	while (lua_next(L, t))
@@ -896,8 +1003,32 @@ const std::map<std::string, u32> &mod_manager::symbols()
 	}
 	lua_close(L);
 	fprintf(stderr, "mod: %zu symbols from %s%s\n", m_syms.size(), name.c_str(), dropped ? (" (" + std::to_string(dropped) + " left out: their code is not in this ROM)").c_str() : "");
+}
+
+const std::map<std::string, u32> &mod_manager::symbols()
+{
+	if (m_syms_loaded) return m_syms;
+	m_syms_loaded = true;
+	m_syms.clear();
+	read_symbols(symbols_file(), m_mach ? m_mach->program_rom() : nullptr, m_syms);
 	return m_syms;
 }
+
+// the symbols of a game loaded by nba.other_game: mods/sym/<id>_<crc of its program>.lua
+const std::map<std::string, u32> &mod_manager::other_symbols(const std::string &id)
+{
+	other_roms &o = m_other[id];
+	if (!o.syms_loaded)
+	{
+		o.syms_loaded = true;
+		char crc[16];
+		snprintf(crc, sizeof crc, "%08x", crc32_of(o.program.data(), o.program.size()));
+		read_symbols(m_dir + "/sym/" + id + "_" + crc + ".lua", &o.program, o.syms);
+	}
+	return o.syms;
+}
+
+
 
 // ---------------------------------------------------------------------------
 // online games (roadmap 1.7)
@@ -1154,6 +1285,10 @@ void mod_manager::start(const std::string &game_id, arcade_machine &mach)
 		lua_pop(L, 1);
 		m_running.push_back({ &m, L, hf });
 	}
+	// another game's ROMs are for on_load only (taking pictures from them): freed here, which
+	// matters on the phones (Hangtime's graphics are tens of MB)
+	m_other.clear();
+	m_other_closed = true;
 }
 
 void mod_manager::apply_presses(cabinet_inputs &in, int local_slot)
@@ -1259,6 +1394,9 @@ void mod_manager::stop()
 {
 	for (auto &r : m_running) lua_close(r.L);
 	m_running.clear();
+	m_other.clear();
+	m_other_closed = false;
+	m_gfx_end = 0;
 	m_press.clear();
 	for (int k = 0; k < 4; k++) { m_hold[k] = 0; m_seen[k] = 0; }
 	m_draw.clear();
