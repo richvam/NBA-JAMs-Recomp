@@ -75,7 +75,7 @@ struct settings_state
 	bool free_play = true, four_players = true, video_clips = true;
 	int country = 0;
 	bool news = true;
-	bool save_states = false;            // N1.4: Save and Load in the pause menu of an offline game
+	bool save_states = true;             // N1.4: Save and Load in the pause menu of an offline game
 	int pause_buttons = 0;               // what is held on a controller for the pause menu: index into pause_button_names()
 	bool menu_music = true, menu_sounds = true;   // in the menus, from the highlighted game's sound board (U6)
 	float menu_volume = 0.6f;
