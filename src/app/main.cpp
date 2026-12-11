@@ -269,6 +269,7 @@ struct config
 	// place in the connection order, as before). Lets two controllers sit on players 1 and 3
 	// for co-op on one side, or 1 and 2 for head to head.
 	std::map<std::string, int> pad_slot;
+	int quick_pad = 1;            // quick save / load on a controller: 0 off, 1 Back + L3 (save) / R3 (load), 2 Back + right stick left / right
 	int pause_buttons = 0;        // held on a controller to open the pause menu: 0 Start (1 s), 1 Start + Back, 2 L3 + R3 (U5.1)
 	bool menu_music = true, menu_sounds = true;   // U6: from the highlighted game's sound board
 	float menu_volume = 0.6f;
@@ -300,7 +301,7 @@ static SDL_Scancode *key_slot(key_map &k, int i)
 static void save_config(const std::string &path, config &c)
 {
 	std::ofstream f(path);
-	f << "# NBA JAM Recomp - configuration\n[general]\n# news=1 asks github.com once at start for the latest release (only to tell you; nothing is downloaded)\nnews=" << c.news << "\n# pause_button: held on a controller for the pause menu (Esc and Guide always work): start (one second; a quick press still goes to the game), start+back or l3+r3 (half a second)\npause_button=" << (c.pause_buttons == 2 ? "l3+r3" : c.pause_buttons == 1 ? "start+back" : "start") << "\n# save_states=1 adds Save and Load (three slots per game) to the pause menu of an offline game\nsave_states=" << c.save_states << "\n# the menus play the highlighted game's own music and sounds, from its ROMs\nmenu_music=" << c.menu_music << "\nmenu_sounds=" << c.menu_sounds << "\nmenu_volume=" << c.menu_volume << "\n\n[video]\n# scale: size of the window in multiples of 400x300; 0 = chosen from the screen size\nscale=" << c.scale << "\nfullscreen=" << c.fullscreen << "\n# tv_margins=1 keeps the menus 5% in from each edge, for TVs that cut the edges off\ntv_margins=" << c.tv_margins
+	f << "# NBA JAM Recomp - configuration\n[general]\n# news=1 asks github.com once at start for the latest release (only to tell you; nothing is downloaded)\nnews=" << c.news << "\n# pause_button: held on a controller for the pause menu (Esc and Guide always work): start (one second; a quick press still goes to the game), start+back or l3+r3 (half a second)\npause_button=" << (c.pause_buttons == 2 ? "l3+r3" : c.pause_buttons == 1 ? "start+back" : "start") << "\n# quick_save_pad: controller shortcut for save and load while playing offline: off, back+l3r3 (hold Back, click the left stick to save, the right stick to load) or back+rstick (hold Back, push the right stick left to save, right to load)\nquick_save_pad=" << (c.quick_pad == 2 ? "back+rstick" : c.quick_pad == 1 ? "back+l3r3" : "off") << "\n# save_states=1 adds Save and Load (three slots per game) to the pause menu of an offline game\nsave_states=" << c.save_states << "\n# the menus play the highlighted game's own music and sounds, from its ROMs\nmenu_music=" << c.menu_music << "\nmenu_sounds=" << c.menu_sounds << "\nmenu_volume=" << c.menu_volume << "\n\n[video]\n# scale: size of the window in multiples of 400x300; 0 = chosen from the screen size\nscale=" << c.scale << "\nfullscreen=" << c.fullscreen << "\n# tv_margins=1 keeps the menus 5% in from each edge, for TVs that cut the edges off\ntv_margins=" << c.tv_margins
 	  << "\n# shader: 0 sharp, 1 smooth, 2 scanlines, 3 CRT, 4 curved CRT\nshader=" << c.shader
 	  << "\n# view: original (4:3), widescreen (more of the court in play; all five games) or stretch (fills the window, distorted).\nview=" << view_shape_id(c.shape)
 	  << "\n# scaling: integer (whole multiples of the game's lines), fit (fills the height, crisp pixels), smooth (fills the height, filtered)\nscaling=" << view_scaling_id(c.scaling) << "\n# frame_time_log=1 writes how long each 120 game frames took to draw to frame_times.log in the data folder\nframe_time_log=" << c.frame_log << "\n# perf_hud=1 shows the frame rate and frame times over the game (F10 switches it)\nperf_hud=" << c.perf_hud << "\n# max_view_width: the widest the Widescreen view gets: widest (as wide as the window, up to 1000 columns), 16:9 or 21:9; a wider window gets sides\nmax_view_width=" << (c.max_wide == 1 ? "16:9" : c.max_wide == 2 ? "21:9" : "widest") << "\n# side_fill: around a 4:3 picture on a wider screen: black, blur (the picture, blurred and dimmed), overlay (an image from overlays/ in the data folder)\nside_fill=" << (c.side_fill == 1 ? "blur" : c.side_fill == 2 ? "overlay" : "black") << "\noverlay=" << c.overlay << "\n# overlay_opacity: 0.1 to 1, for overlays with a transparent opening\noverlay_opacity=" << c.overlay_opacity << "\nscanline_strength=" << c.scan_strength
@@ -344,6 +345,7 @@ static void load_config(const std::string &path, config &c)
 		if (k == "language") continue;       // from older versions: the program is English only for now
 		else if (k == "news") c.news = atoi(v.c_str()) != 0;
 		else if (k == "save_states") c.save_states = atoi(v.c_str()) != 0;
+		else if (k == "quick_save_pad") c.quick_pad = v == "back+rstick" ? 2 : v == "back+l3r3" ? 1 : 0;
 		else if (k == "pause_button") c.pause_buttons = v == "l3+r3" ? 2 : v == "start+back" ? 1 : 0;
 		else if (k == "pause_buttons") c.pause_buttons = v == "l3+r3" ? 2 : 0;   // before: start+back (the default then, which opens a Windows menu) becomes Start
 		else if (k == "menu_music") c.menu_music = atoi(v.c_str()) != 0;
@@ -694,6 +696,9 @@ private:
 	audio_join m_join;                 // no click where a loaded state's sound starts (N1.2)
 	// save states (roadmap N1.4): offline, three slots per game in states/<game>/
 	int m_state_slot = 0;
+	int m_quick_req = 0;          // 1 save, 2 load: asked by a controller combo, done at the top of the next loop
+	int m_quick_prev[4] = {};
+	void quick_pad_poll(SDL_GameController *c, size_t i, unsigned &m);
 	std::string m_slot_info[3];        // what is in each slot of this game ("" empty)
 	std::string slot_path(int n) const;
 	void read_slots();
@@ -1251,6 +1256,12 @@ void app::poll_events()
 #endif
 	m_menu_up = m_menu_down = m_menu_left = m_menu_right = m_menu_ok = m_menu_back = m_menu_net = m_menu_clear = m_menu_guide = false;
 	if (m_scripted) script_tick();
+	if (m_quick_req)
+	{
+		int req = m_quick_req;
+		m_quick_req = 0;
+		if (m_mach && !m_net_game && m_cfg.save_states && m_screen == screen::game) { if (req == 1) save_slot(m_state_slot); else load_slot(m_state_slot); }
+	}
 	// each screen change goes to the log (the Android tests follow the menus by it)
 	static screen logged = screen(-1);
 	if (m_screen != logged) { logged = m_screen; SDL_Log("screen: %s", screen_name()); }
@@ -1824,6 +1835,7 @@ cabinet_inputs app::gather_inputs()
 			}
 			if (m_start_pulse[i] > 0) { m |= 1u << A_START; m_start_pulse[i]--; }
 		}
+		quick_pad_poll(c, i < 4 ? i : 3, m);
 		auto &q = in.p[size_t(pad_player(i))];
 		auto on = [&](int a) { return ((m >> a) & 1u) != 0; };
 		q.up |= on(A_UP); q.down |= on(A_DOWN); q.left |= on(A_LEFT); q.right |= on(A_RIGHT);
@@ -2412,6 +2424,7 @@ ui::settings_state app::settings_now()
 	st.news = m_cfg.news;
 	st.save_states = m_cfg.save_states;
 	st.pause_buttons = m_cfg.pause_buttons;
+	st.quick_pad = m_cfg.quick_pad;
 	st.menu_music = m_cfg.menu_music; st.menu_sounds = m_cfg.menu_sounds; st.menu_volume = m_cfg.menu_volume;
 	st.dual_screen = m_cfg.dual_screen;
 #ifdef __ANDROID__
@@ -2434,6 +2447,7 @@ void app::apply_settings(const ui::settings_state &want)
 	m_cfg.dips.free_play = want.free_play; m_cfg.dips.four_players = want.four_players; m_cfg.dips.video_clips = want.video_clips;
 	m_cfg.dips.country = std::clamp(want.country, 0, 2);
 	m_cfg.pause_buttons = std::clamp(want.pause_buttons, 0, 2);
+	m_cfg.quick_pad = std::clamp(want.quick_pad, 0, 2);
 	m_cfg.save_states = want.save_states;
 	m_cfg.menu_music = want.menu_music; m_cfg.menu_sounds = want.menu_sounds; m_cfg.menu_volume = std::clamp(want.menu_volume, 0.0f, 1.0f);
 	m_cfg.tv_margins = want.tv_margins;
@@ -3551,6 +3565,29 @@ void app::resume_saved_game()
 		SDL_Log("lifecycle: the kept game could not go on: %s", err.empty() ? "its game is not ready" : err.c_str());
 	}
 	std::remove(path.c_str());
+}
+
+// ---------------------------------------------------------------- quick save and load on a controller
+// Back is held as a modifier and a second input is the trigger: L3 saves and R3 loads, or the
+// right stick pushed left saves and right loads. None of these is bound to the game by default
+// (the game uses the d-pad and left stick, A/B/X/Y, the shoulders, Start and Back), and Back's
+// coin is held back while the combo is used. Acts on the current slot (the pause menu changes it).
+void app::quick_pad_poll(SDL_GameController *c, size_t i, unsigned &m)
+{
+	if (!m_cfg.quick_pad || !c) return;
+	auto b = [&](SDL_GameControllerButton x) { return SDL_GameControllerGetButton(c, x) != 0; };
+	if (!b(SDL_CONTROLLER_BUTTON_BACK)) { m_quick_prev[i] = 0; return; }
+	int now = 0;
+	if (m_cfg.quick_pad == 1) now = b(SDL_CONTROLLER_BUTTON_LEFTSTICK) ? 1 : b(SDL_CONTROLLER_BUTTON_RIGHTSTICK) ? 2 : 0;
+	else
+	{
+		int rx = SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_RIGHTX);
+		now = rx < -20000 ? 1 : rx > 20000 ? 2 : 0;
+	}
+	if (now && now != m_quick_prev[i]) m_quick_req = now;
+	// Back is a modifier for a moment: no coin while the second input is down, or just after
+	if (now || m_quick_prev[i]) m &= ~(1u << A_COIN);
+	m_quick_prev[i] = now;
 }
 
 // ---------------------------------------------------------------- pause menu (U5)

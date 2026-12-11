@@ -76,6 +76,7 @@ struct settings_state
 	int country = 0;
 	bool news = true;
 	bool save_states = true;             // N1.4: Save and Load in the pause menu of an offline game
+	int quick_pad = 1;                   // controller shortcut for quick save / load: index into quick_pad_names()
 	int pause_buttons = 0;               // what is held on a controller for the pause menu: index into pause_button_names()
 	bool menu_music = true, menu_sounds = true;   // in the menus, from the highlighted game's sound board (U6)
 	float menu_volume = 0.6f;
@@ -85,11 +86,12 @@ struct settings_state
 	std::string dual_status;             // what the activity found, e.g. "Second screen: 1240 x 1080, in use"
 };
 
-enum settings_id { st_shape = 1, st_scaling, st_shader, st_scanlines, st_sides, st_fullscreen, st_volume, st_free_play, st_players, st_country, st_clips, st_news, st_pause, st_menu_music, st_menu_sounds, st_menu_volume, st_tv, st_save_states, st_max_wide, st_touch, st_touch_size, st_touch_opacity, st_touch_arrange, st_touch_reset, st_frame_log, st_perf_hud, st_dual_screen };
+enum settings_id { st_shape = 1, st_scaling, st_shader, st_scanlines, st_sides, st_fullscreen, st_volume, st_free_play, st_players, st_country, st_clips, st_news, st_pause, st_menu_music, st_menu_sounds, st_menu_volume, st_tv, st_save_states, st_quick_pad, st_max_wide, st_touch, st_touch_size, st_touch_opacity, st_touch_arrange, st_touch_reset, st_frame_log, st_perf_hud, st_dual_screen };
 
 // The controller buttons held for half a second to open the pause menu (U5.1). There is no
 // "none": Esc and the Guide button always open it as well, so it can never be unbound.
 const std::vector<std::string> &pause_button_names();
+const std::vector<std::string> &quick_pad_names();
 
 screen make_settings(const settings_state &st);
 void show_settings(screen &s, const settings_state &st);        // the widgets take the state's values (a key changed one)

@@ -1,0 +1,19 @@
+# Quick save and load on a controller: hold Back and click L3 to save, Back and R3 to load
+# (default quick_save_pad=back+l3r3). First game, play a while, save, play on, load. The log
+# says "slot 1 saved" and "slot 1 loaded, ..., as saved". Back alone must not save.
+wait 6000
+expect menu
+tap a
+wait 9000
+expect game
+wait 4000
+tap rs
+wait 1000
+hold back+ls 300
+wait 2500
+shot
+wait 3000
+hold back+rs 300
+wait 2500
+shot
+quit
