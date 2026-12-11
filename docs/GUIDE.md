@@ -125,6 +125,7 @@ The keyboard also has shortcuts for what is in those menus:
 | F6 | scanline strength |
 | F7 | shape: Original 4:3, Widescreen, or Stretch (fills the window, distorts the picture). Widescreen is true widescreen on all five games: during play you see more of the court, as wide as the window, nothing stretched; fixed screens stay 4:3, and the players' names and turbo bars spread out to the sides. It needs the game's symbol file in `mods/sym` (included); without it F7 skips Widescreen. |
 | F8 | around the 4:3 picture on a wider screen: black, the picture blurred and dimmed, then each overlay in the `overlays` folder (see [Overlays](#overlays-and-borders)) |
+| F9 | quick save in the current slot while playing offline; Shift+F9 loads it, Ctrl+F9 changes the slot (1 to 3) |
 | F10 | frame times (frame rate, frame time, graph), like MangoHUD |
 | F11 or Alt+Enter (Mac: also Ctrl+Cmd+F or Cmd+Return) | fullscreen |
 | F12 or Print Screen | screenshot, saved in `screenshots` (on a Mac laptop the F keys may need fn) |
@@ -143,8 +144,7 @@ is; on a computer they are off until switched on. **Settings**, tab **Touch**: A
 **Two screens** (Android handhelds such as the AYN Thor): the game opens on the larger screen
 and the other one becomes a touch panel with four pages, picked with the tabs at its bottom:
 
-* **Game**: Pause menu or Resume, Screenshot, Save and Load (with save states on in
-  **Settings**, **Program**), the slot, Reset, and Quit (tap twice).
+* **Game**: Pause menu or Resume, Screenshot, Save and Load (save states are on by default; **Settings**, **Program** turns them off), the slot, Reset, and Quit (tap twice).
 * **Online**: your role, the room code while hosting, each player's ping, the input delay and
   a desync warning; **Online menu** from the game list, and **Leave** (tap twice).
 * **Info**: what Lua mods show there. Turn on **Panel info** (Lua mods): on T.E., SE, Hangtime
