@@ -1,4 +1,4 @@
--- alley_oop.lua - alley-oop passes in NBA JAM Tournament Edition 4.0 and Special Edition 5.02 (Hangtime model).
+-- alley_oop.lua - alley-oop passes in NBA JAM (1993), Tournament Edition 4.0 and Special Edition 5.02 (Hangtime model).
 --
 -- Like Hangtime, a pass to a teammate who is close to the basket (and has no opponent on the
 -- passer) becomes a lob: the receiver runs under the rim, jumps, catches the ball in the air
@@ -12,8 +12,8 @@
 -- menu before the game starts, nothing is patched.
 mod = {
   name = "Alley-oop",
-  description = "A pass to a teammate under the basket becomes a lob that he catches in the air and dunks (T.E. 4.0 and SE 5.02).",
-  games = { "nbajamte", "nbajamse" },
+  description = "A pass to a teammate under the basket becomes a lob that he catches in the air and dunks (NBA JAM 1993, T.E. 4.0 and SE 5.02).",
+  games = { "nbajam", "nbajamte", "nbajamse" },
   options = {
     { id = "trigger", label = "Alley-oop when", values = { 0, 1 }, labels = { "Pass near the basket", "Pass with turbo held" }, default = 0 },
     nba.include("lib/records.lua").OPTION,

@@ -2,7 +2,7 @@
 -- depend on what the computer players happen to do. Every 900 frames of play, when somebody has
 -- the ball: his teammate is put 100 units from the rival basket, the other team far away, and the
 -- ball is let go with the teammate as the receiver, as the game does when a pass is thrown.
-mod = { name = "Alley-oop scene", games = { "nbajamte", "nbajamse" } }
+mod = { name = "Alley-oop scene", games = { "nbajam", "nbajamte", "nbajamse" } }
 local gs, procs, objs, rcv, pnum, ballp
 local OWN, OHX, PN = 0x260, 0x2d0, 0x100
 local function s16(v) return v >= 0x8000 and v - 0x10000 or v end

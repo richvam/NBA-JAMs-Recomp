@@ -196,6 +196,20 @@ int main(int argc, char **argv)
 	std::vector<u32> st_hash;
 	std::vector<std::vector<std::string>> st_logs;
 	bool st_load = false;
+	// TRACEAT=<hex pc>[:<n>]: from the first time the CPU reaches that address, record the next
+	// n (at most 4096, default 4000) instruction addresses and print them once they are in
+	static offs_t trace_buf[4096];
+	bool trace_done = false;
+	if (const char *ta = getenv("TRACEAT"); ta && m.maincpu())
+	{
+		u32 n = strchr(ta, ':') ? u32(atoi(strchr(ta, ':') + 1)) : 4000;
+		if (n > 4096) n = 4096;
+		m.watch_pc(u32(strtoul(ta, nullptr, 16)), [&m, n] {
+			auto *c = m.maincpu();
+			if (c->m_trace) return;
+			c->m_trace = trace_buf; c->m_trace_pos = 0; c->m_trace_max = n; c->m_trace_stop = false; c->m_trace_lo = 0;
+		});
+	}
 	for (int f = 0; f < frames; f++)
 	{
 		if (st_load)
@@ -234,6 +248,13 @@ int main(int argc, char **argv)
 							}
 		}
 		m.run_frame();
+		if (auto *c = m.maincpu(); c && c->m_trace == trace_buf && c->m_trace_stop && !trace_done)
+		{
+			trace_done = true;
+			printf("TRACE frame %d, %u instructions:", f, c->m_trace_pos);
+			for (u32 i = 0; i < c->m_trace_pos && i < 4096; i++) printf(" %x", trace_buf[i]);
+			printf("\n");
+		}
 		mods.frame();
 		std::vector<std::string> frame_log = mods.take_log();
 		if (st_phase != 2) for (auto &l : frame_log) log.push_back(l);

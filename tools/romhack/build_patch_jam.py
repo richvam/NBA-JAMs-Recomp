@@ -7,7 +7,7 @@ with the game's own routines at the addresses found in its program ROM by compar
 code with T.E. (the same instructions; checked below against the words the ROM holds).
 
   hook          0xFF85A8A0  MOVE @HALT,A0 (3 words) at the top of plyr_main's per-frame loop
-  plyr_startjmp 0xFF863D70  the static routine that starts a jump, a shot or a dunk
+  plyr_startjmp 0xFF863D60  the static routine that starts a jump, a shot or a dunk
   plyr_setseq   0xFF861580  (only used by command 2, which the alley-oop does not use)
   mailbox       0x01060000  three words of RAM that stayed zero in 59500 frames of two whole
                             games (the symbol file shows nothing there)
@@ -17,13 +17,13 @@ import os, subprocess, sys, tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 GSPASM = os.path.join(os.path.dirname(HERE), 'gspasm', 'gspasm.py')
 BASE = 0xFF800000
-HOOK, STARTJMP, SETSEQ, HALT = 0xFF85A8A0, 0xFF863D70, 0xFF861580, 0x010E4920
+HOOK, STARTJMP, SETSEQ, HALT = 0xFF85A8A0, 0xFF863D60, 0xFF861580, 0x010E4920
 CODE, VARS = 0xFFFB3670, 0x01060000
 lo_p, hi_p, out = sys.argv[1:4]
 lo, hi = open(lo_p, 'rb').read(), open(hi_p, 'rb').read()
 rom = bytearray(len(lo) * 2); rom[0::2] = lo; rom[1::2] = hi
 W = lambda a: rom[(a - BASE) // 16 * 2] | rom[(a - BASE) // 16 * 2 + 1] << 8
-expect = {HOOK: [0x05A0, 0x4920, 0x010E, 0xCB00], STARTJMP: [0xA2EF, 0xB5A5, 0x0260, 0xCA00],
+expect = {HOOK: [0x05A0, 0x4920, 0x010E, 0xCB00], STARTJMP: [0xA2CF, 0xA2EF, 0xB5A5, 0x0260],
           SETSEQ: [0xB00D, 0x0170, 0x24A0, 0x0B20], CODE: [0xFFFF] * 8}
 for a, ws in expect.items():
     got = [W(a + 16 * i) for i in range(len(ws))]
@@ -68,4 +68,4 @@ for k, w in enumerate([0x0D5F, tick & 0xFFFF, tick >> 16]):
 for name, b in (('orig', rom), ('new', new)):
     open(os.path.join(tmp, name + '.lo'), 'wb').write(b[0::2]); open(os.path.join(tmp, name + '.hi'), 'wb').write(b[1::2])
 open(os.path.join(tmp, 'new.map'), 'a').write('')
-subprocess.run([sys.executable, os.path.join(HERE, 'diff_patch.py'), os.path.join(tmp, 'orig'), os.path.join(tmp, 'new'), out], check=True)
+subprocess.run([sys.executable, os.path.join(HERE, 'diff_patch.py'), os.path.join(tmp, 'orig'), os.path.join(tmp, 'new'), out], check=True, env=dict(os.environ, AOOP_TOOL='build_patch_jam.py'))

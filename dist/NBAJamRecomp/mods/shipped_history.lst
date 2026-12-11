@@ -13,6 +13,7 @@ README.txt 44ffcdea7ff168f7
 README.txt 5a403d36c554bb8b
 README.txt 65c43f67fb5bb296
 README.txt 710e7b858633ddb7
+README.txt 763fd98b45d2e721
 README.txt 8603be37995d2dc6
 README.txt 87641fb2da514029
 README.txt 8da2260d899d9dff
@@ -26,6 +27,7 @@ README.txt be07078c25a5b546
 README.txt d235b1eff0dae831
 README.txt e137279fa1c3f4de
 README.txt f8caea32cd02ed9a
+alley_oop.lua 0c5f7e35bcfdf9da
 alley_oop.lua 1ecb74c98fe4a6c2
 alley_oop.lua 679bcddd0631d64c
 alley_oop.lua e983501c18544a6f
@@ -55,7 +57,9 @@ hitboxes.lua 71e3470a1f779aa5
 lib/aoop.lua 1d545b8b8d790241
 lib/aoop.lua 8a3bff5423c17115
 lib/aoop.lua b8041327a0e2df22
+lib/aoop.lua c888063df3a06f16
 lib/aoop_patch_jam.lua 22e0244903ab1099
+lib/aoop_patch_jam.lua cfac1777c4199c4b
 lib/aoop_patch_se.lua 9c997c4dc7306b1d
 lib/aoop_patch_te.lua 1e9b6ca9cc7ef15b
 lib/codes.lua 077d199321c39ee8
