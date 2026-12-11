@@ -35,6 +35,10 @@ public:
 	u32 pc() const override { return m_maincpu.state_pc(); }
 	u32 state_hash() const override { return fnv1a(m_ram.data(), m_ram.size() * 2); }
 	std::vector<u8> *program_rom() override { return &m_roms.program; }
+	const std::vector<u8> *gfx_rom() const override { return &m_roms.gfx; }
+	bool gfx_add(size_t byte_off, const u8 *d, size_t n) override { return m_video.add_gfx(byte_off, d, n); }
+	size_t gfx_capacity() const override { return m_video.gfx_capacity(); }
+	u32 gfx_image_addr(size_t byte_off) const override { return m_video.gfx_image_addr(byte_off); }
 	u16 peek16(u32 a) override { return read16(a & ~15u, 0xffff); }
 	void watch_pc(u32 pc, std::function<void()> cb) override { m_maincpu.m_watch_pc = cb ? pc : ~offs_t(0); m_maincpu.m_watch_cb = std::move(cb); }
 	void observe_dma(std::function<void(const u16 *regs)> cb) override { m_video.on_dma = std::move(cb); }
