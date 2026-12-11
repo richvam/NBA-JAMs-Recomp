@@ -1,6 +1,6 @@
 -- aoop_service.lua - for aoop_service.expect: applies the alley-oop service patch (T.E. 4.0 and SE 5.02)
 -- and, in a CPU game, sends jump commands to a player who is on the floor.
-mod = { name = "Alley-oop service test", games = { "nbajam", "nbajamte", "nbajamse" } }
+mod = { name = "Alley-oop service test", games = { "nbajamte", "nbajamse" } }
 local aoop, gs, procs
 local JMP, SEQ = 0x400, 0x170
 local tried, jumped = 0, 0

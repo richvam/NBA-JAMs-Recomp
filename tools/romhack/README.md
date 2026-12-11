@@ -48,9 +48,22 @@ as if he had it all the time, the game's code releases it and the basket counts 
 * `tools/modtests/aoop_service.expect`: the patch installs on both games, commands are taken and
   players enter the game's jump sequences.
 * `tools/modtests/alley_oop.expect`: alley-oops happen in a game played with the mod on, without errors.
-* Computer-vs-computer games (12 in parallel, 80000 frames each): about half the lobs end in a
-  basket; the rest are stolen by an opponent, blocked or the dunk is missed.
+* Computer-vs-computer games (12 in parallel, 80000 frames each): T.E. 15 of 18 lobs ended in a
+  basket, SE 5 of 6 completed (one stolen); the rest were stolen, blocked or the dunk was missed.
+* `tools/headless/modtest.cpp` can take pictures (`SHOTS=<frames>`, or `SHOTLOG=<text>` from the frame
+  a mod logs it, with `APP=<game folder>` for the real graphics) to look at a lob by eye.
 
 The patched game is deterministic (the same hashes in repeated runs) but not identical to the
 stock game: the extra instructions each frame shift its timing. Both players of an online game
 must have the mod on, like any other script that changes the game.
+
+## NBA JAM (1993): not working yet
+
+NBA JAM has no source, so `build_patch_jam.py <program.lo> <program.hi> <out.lua>` assembles
+`AOOP.ASM` against addresses found by comparing the ROM with T.E. (hook at 0xFF85A8A0, free ROM
+at 0xFFFB3670, mailbox RAM at 0x01060000, `plyr_startjmp` 0xFF863D70, `plyr_setseq` 0xFF861580).
+The patch installs, the struct offsets are the same, and the lob, run and catch work in a forced
+scene. But the jump command (`plyr_startjmp`) leaves the whole game frozen from the next frame
+(every player and the ball stop), so the generated patch is **not shipped** and `alley_oop.lua`
+does not list `nbajam`. NBA JAM's `plyr_startjmp` also asks for the player to be 64 or more units
+from the rim (`ohpdist`) before it picks a dunk, unlike T.E. The cause of the freeze is not found.
