@@ -13,7 +13,7 @@
 mod = {
   name = "Alley-oop",
   description = "A pass to a teammate under the basket becomes a lob that he catches in the air and dunks (T.E. 4.0 and SE 5.02).",
-  games = { "nbajamte", "nbajamse" },
+  games = { "nbajam", "nbajamte", "nbajamse" },
   options = {
     { id = "trigger", label = "Alley-oop when", values = { 0, 1 }, labels = { "Pass near the basket", "Pass with turbo held" }, default = 0 },
     nba.include("lib/records.lua").OPTION,
@@ -22,6 +22,7 @@ mod = {
 
 local PN, SEQ, JMP, OHD, OHX, RCVP, OWN, TURBO, DIR, OHDIR = 0x100, 0x170, 0x400, 0x390, 0x2d0, 0x230, 0x260, 0x250, 0x3d0, 0x380
 local GRAV = 0x2600 / 65536
+local LANE = 70                  -- no opponent this close (in depth) to the lob's line
 local MIN_D, MAX_D = 50, 150        -- receiver's distance to the basket for an alley-oop
 local RUN_X, RUN_Z = 10, 8          -- how fast he is moved under the rim (pixels a frame)
 local AIR = 8                       -- frames from the jump command to the catch
@@ -70,14 +71,22 @@ local function start(f, r, b)
   local px, py, pz = pos(o)
   local hx = s16(nba.read16(r + OHX))
   local dirx = px < hx and -1 or 1
-  local tx, tz = hx + dirx * 14, 1170
+  local tx, tz = hx + dirx * 24, 1170
+  for q = 0, 3 do                                      -- nor an opponent on the lob's way: he would take the ball
+    if q // 2 ~= p // 2 then
+      local ox, _, oz = pos(nba.read32(objs + 32 * q))
+      local lo, hi = math.min(bx, tx) - 40, math.max(bx, tx) + 40
+      local lz = bz + (tz - bz) * math.min(1, math.max(0, (ox - bx) / ((tx - bx) ~= 0 and (tx - bx) or 1)))
+      if ox >= lo and ox <= hi and math.abs(oz - lz) < LANE then return end
+    end
+  end
   local run = math.max(math.ceil(math.abs(tx - px) / RUN_X), math.ceil(math.abs(tz - pz) / RUN_Z))
   local k0 = math.max(8, run + 3)
   st = { s0 = nba.read16(scores + 16 * (p // 2)), p = p, r = r, o = o, t0 = f, tx = tx, tz = tz, k0 = k0, n = k0 + AIR, bx = bx, by = by, bz = bz, ty = py - 24 }
   lob_to(b, bx, by, bz, tx, st.ty, tz, st.n)
   nba.write16(r + RCVP, 0); nba.write32(rcv, 0)       -- he is free to move, the ball is nobody's
   guard.mark()
-  nba.log(string.format("alley-oop: player %d, %d frames of flight", p, st.n))
+  nba.log(string.format("alley-oop: player %d, %d frames of flight (frame %d)", p, st.n, f))
 end
 
 local function step(v, t, s) if v < t - s then return v + s elseif v > t + s then return v - s else return t end end
