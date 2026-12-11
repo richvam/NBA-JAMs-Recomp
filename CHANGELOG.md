@@ -12,6 +12,7 @@ Sections, in this order: **Added**, **Changed**, **Fixed**, **Online**, **Known 
 ## Unreleased
 
 ### Added
+- A new app icon: a basketball with JAM across it, on Windows (the program, the installer and its uninstaller entry), Linux, macOS and Android. On Android the app is now marked as a game, so the launcher and Settings list it under Games, and the icon is adaptive (it follows the round or squircle mask of your launcher).
 - The halftime-stats look of the second screen's Info page now covers NBA Hangtime and Maximum Hangtime too, with their INJURED and TRNOVR rows, and players' names there. Lua: nba.sym_name(address) gives the symbol at an address.
 - The second screen's Info page looks like the game's halftime stats screen on T.E. and SE (Panel info mod): the score, quarter and clock, then each player's stats in blue and red team panels with the better teammate's number in green. Mods can fill it with nba.panel_box.
 - The README and Android notes describe the two-screen panel. The log file records the second screen the app found, for bug reports from other dual-screen handhelds.
