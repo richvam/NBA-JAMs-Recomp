@@ -18,6 +18,9 @@
 #      script <path>                    test that script (relative to the repository, e.g. a
 #                                       dist/NBAJamRecomp/mods/ one) instead of <name>.lua
 #      extra <file>                     also load tools/modtests/<file> (a probe), may repeat
+#      app                              run with APP=$MODTEST_APP (a program folder whose roms/
+#                                       has the full ROM sets, e.g. another game's for nba.other_game);
+#                                       skipped when MODTEST_APP is not set
 #  The script runs from a fresh folder holding it, mods/lib and mods/sym.
 #  Exit code 1 when any expectation fails.
 # =============================================================================
@@ -27,7 +30,7 @@ TOP=$(realpath "$HERE/../..")
 MODTEST=$(realpath "${2:-$TOP/build/linux/modtest}")
 [ -x "$MODTEST" ] || { echo "modtest not found: $MODTEST (make BUILD=build/linux build/linux/modtest)"; exit 1; }
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
-pass=0; fail=0; failed=()
+pass=0; fail=0; skip=0; failed=()
 for ex in "$HERE"/*.expect; do
   name=$(basename "$ex" .expect); lua="$HERE/$name.lua"
   sc=$(sed -n 's/\r$//; s/^script[[:space:]]\+//p' "$ex" | head -1); [ -n "$sc" ] && lua="$TOP/$sc"
@@ -36,6 +39,10 @@ for ex in "$HERE"/*.expect; do
   games=$(sed -n 's/\r$//; s/^game[[:space:]]\+//p' "$ex")
   frames=$(sed -n 's/\r$//; s/^frames[[:space:]]\+//p' "$ex" | tail -1)
   envs=$(sed -n 's/\r$//; s/^env[[:space:]]\+//p' "$ex")
+  if grep -qE '^app[[:space:]]*$' "$ex"; then
+    if [ -z "$MODTEST_APP" ]; then echo "== $name: skipped (needs MODTEST_APP)"; skip=$((skip + 1)); continue; fi
+    envs="$envs APP=$MODTEST_APP"
+  fi
   opts=$(sed -n 's/\r$//; s/^opt[[:space:]]\+//p' "$ex")
   # the runs: one per "each" value and one per "run" line, or a single plain run;
   # each is a list of opt=value joined by ':'
@@ -64,5 +71,6 @@ for ex in "$HERE"/*.expect; do
     if [ $rc -eq 0 ]; then pass=$((pass + 1)); else fail=$((fail + 1)); failed+=("$name/${label// /:}"); [ $rc -ne 4 ] && echo "modtest exit $rc"; fi
   done; done
 done
-echo "mod tests: $pass passed, $fail failed${failed:+ (${failed[*]})}"
+sk=""; [ $skip -gt 0 ] && sk=", $skip skipped (no MODTEST_APP)"
+echo "mod tests: $pass passed, $fail failed${failed:+ (${failed[*]})}$sk"
 [ $fail -eq 0 ] && exit 0 || exit 1

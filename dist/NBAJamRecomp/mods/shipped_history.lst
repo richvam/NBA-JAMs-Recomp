@@ -2,16 +2,19 @@
 # made by tools/shipped_history.py; a user copy with one of these hashes was never edited
 README.txt 01461fe1b07ea773
 README.txt 058c7f91fb19cb17
+README.txt 0c135db306308896
 README.txt 19872470e0a3c3b0
 README.txt 1dfff66b761e2678
 README.txt 2cd09e7f58718bac
 README.txt 2fc2bca9828d96cb
 README.txt 378692a62726f83c
 README.txt 3c0149da5a19c302
+README.txt 42d6dbe00be29d52
 README.txt 44ffcdea7ff168f7
 README.txt 5a403d36c554bb8b
 README.txt 65c43f67fb5bb296
 README.txt 710e7b858633ddb7
+README.txt 763fd98b45d2e721
 README.txt 8603be37995d2dc6
 README.txt 87641fb2da514029
 README.txt 8da2260d899d9dff
@@ -25,6 +28,10 @@ README.txt be07078c25a5b546
 README.txt d235b1eff0dae831
 README.txt e137279fa1c3f4de
 README.txt f8caea32cd02ed9a
+alley_oop.lua 0c5f7e35bcfdf9da
+alley_oop.lua 1ecb74c98fe4a6c2
+alley_oop.lua 679bcddd0631d64c
+alley_oop.lua e983501c18544a6f
 auto_initials.lua 817566ec82d3e039
 codes_jam.lua 2d8544ec03c91ba6
 codes_jam.lua ee408d3bfc5606f8
@@ -48,6 +55,15 @@ handicap.lua 148807c8cbd81c3f
 handicap.lua 76324281182e6010
 handicap.lua 8a80ee40043f9a4d
 hitboxes.lua 71e3470a1f779aa5
+lib/aoop.lua 1d545b8b8d790241
+lib/aoop.lua 1e833bb31cbd5848
+lib/aoop.lua 8a3bff5423c17115
+lib/aoop.lua b8041327a0e2df22
+lib/aoop.lua c888063df3a06f16
+lib/aoop_patch_jam.lua 22e0244903ab1099
+lib/aoop_patch_jam.lua cfac1777c4199c4b
+lib/aoop_patch_se.lua 9c997c4dc7306b1d
+lib/aoop_patch_te.lua 1e9b6ca9cc7ef15b
 lib/codes.lua 077d199321c39ee8
 lib/codes.lua 2e67c48f64d5bc54
 lib/codes.lua 3656eed5f897032f
@@ -87,6 +103,7 @@ rules.lua f16fa151341606f8
 show_info.lua 20aec3f9ffe6b085
 show_info.lua ce81cad852bd9b26
 sound_options.lua 6b6cc2be408ca7c6
+spin_move.lua 66b56b77d544cd7a
 stats_export.lua 39681592102a9568
 target_score.lua 037abf6a73da01d6
 turbo_rules.lua 4ca34f32e46f0fce
