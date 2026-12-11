@@ -126,6 +126,7 @@ The keyboard also has shortcuts for what is in those menus:
 | F7 | shape: Original 4:3, Widescreen, or Stretch (fills the window, distorts the picture). Widescreen is true widescreen on all five games: during play you see more of the court, as wide as the window, nothing stretched; fixed screens stay 4:3, and the players' names and turbo bars spread out to the sides. It needs the game's symbol file in `mods/sym` (included); without it F7 skips Widescreen. |
 | F8 | around the 4:3 picture on a wider screen: black, the picture blurred and dimmed, then each overlay in the `overlays` folder (see [Overlays](#overlays-and-borders)) |
 | F9 | quick save in the current slot while playing offline; Shift+F9 loads it, Ctrl+F9 changes the slot (1 to 3) |
+| Controller: hold Back, click the left stick (L3) to save, the right stick (R3) to load | the same quick save and load; Settings, Program, "Quick save on a controller" turns it off or switches it to Back + right stick left / right (`quick_save_pad` in the ini) |
 | F10 | frame times (frame rate, frame time, graph), like MangoHUD |
 | F11 or Alt+Enter (Mac: also Ctrl+Cmd+F or Cmd+Return) | fullscreen |
 | F12 or Print Screen | screenshot, saved in `screenshots` (on a Mac laptop the F keys may need fn) |
