@@ -154,6 +154,7 @@ screen make_settings(const settings_state &st)
 		picker(st_shader, "Look", st.shaders, st.shader),
 		slider(st_scanlines, "Scanlines", st.scanlines, 0.2f, 1.0f, 0.2f),
 		picker(st_sides, "Sides of a 4:3 picture", st.side_names, st.sides),
+		picker(st_frame_rate, "Frame rate", { "Original (54.7)", "Match display", "Smooth" }, st.frame_rate),
 		toggle(st_fullscreen, "Fullscreen", st.fullscreen),
 		toggle(st_tv, "Menus inside a TV's safe area", st.tv_margins),
 		toggle(st_frame_log, "Log frame times", st.frame_log),
@@ -243,7 +244,7 @@ void show_settings(screen &s, const settings_state &st)
 	auto tog = [&](int id, bool v) { if (item *i = s.find(id)) i->on = v; };
 	auto sli = [&](int id, float v) { if (item *i = s.find(id)) i->value = std::clamp(v, i->min, i->max); };
 	if (item *i = s.find(st_sides)) i->choices = st.side_names;
-	pick(st_shape, st.shape); pick(st_max_wide, st.max_wide); pick(st_scaling, st.scaling); pick(st_shader, st.shader); pick(st_sides, st.sides); pick(st_country, st.country); pick(st_quick_pad, st.quick_pad); pick(st_pause, st.pause_buttons);
+	pick(st_shape, st.shape); pick(st_max_wide, st.max_wide); pick(st_scaling, st.scaling); pick(st_shader, st.shader); pick(st_sides, st.sides); pick(st_country, st.country); pick(st_quick_pad, st.quick_pad); pick(st_pause, st.pause_buttons); pick(st_frame_rate, st.frame_rate);
 	tog(st_fullscreen, st.fullscreen); tog(st_tv, st.tv_margins); tog(st_frame_log, st.frame_log); tog(st_perf_hud, st.perf_hud); tog(st_free_play, st.free_play); tog(st_players, st.four_players); tog(st_clips, st.video_clips); tog(st_news, st.news); tog(st_save_states, st.save_states);
 	sli(st_scanlines, st.scanlines); sli(st_volume, st.volume); sli(st_menu_volume, st.menu_volume);
 	tog(st_menu_music, st.menu_music); tog(st_menu_sounds, st.menu_sounds);
@@ -257,7 +258,7 @@ void read_settings(const screen &s, settings_state &st)
 	auto pick = [&](int id, int &v) { if (const item *i = m.find(id)) v = i->choice; };
 	auto tog = [&](int id, bool &v) { if (const item *i = m.find(id)) v = i->on; };
 	auto sli = [&](int id, float &v) { if (const item *i = m.find(id)) v = std::round(i->value * 10.0f) / 10.0f; };
-	pick(st_shape, st.shape); pick(st_max_wide, st.max_wide); pick(st_scaling, st.scaling); pick(st_shader, st.shader); pick(st_sides, st.sides); pick(st_country, st.country); pick(st_quick_pad, st.quick_pad); pick(st_pause, st.pause_buttons);
+	pick(st_shape, st.shape); pick(st_max_wide, st.max_wide); pick(st_scaling, st.scaling); pick(st_shader, st.shader); pick(st_sides, st.sides); pick(st_country, st.country); pick(st_quick_pad, st.quick_pad); pick(st_pause, st.pause_buttons); pick(st_frame_rate, st.frame_rate);
 	tog(st_fullscreen, st.fullscreen); tog(st_tv, st.tv_margins); tog(st_frame_log, st.frame_log); tog(st_perf_hud, st.perf_hud); tog(st_free_play, st.free_play); tog(st_players, st.four_players); tog(st_clips, st.video_clips); tog(st_news, st.news); tog(st_save_states, st.save_states);
 	sli(st_scanlines, st.scanlines); sli(st_volume, st.volume); sli(st_menu_volume, st.menu_volume);
 	tog(st_menu_music, st.menu_music); tog(st_menu_sounds, st.menu_sounds);
