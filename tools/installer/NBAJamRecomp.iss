@@ -32,6 +32,7 @@ OutputBaseFilename=NBAJamRecomp-{#AppVer}-windows-x64-setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+SetupIconFile=..\..\dist\windows\nbajamrecomp.ico
 UninstallDisplayIcon={app}\NBAJamRecomp.exe
 UninstallDisplayName=NBA JAM Recomp
 
