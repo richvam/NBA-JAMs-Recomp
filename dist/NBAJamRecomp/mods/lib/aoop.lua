@@ -1,0 +1,39 @@
+-- lib/aoop.lua - the alley-oop service module for T.E. 4.0 (tools/romhack/).
+--
+--   local aoop = nba.include("lib/aoop.lua")
+--   aoop.install()          -- in on_load, AFTER any nba.sym calls (the symbol file is chosen by the ROM's
+--                           -- checksum, so a patched ROM finds none): puts the module into the ROM; false when this ROM is
+--                           -- not the one the patch was made for (nothing is changed then)
+--   aoop.jump(p)            -- player p (0-3) starts a jump, as if he pressed shoot
+--   aoop.seq(p, n)          -- player p plays animation sequence n
+-- The command is done by that player's own process on his next turn (the same frame).
+local aoop = { installed = false }
+
+local patch = nba.include("lib/aoop_patch_te.lua")
+
+function aoop.install()
+  for _, r in ipairs(patch.runs) do
+    for i, w in ipairs(r.old) do
+      if nba.rom_read16(r.addr + (i - 1) * 16) ~= w then
+        nba.log("alley-oop: this ROM is not the one the patch is for; not changed")
+        return false
+      end
+    end
+  end
+  for _, r in ipairs(patch.runs) do
+    for i, w in ipairs(r.new) do nba.rom_write16(r.addr + (i - 1) * 16, w) end
+  end
+  aoop.installed = true
+  return true
+end
+
+local function send(cmd, p, arg)
+  nba.write16(patch.syms.aoop_pnum, p)
+  nba.write16(patch.syms.aoop_arg, arg or 0)
+  nba.write16(patch.syms.aoop_cmd, cmd)
+end
+function aoop.jump(p) send(1, p) end
+function aoop.seq(p, n) send(2, p, n) end
+function aoop.pending() return nba.read16(patch.syms.aoop_cmd) ~= 0 end
+
+return aoop
