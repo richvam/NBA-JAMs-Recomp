@@ -1,0 +1,19 @@
+# dist/NBAJamRecomp/mods/spin_move.lua, with the NBA Hangtime ROMs (app: run only when
+# MODTEST_APP names a program folder whose roms/ has them, as the user's own; skipped otherwise).
+# spin_force.lua makes a player who runs with the ball double-tap turbo (the elbow sequence
+# ELBO2) four times in a game: each is a spin with Hangtime's frames that goes back to running
+# with the ball; the same player doing it again within 2 seconds throws elbows instead.
+script dist/NBAJamRecomp/mods/spin_move.lua
+extra spin_force.lua
+app
+game nbajam nbajamte nbajamse
+frames 12001
+env PLAY=1
+nolog ERROR
+nolog error
+nolog not changed
+log Hangtime frames added
+log scene: player
+log spins (frame
+log done, sequence 15
+log is in the elbow sequence

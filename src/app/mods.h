@@ -158,6 +158,13 @@ public:
 	void set_save_dir(const std::string &d) { m_save_dir = d; }
 	const std::string &save_dir() const { return m_save_dir; }
 	static bool save_name_ok(const std::string &name);
+	// nba.other_game: how the host loads another game's program and graphics ROMs (both
+	// little-endian 16-bit words, as the machines take them); wolf: Wolf-unit picture
+	// addresses. Without a loader nba.other_game answers false.
+	using other_loader = std::function<bool(const std::string &game_id, std::vector<u8> &program, std::vector<u8> &gfx, bool &wolf, std::string &why)>;
+	void set_other_roms(other_loader f) { m_other_loader = std::move(f); }
+	struct other_roms { bool ok = false, wolf = false, syms_loaded = false; std::vector<u8> program, gfx; std::string why; std::map<std::string, u32> syms; };
+	const std::map<std::string, u32> &other_symbols(const std::string &id);
 
 private:
 	struct running
@@ -174,6 +181,10 @@ private:
 	bool m_syms_loaded = false;
 	std::string m_game;
 	arcade_machine *m_mach = nullptr;
+	other_loader m_other_loader;
+	std::map<std::string, other_roms> m_other;
+	bool m_other_closed = false;               // after on_load: nba.other_game refuses
+	size_t m_gfx_end = 0;                     // end of the pictures added by nba.gfx_add this session     // loaded by nba.other_game, until stop()
 	u32 m_frame = 0;
 	bool m_netplay = false;
 	std::vector<std::string> m_log;
