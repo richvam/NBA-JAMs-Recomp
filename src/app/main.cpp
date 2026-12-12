@@ -1215,7 +1215,12 @@ static void wait_until(std::chrono::steady_clock::time_point t)
 #ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
 #define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002
 #endif
-	static HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+	// looked up at run time: older MinGW headers leave CreateWaitableTimerExW out
+	using create_fn = HANDLE (WINAPI *)(LPSECURITY_ATTRIBUTES, LPCWSTR, DWORD, DWORD);
+	static HANDLE timer = []() -> HANDLE {
+		auto fn = reinterpret_cast<create_fn>(reinterpret_cast<void *>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "CreateWaitableTimerExW")));
+		return fn ? fn(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS) : nullptr;
+	}();
 	const auto spin = std::chrono::microseconds(timer ? 300 : 1200);
 #else
 	const auto spin = std::chrono::microseconds(200);   // Linux, macOS and Android sleep to a fraction of a millisecond
