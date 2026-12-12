@@ -193,6 +193,7 @@ Sections, in this order: **Added**, **Changed**, **Fixed**, **Online**, **Known 
 - The README files describe the menus and the pause menu first; the F-keys are shortcuts.
 
 ### Fixed
+- Alley-oop mod: a real pass from a guarded player now becomes an alley-oop. The mod called the lob off when a defender was near the passer, which in a real game is nearly always, so most passes by a human player gave none; Hangtime has no such rule. With "Pass with turbo held", turbo pressed together with pass now counts even when it is let go before the ball leaves his hands (about 10 frames later). Checked with real presses of the pass button in all three games.
 - An update now replaces the included Lua mods in your mods folder with their new versions, unless you edited them. Before, a mod already there was kept as it was: Panel info, for example, stayed at its old version and showed Hangtime without the stats screen.
 - With an overlay border as the sides of a 4:3 picture, menus, the pause menu and the messages at the bottom were cut off at both edges. The border is now drawn only around a 4:3 game picture.
 - Android: the app no longer closes when the screen size or density changes (a fault in the new log file when Android starts the program again in the same process).
