@@ -12,6 +12,7 @@ Sections, in this order: **Added**, **Changed**, **Fixed**, **Online**, **Known 
 ## Unreleased
 
 ### Added
+- Settings, Video, "Frame rate": Original (54.7, the default, as before), Match display (one game frame each screen refresh with vsync, so on a 60 Hz screen the game and its sound run about 10% faster, with no tearing) and Smooth (the screen's rate with vsync, each picture a blend of the last two game frames; same game speed, a faint ghost on fast moves). Online games always use Original. The frame-times log now says how many pictures a second were shown.
 - Quick save and load on a controller: hold Back and click the left stick (L3) to save, the right stick (R3) to load. It uses buttons the games do not, and Back's coin is held back while you do it. Settings, Program, "Quick save on a controller" turns it off or switches to Back + right stick left / right.
 - Save states are on by default, with keyboard shortcuts: F9 saves, Shift+F9 loads, Ctrl+F9 changes the slot (three slots per game). Offline games only; the pause menu still has Save and Load.
 - A new app icon: a basketball with JAM across it, on Windows (the program, the installer and its uninstaller entry), Linux, macOS and Android. On Android the app is now marked as a game, so the launcher and Settings list it under Games, and the icon is adaptive (it follows the round or squircle mask of your launcher).
@@ -193,6 +194,7 @@ Sections, in this order: **Added**, **Changed**, **Fixed**, **Online**, **Known 
 - The README files describe the menus and the pause menu first; the F-keys are shortcuts.
 
 ### Fixed
+- Uneven frame pacing on Windows: about one game frame in six came 33 ms after the one before instead of 18, because Windows 11 rounds a short sleep up to 15.6 ms for a window that is not in front. The program now waits with a high-resolution timer; measured on a 360 Hz screen, no late frames out of thousands, where the previous build had 20 in every 120.
 - Alley-oop mod: a real pass from a guarded player now becomes an alley-oop. The mod called the lob off when a defender was near the passer, which in a real game is nearly always, so most passes by a human player gave none; Hangtime has no such rule. With "Pass with turbo held", turbo pressed together with pass now counts even when it is let go before the ball leaves his hands (about 10 frames later). Checked with real presses of the pass button in all three games.
 - An update now replaces the included Lua mods in your mods folder with their new versions, unless you edited them. Before, a mod already there was kept as it was: Panel info, for example, stayed at its old version and showed Hangtime without the stats screen.
 - With an overlay border as the sides of a 4:3 picture, menus, the pause menu and the messages at the bottom were cut off at both edges. The border is now drawn only around a 4:3 game picture.

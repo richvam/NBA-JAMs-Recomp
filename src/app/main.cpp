@@ -51,6 +51,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include <dbghelp.h>
+#include <mmsystem.h>                 // timeBeginPeriod (the frame rate setting)
 #endif
 
 // ---------------------------------------------------------------------------
@@ -246,6 +247,7 @@ struct config
 	int shader = 3;               // 0 sharp, 1 smooth, 2 scanlines, 3 CRT, 4 CRT curved
 	view_scaling scaling = view_scaling::fit;     // F5: integer, fit, smooth (view.h)
 	float scan_strength = 0.6f;
+	int frame_rate = 0;           // 0 original (the game's own ~54.7 Hz), 1 match the display (vsync, a game frame a refresh), 2 smooth (vsync, frames blended)
 	bool perf_hud = false;        // perf_hud=1: frame rate and frame times over the game (F10)
 	bool frame_log = false;       // frame_time_log=1: one line per 120 game frames in frame_times.log (W5.3)
 	int max_wide = 0;             // the widest true widescreen view (W5.2): 0 as wide as the window, 1 16:9, 2 21:9
@@ -304,7 +306,7 @@ static void save_config(const std::string &path, config &c)
 	f << "# NBA JAM Recomp - configuration\n[general]\n# news=1 asks github.com once at start for the latest release (only to tell you; nothing is downloaded)\nnews=" << c.news << "\n# pause_button: held on a controller for the pause menu (Esc and Guide always work): start (one second; a quick press still goes to the game), start+back or l3+r3 (half a second)\npause_button=" << (c.pause_buttons == 2 ? "l3+r3" : c.pause_buttons == 1 ? "start+back" : "start") << "\n# quick_save_pad: controller shortcut for save and load while playing offline: off, back+l3r3 (hold Back, click the left stick to save, the right stick to load) or back+rstick (hold Back, push the right stick left to save, right to load)\nquick_save_pad=" << (c.quick_pad == 2 ? "back+rstick" : c.quick_pad == 1 ? "back+l3r3" : "off") << "\n# save_states=1 adds Save and Load (three slots per game) to the pause menu of an offline game\nsave_states=" << c.save_states << "\n# the menus play the highlighted game's own music and sounds, from its ROMs\nmenu_music=" << c.menu_music << "\nmenu_sounds=" << c.menu_sounds << "\nmenu_volume=" << c.menu_volume << "\n\n[video]\n# scale: size of the window in multiples of 400x300; 0 = chosen from the screen size\nscale=" << c.scale << "\nfullscreen=" << c.fullscreen << "\n# tv_margins=1 keeps the menus 5% in from each edge, for TVs that cut the edges off\ntv_margins=" << c.tv_margins
 	  << "\n# shader: 0 sharp, 1 smooth, 2 scanlines, 3 CRT, 4 curved CRT\nshader=" << c.shader
 	  << "\n# view: original (4:3), widescreen (more of the court in play; all five games) or stretch (fills the window, distorted).\nview=" << view_shape_id(c.shape)
-	  << "\n# scaling: integer (whole multiples of the game's lines), fit (fills the height, crisp pixels), smooth (fills the height, filtered)\nscaling=" << view_scaling_id(c.scaling) << "\n# frame_time_log=1 writes how long each 120 game frames took to draw to frame_times.log in the data folder\nframe_time_log=" << c.frame_log << "\n# perf_hud=1 shows the frame rate and frame times over the game (F10 switches it)\nperf_hud=" << c.perf_hud << "\n# max_view_width: the widest the Widescreen view gets: widest (as wide as the window, up to 1000 columns), 16:9 or 21:9; a wider window gets sides\nmax_view_width=" << (c.max_wide == 1 ? "16:9" : c.max_wide == 2 ? "21:9" : "widest") << "\n# side_fill: around a 4:3 picture on a wider screen: black, blur (the picture, blurred and dimmed), overlay (an image from overlays/ in the data folder)\nside_fill=" << (c.side_fill == 1 ? "blur" : c.side_fill == 2 ? "overlay" : "black") << "\noverlay=" << c.overlay << "\n# overlay_opacity: 0.1 to 1, for overlays with a transparent opening\noverlay_opacity=" << c.overlay_opacity << "\nscanline_strength=" << c.scan_strength
+	  << "\n# scaling: integer (whole multiples of the game's lines), fit (fills the height, crisp pixels), smooth (fills the height, filtered)\nscaling=" << view_scaling_id(c.scaling) << "\n# frame_time_log=1 writes how long each 120 game frames took to draw to frame_times.log in the data folder\nframe_time_log=" << c.frame_log << "\n# frame_rate: original (the game's own rate, about 54.7 frames a second), display (one game frame each screen refresh, with vsync: on a 60 Hz screen the game runs about 10% faster), smooth (with vsync, at the screen's rate, neighbouring game frames blended; same game speed). Online games always use original\nframe_rate=" << (c.frame_rate == 1 ? "display" : c.frame_rate == 2 ? "smooth" : "original") << "\n# perf_hud=1 shows the frame rate and frame times over the game (F10 switches it)\nperf_hud=" << c.perf_hud << "\n# max_view_width: the widest the Widescreen view gets: widest (as wide as the window, up to 1000 columns), 16:9 or 21:9; a wider window gets sides\nmax_view_width=" << (c.max_wide == 1 ? "16:9" : c.max_wide == 2 ? "21:9" : "widest") << "\n# side_fill: around a 4:3 picture on a wider screen: black, blur (the picture, blurred and dimmed), overlay (an image from overlays/ in the data folder)\nside_fill=" << (c.side_fill == 1 ? "blur" : c.side_fill == 2 ? "overlay" : "black") << "\noverlay=" << c.overlay << "\n# overlay_opacity: 0.1 to 1, for overlays with a transparent opening\noverlay_opacity=" << c.overlay_opacity << "\nscanline_strength=" << c.scan_strength
 	  << "\n# opengl=0 uses the basic SDL renderer (no shaders)\nopengl=" << c.use_opengl
 	  << "\n\n[touch]\n# touch_controls: auto (on a touch screen while no controller is connected), on or off\ntouch_controls=" << (c.touch_mode == 1 ? "on" : c.touch_mode == 2 ? "off" : "auto")
 	  << "\n\n[screens]\n# dual_screen (Android with two screens): auto (the game on the larger screen), this (the screen the app opens on), other, off (one screen only)\ndual_screen=" << (c.dual_screen == 1 ? "this" : c.dual_screen == 2 ? "other" : c.dual_screen == 3 ? "off" : "auto")
@@ -359,6 +361,7 @@ static void load_config(const std::string &path, config &c)
 		else if (k == "dual_screen") c.dual_screen = v == "this" ? 1 : v == "other" ? 2 : v == "off" ? 3 : 0;
 		else if (k == "frame_time_log") c.frame_log = atoi(v.c_str()) != 0;
 		else if (k == "perf_hud") c.perf_hud = atoi(v.c_str()) != 0;
+		else if (k == "frame_rate") c.frame_rate = v == "display" ? 1 : v == "smooth" ? 2 : 0;
 		else if (k == "nickname") c.net_name = netplay::clean_name(v);
 		else if (k == "max_view_width") c.max_wide = v == "16:9" ? 1 : v == "21:9" ? 2 : 0;
 		else if (k == "smooth") c.smooth = atoi(v.c_str()) != 0;
@@ -551,7 +554,17 @@ private:
 	void mods_frame();
 	void controls_frame();
 	void apply_setup(const import_result &r);
-	bool game_frame();                 // returns true when an emulated frame was run
+	bool game_frame(int steps = 1, float blend = 1.0f);   // returns true when an emulated frame was run
+	// the frame rate setting: the game's last two pictures (before any overlay), for blending
+	std::vector<u32> m_pic[2];
+	int m_pic_cur = 0, m_pic_w = 0, m_pic_h = 0;
+	bool m_pic_pair = false;           // both pictures are there and the same size
+	void keep_picture();
+	int m_vsync = -1;                  // as last set: -1 not yet, 0 off, 1 on
+	void set_vsync(bool on);
+	double display_hz() const;
+	double m_audio_ratio = 1.0, m_audio_frac = 0.0;   // game sound squeezed when the game runs at the display's rate
+	double m_acc = 0.0;                // Smooth: game time not yet run, in seconds
 	bool start_game(int index, bool net_client = false);
 	void stop_game(bool keep_resume = false);
 	void poll_events();
@@ -657,7 +670,7 @@ private:
 	// R7.6: what a frame costs, in frame_times.log every 120 game frames (frame_time_log=1)
 	struct perf_window
 	{
-		int frames = 0, late = 0;
+		int frames = 0, late = 0, shown = 0;   // shown: game pictures presented (more than frames with Smooth)
 		double emu_sum = 0, emu_max = 0, gap_sum = 0, gap_max = 0;
 		std::chrono::steady_clock::time_point last{};
 	} m_perf;
@@ -1072,10 +1085,11 @@ void app::perf_frame(double emu_ms, double hz)
 	const int queued = m_audio ? int(SDL_GetQueuedAudioSize(m_audio) / sizeof(float) * 1000 / 48000) : 0;
 	int ww = 0, wh = 0;
 	if (m_gl.ok()) m_gl.drawable_size(ww, wh);
-	char line[400];
-	snprintf(line, sizeof line, "%dx%d %s%s: emulation and drawing %.2f ms average, %.2f longest; frames %.2f ms apart (game %.2f), longest %.2f, %d late of %d; GPU %s; audio %d ms queued + %d ms device",
+	char line[480];
+	snprintf(line, sizeof line, "%dx%d %s%s: emulation and drawing %.2f ms average, %.2f longest; frames %.2f ms apart (game %.2f), longest %.2f, %d late of %d; %.1f pictures a second (%s); GPU %s; audio %d ms queued + %d ms device",
 	         ww, wh, shader_name(m_power_save ? std::min(m_guard.shader(m_cfg.shader), 1) : m_guard.shader(m_cfg.shader)), m_power_save ? " (battery saver)" : "",
 	         p.emu_sum / p.frames, p.emu_max, p.gap_sum / p.frames, 1000.0 / hz, p.gap_max, p.late, p.frames,
+	         p.gap_sum > 0 ? p.shown * 1000.0 / p.gap_sum : 0.0, m_cfg.frame_rate == 1 ? "match display" : m_cfg.frame_rate == 2 ? "smooth" : "original",
 	         m_gl.gpu_timing() ? (std::to_string(m_guard.last_avg).substr(0, 5) + " ms average").c_str() : "not measured", queued, m_audio_dev_ms);
 	if (m_cfg.frame_log)
 	{
@@ -1183,6 +1197,63 @@ void app::check_power_save()
 #endif
 }
 
+void app::set_vsync(bool on)
+{
+	if (m_vsync == int(on)) return;
+	m_vsync = int(on);
+	bool ok = m_gl.ok() ? m_gl.set_vsync(on) : (m_ren && SDL_RenderSetVSync(m_ren, on ? 1 : 0) == 0);
+	SDL_Log("vsync %s%s", on ? "on" : "off", ok ? "" : " (not supported here: timed instead)");
+}
+
+// waits until t: sleeps most of the time, then spins the last bit (a sleep can overshoot a
+// millisecond or more)
+static void wait_until(std::chrono::steady_clock::time_point t)
+{
+#ifdef _WIN32
+	// a high-resolution waitable timer: Windows 11 ignores timeBeginPeriod for a window that
+	// is not in front, and Sleep then rounds up to 15.6 ms
+#ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
+#define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002
+#endif
+	// looked up at run time: older MinGW headers leave CreateWaitableTimerExW out
+	using create_fn = HANDLE (WINAPI *)(LPSECURITY_ATTRIBUTES, LPCWSTR, DWORD, DWORD);
+	static HANDLE timer = []() -> HANDLE {
+		auto fn = reinterpret_cast<create_fn>(reinterpret_cast<void *>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "CreateWaitableTimerExW")));
+		return fn ? fn(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS) : nullptr;
+	}();
+	const auto spin = std::chrono::microseconds(timer ? 300 : 1200);
+#else
+	const auto spin = std::chrono::microseconds(200);   // Linux, macOS and Android sleep to a fraction of a millisecond
+#endif
+	for (;;)
+	{
+		auto now = std::chrono::steady_clock::now();
+		if (now >= t) return;
+		if (t - now > spin + std::chrono::microseconds(300))
+		{
+#ifdef _WIN32
+			if (timer)
+			{
+				LARGE_INTEGER due;
+				due.QuadPart = -std::chrono::duration_cast<std::chrono::nanoseconds>(t - now - spin).count() / 100;
+				if (SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE)) { WaitForSingleObject(timer, INFINITE); continue; }
+			}
+#endif
+			std::this_thread::sleep_for(t - now - spin);
+		}
+		else std::this_thread::yield();
+	}
+}
+
+// the refresh rate of the screen the window is on (60 when it cannot be read)
+double app::display_hz() const
+{
+	SDL_DisplayMode dm;
+	int d = m_win ? SDL_GetWindowDisplayIndex(m_win) : 0;
+	if (SDL_GetCurrentDisplayMode(d < 0 ? 0 : d, &dm) == 0 && dm.refresh_rate >= 30) return dm.refresh_rate;
+	return 60.0;
+}
+
 void app::present(const u32 *pixels, int w, int h, bool game)
 {
 	int shader = game ? m_cfg.shader : 0;
@@ -1198,6 +1269,7 @@ void app::present(const u32 *pixels, int w, int h, bool game)
 			return;
 		}
 		// a game frame: timed, and drawn with the shader the guard allows (W5.3)
+		m_perf.shown++;
 		int const used = m_power_save ? std::min(m_guard.shader(shader), 1) : m_guard.shader(shader);
 		m_gl.present(pixels, w, h, used, view_for(ww, wh, w, h, game), m_cfg.scan_strength, true, m_cfg.side_fill);
 		if (m_gl.gpu_timing() && m_gl.gpu_ms() >= 0) guard_frame(m_gl.gpu_ms(), ww, wh, used);
@@ -2028,6 +2100,7 @@ bool app::start_game(int index, bool net_client)
 void app::stop_game(bool keep_resume)
 {
 	if (!keep_resume) std::remove(resume_path().c_str());
+	m_pic[0].clear(); m_pic[1].clear(); m_pic_pair = false;
 	m_wide.reset();
 	m_wide_possible = false;
 	m_presenting_wide = false;
@@ -2427,6 +2500,7 @@ ui::settings_state app::settings_now()
 	st.tv_margins = m_cfg.tv_margins;
 	st.frame_log = m_cfg.frame_log;
 	st.perf_hud = m_cfg.perf_hud;
+	st.frame_rate = m_cfg.frame_rate;
 	st.volume = m_cfg.volume;
 	st.free_play = m_cfg.dips.free_play; st.four_players = m_cfg.dips.four_players; st.video_clips = m_cfg.dips.video_clips; st.country = m_cfg.dips.country;
 	st.news = m_cfg.news;
@@ -2461,6 +2535,7 @@ void app::apply_settings(const ui::settings_state &want)
 	m_cfg.tv_margins = want.tv_margins;
 	m_cfg.frame_log = want.frame_log;
 	m_cfg.perf_hud = want.perf_hud;
+	m_cfg.frame_rate = std::clamp(want.frame_rate, 0, 2);
 	m_cfg.touch_mode = std::clamp(want.touch_mode, 0, 2);
 	m_cfg.dual_screen = std::clamp(want.dual_screen, 0, 3);
 #ifdef __ANDROID__
@@ -3377,6 +3452,27 @@ bool app::step_game(bool menu_open)
 		m_abuf.clear();
 		m_mach->take_audio(m_abuf);
 		m_join.apply(m_abuf);
+		if (m_audio_ratio != 1.0 && m_abuf.size() > 1)
+		{
+			// Match display: a frame's sound in the time of a display refresh (linear resampling)
+			// plus at most 0.5% either way to keep about 40 ms queued (the refresh is never exactly its
+			// nominal rate)
+			const double queued = m_audio ? double(SDL_GetQueuedAudioSize(m_audio)) / sizeof(float) * 1000.0 / 48000.0 : 40.0;
+			const double trim = 1.0 + 0.005 * std::clamp((40.0 - queued) / 40.0, -1.0, 1.0);
+			double want = double(m_abuf.size()) * m_audio_ratio * trim + m_audio_frac;
+			size_t n = size_t(std::max(1.0, std::floor(want)));
+			m_audio_frac = want - double(n);
+			std::vector<float> out(n);
+			double step = double(m_abuf.size() - 1) / double(std::max<size_t>(1, n - 1));
+			for (size_t i = 0; i < n; i++)
+			{
+				double x = double(i) * step;
+				size_t a = std::min(size_t(x), m_abuf.size() - 1), b = std::min(a + 1, m_abuf.size() - 1);
+				float f = float(x - double(a));
+				out[i] = m_abuf[a] * (1.0f - f) + m_abuf[b] * f;
+			}
+			m_abuf.swap(out);
+		}
 		if (m_audio && !m_abuf.empty())
 		{
 			for (float &v : m_abuf) v = std::clamp(v * m_cfg.volume * 1.6f, -1.0f, 1.0f);
@@ -3388,31 +3484,64 @@ bool app::step_game(bool menu_open)
 	return ran;
 }
 
-bool app::game_frame()
+// the game's picture now, kept as the newest of two (the frame rate setting blends them)
+void app::keep_picture()
 {
-	// Esc, the Guide button, or the held shortcut: the pause menu (U5.1)
-	if (m_menu_back || pause_shortcut()) { open_pause(); return false; }
-	bool ran = step_game(false);
-	if (m_screen != screen::game) return ran;
 	update_wide();
 	int w = m_mach->width(), h = m_mach->height();
 	// in play, with Widescreen: the wide picture; on fixed screens the game's own 4:3 picture
 	m_presenting_wide = m_wide && m_wide->show_wide() && m_mach->pens();
 	if (m_presenting_wide) w = m_wide->columns();
-	canvas cv(w, h);
+	m_pic_pair = !m_pic[m_pic_cur].empty() && w == m_pic_w && h == m_pic_h;
+	m_pic_cur ^= 1;
+	std::vector<u32> &px = m_pic[m_pic_cur];
+	px.assign(size_t(w) * h, 0xff000000u);
+	m_pic_w = w; m_pic_h = h;
 	if (m_presenting_wide)
 	{
 		const u32 *pens = m_mach->pens();
 		for (int y = 0; y < h && y < wide_view::HEIGHT; y++)
 		{
 			const u16 *src = m_wide->picture() + size_t(y) * m_wide->pitch();
-			u32 *dst = &cv.px[size_t(y) * w];
+			u32 *dst = &px[size_t(y) * w];
 			for (int x = 0; x < w; x++) dst[x] = pens[src[x] & 0x7fff] | 0xff000000u;
 		}
 	}
 	else
-		std::memcpy(cv.px.data(), m_mach->frame(), size_t(w) * h * 4);
-	if (m_shot) save_screenshot(cv.px.data(), w, h);      // the game picture, without the overlay
+		std::memcpy(px.data(), m_mach->frame(), size_t(w) * h * 4);
+}
+
+// steps: game frames to run now (0 to 3: Smooth runs them on the game's own clock); blend:
+// below 1, the picture shown is that far from the one before to the newest (Smooth)
+bool app::game_frame(int steps, float blend)
+{
+	// Esc, the Guide button, or the held shortcut: the pause menu (U5.1)
+	if (m_menu_back || pause_shortcut()) { open_pause(); return false; }
+	bool ran = false;
+	for (int i = 0; i < steps; i++)
+	{
+		bool r = step_game(false);
+		if (m_screen != screen::game) return ran || r;
+		if (!r) break;
+		ran = true;
+		keep_picture();
+	}
+	if ((!ran && steps > 0) || m_pic[m_pic_cur].empty()) { keep_picture(); m_pic_pair = false; }
+	const int w = m_pic_w, h = m_pic_h;
+	canvas cv(w, h);
+	const std::vector<u32> &cur = m_pic[m_pic_cur], &prev = m_pic[m_pic_cur ^ 1];
+	const u32 a = u32(std::clamp(blend, 0.0f, 1.0f) * 256.0f);
+	if (a < 256 && m_pic_pair)
+		for (size_t i = 0; i < cv.px.size(); i++)
+		{
+			const u32 p = prev[i], c = cur[i];
+			const u32 rb = (((p & 0xff00ff) * (256 - a) + (c & 0xff00ff) * a) >> 8) & 0xff00ff;
+			const u32 g = (((p & 0x00ff00) * (256 - a) + (c & 0x00ff00) * a) >> 8) & 0x00ff00;
+			cv.px[i] = 0xff000000u | rb | g;
+		}
+	else
+		std::memcpy(cv.px.data(), cur.data(), size_t(w) * h * 4);
+	if (m_shot) save_screenshot(cur.data(), w, h);         // the game picture, without the overlay
 	draw_mod_overlay(cv, m_mods.draws());                  // nba.text / rect / line (1.6)
 	draw_overlay(cv);
 	present(cv.px.data(), w, h, true);
@@ -4067,6 +4196,10 @@ int app::run()
 
 	using clock = std::chrono::steady_clock;
 	auto next = clock::now();
+	auto acc_last = next;             // Smooth: when the game clock last advanced
+#ifdef _WIN32
+	timeBeginPeriod(1);               // sleeps to the millisecond (the frame rate setting times short waits)
+#endif
 	while (!m_quit)
 	{
 		poll_events();
@@ -4088,9 +4221,33 @@ int app::run()
 		}
 		check_power_save();
 		auto const t0 = clock::now();
-		bool ran = m_screen == screen::pause ? pause_frame() : game_frame();
+		// the frame rate setting; online games keep the game's own rate, so that all players stay in step
+		const int mode = m_net_game ? 0 : m_cfg.frame_rate;
+		set_vsync(mode != 0);
+		double ghz = m_mach->refresh_hz();
+		if (ghz < 30 || ghz > 120) ghz = 60;
+		const double dhz = display_hz();
+		const bool locked = mode == 1 && dhz >= 49.0 && dhz <= 61.5;   // a game frame each refresh
+		m_audio_ratio = locked ? ghz / dhz : 1.0;
+		int steps = 1;
+		float blend = 1.0f;
+		if (mode != 0 && !locked && m_screen == screen::game)
+		{
+			// Smooth, or Match display on a screen far from 60 Hz: the game on its own clock, shown
+			// at each refresh (Smooth blends the last two pictures by how far the clock is between them)
+			const double dt = std::chrono::duration<double>(t0 - acc_last).count();
+			m_acc += dt > 0.25 ? 1.0 / ghz : dt;      // back from a menu: one frame, no burst
+			const double period = 1.0 / ghz;
+			steps = 0;
+			while (m_acc >= period && steps < 3) { m_acc -= period; steps++; }
+			if (m_acc > period) m_acc = 0;      // after a stall: no catching up
+			blend = mode == 2 ? float(m_acc / period) : 1.0f;
+		}
+		else m_acc = 0;
+		acc_last = t0;
+		bool ran = m_screen == screen::pause ? pause_frame() : game_frame(steps, blend);
 		if (ran && m_screen == screen::game && m_mach)
-			perf_frame(std::chrono::duration<double, std::milli>(clock::now() - t0).count(), m_mach->refresh_hz());
+			perf_frame(std::chrono::duration<double, std::milli>(clock::now() - t0).count(), locked ? dhz : ghz);
 		if (m_screen != screen::game && m_screen != screen::pause) continue;
 		if (m_net_game && !ran)
 		{
@@ -4098,16 +4255,26 @@ int app::run()
 			std::this_thread::sleep_for(std::chrono::milliseconds(1));
 			continue;
 		}
-		// pace to the game's own refresh rate (~54.7 Hz on these boards)
-		double hz = m_mach->refresh_hz();
-		if (hz < 30 || hz > 120) hz = 60;
-		next += std::chrono::nanoseconds(static_cast<long long>(1e9 / hz));
 		auto now = clock::now();
+		if (mode != 0)
+		{
+			const auto per = std::chrono::nanoseconds(static_cast<long long>(1e9 / dhz));
+			// vsync paces these; where the swap did not wait (a windowed OpenGL program on some drivers),
+			// the refresh is timed instead, at up to 144 pictures a second so as not to keep a core busy
+			if (now - t0 < per / 2) wait_until(t0 + std::chrono::nanoseconds(static_cast<long long>(1e9 / std::min(dhz, 144.0))));
+			next = clock::now();
+			continue;
+		}
+		// pace to the game's own refresh rate (~54.7 Hz on these boards)
+		next += std::chrono::nanoseconds(static_cast<long long>(1e9 / ghz));
 		// netplay: if frames are piling up (we are behind the others), skip the wait
 		bool behind = m_net_game && m_net.buffered() > m_net.delay() + 1;
-		if (next > now && !behind) std::this_thread::sleep_for(next - now);
+		if (next > now && !behind) wait_until(next);
 		else if (now - next > std::chrono::milliseconds(100)) next = now;
 	}
+#ifdef _WIN32
+	timeEndPeriod(1);
+#endif
 	if (m_mach) stop_game(true);            // a game kept when put away stays kept (R7.5)
 	m_net.stop();
 	save_config(m_cfgpath, m_cfg);

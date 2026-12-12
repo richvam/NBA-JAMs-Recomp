@@ -457,3 +457,12 @@ bool gl_presenter::capture(std::vector<uint8_t> &rgb, int &w, int &h)
 		}
 	return true;
 }
+
+bool gl_presenter::set_vsync(bool on)
+{
+	if (!m_ctx) return false;
+	if (!on) return SDL_GL_SetSwapInterval(0) == 0;
+	// adaptive: a late frame tears instead of waiting a whole refresh
+	if (SDL_GL_SetSwapInterval(-1) == 0) return true;
+	return SDL_GL_SetSwapInterval(1) == 0;
+}
