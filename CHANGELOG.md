@@ -195,6 +195,7 @@ Sections, in this order: **Added**, **Changed**, **Fixed**, **Online**, **Known 
 
 ### Fixed
 - Uneven frame pacing on Windows: about one game frame in six came 33 ms after the one before instead of 18, because Windows 11 rounds a short sleep up to 15.6 ms for a window that is not in front. The program now waits with a high-resolution timer; measured on a 360 Hz screen, no late frames out of thousands, where the previous build had 20 in every 120.
+- Alley-oop mod: a real pass from a guarded player now becomes an alley-oop. The mod called the lob off when a defender was near the passer, which in a real game is nearly always, so most passes by a human player gave none; Hangtime has no such rule. With "Pass with turbo held", turbo pressed together with pass now counts even when it is let go before the ball leaves his hands (about 10 frames later). Checked with real presses of the pass button in all three games.
 - An update now replaces the included Lua mods in your mods folder with their new versions, unless you edited them. Before, a mod already there was kept as it was: Panel info, for example, stayed at its old version and showed Hangtime without the stats screen.
 - With an overlay border as the sides of a 4:3 picture, menus, the pause menu and the messages at the bottom were cut off at both edges. The border is now drawn only around a 4:3 game picture.
 - Android: the app no longer closes when the screen size or density changes (a fault in the new log file when Android starts the program again in the same process).

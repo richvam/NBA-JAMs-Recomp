@@ -1,8 +1,8 @@
 -- alley_oop.lua - alley-oop passes in NBA JAM (1993), Tournament Edition 4.0 and Special Edition 5.02 (Hangtime model).
 --
--- Like Hangtime, a pass to a teammate who is close to the basket (and has no opponent on the
--- passer) becomes a lob: the receiver runs under the rim, jumps, catches the ball in the air
--- and dunks it (always 2 points).
+-- Like Hangtime, a pass to a teammate who is close to the basket (50 to 150 units, not right under
+-- it) becomes a lob: the receiver runs under the rim, jumps, catches the ball in the air and dunks
+-- it (always 2 points). Defenders do not stop it from starting; they may still steal or block it.
 --
 -- The game has no such code, so the mod adds a little: on load it puts a small module of game
 -- code into the program ROM IN MEMORY (lib/aoop.lua, built by tools/romhack/; a ROM that is not
@@ -29,6 +29,8 @@ local HAND = 14                     -- the held ball is this far below his posit
 
 local aoop, scores, gs, ballp, rcv, pnum, procs, objs, guard, trig
 local st, prev_owner = nil, -1
+local turbo_at = {}                  -- the last frame each player had turbo on
+local TURBO_WINDOW = 20             -- the ball leaves his hands about 10 frames after the press
 
 local function s16(v) return v >= 0x8000 and v - 0x10000 or v end
 local function w32(a, v) nba.write32(a, math.floor(v * 65536) & 0xffffffff) end
@@ -60,12 +62,6 @@ local function start(f, r, b)
   local d = s16(nba.read16(r + OHD))
   if d < MIN_D or d > MAX_D or nba.read16(r + JMP) ~= 0 then return end
   local bx, by, bz = pos(b)
-  for q = 0, 3 do                                      -- an opponent on the passer: no alley-oop
-    if q // 2 ~= p // 2 then
-      local ox, _, oz = pos(nba.read32(objs + 32 * q))
-      if math.abs(ox - bx) < 110 and math.abs(oz - bz) < 80 then return end
-    end
-  end
   local o = nba.read32(objs + 32 * p)
   local px, py, pz = pos(o)
   local hx = s16(nba.read16(r + OHX))
@@ -88,9 +84,10 @@ function on_frame(f)
   if nba.read16(gs) ~= 3 then st = nil; prev_owner = -1; return end
   local r, b = nba.read32(rcv), nba.read32(ballp)
   local owner = s16(nba.read16(pnum))
+  for q = 0, 3 do if nba.read16(nba.read32(procs + 32 * q) + TURBO) ~= 0 then turbo_at[q] = f end end
   if not st then
     if r ~= 0 and owner < 0 and prev_owner >= 0 then
-      if trig == 0 or (nba.read16(nba.read32(procs + 32 * prev_owner) + TURBO) ~= 0) then start(f, r, b) end
+      if trig == 0 or f - (turbo_at[prev_owner] or -1000) <= TURBO_WINDOW then start(f, r, b) end
     end
   else
     local k, p, r = f - st.t0, st.p, st.r
