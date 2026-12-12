@@ -71,6 +71,7 @@ struct settings_state
 	bool tv_margins = false;              // the menus kept inside the safe area of a TV (U7.2)
 	bool frame_log = false;               // frame_times.log in the data folder (W5.3, R7.6)
 	bool perf_hud = false;                // frame rate and frame times drawn over the game (F10)
+	int frame_rate = 0;                  // 0 original, 1 match the display, 2 smooth (blended)
 	float volume = 0.8f;
 	bool free_play = true, four_players = true, video_clips = true;
 	int country = 0;
@@ -86,7 +87,7 @@ struct settings_state
 	std::string dual_status;             // what the activity found, e.g. "Second screen: 1240 x 1080, in use"
 };
 
-enum settings_id { st_shape = 1, st_scaling, st_shader, st_scanlines, st_sides, st_fullscreen, st_volume, st_free_play, st_players, st_country, st_clips, st_news, st_pause, st_menu_music, st_menu_sounds, st_menu_volume, st_tv, st_save_states, st_quick_pad, st_max_wide, st_touch, st_touch_size, st_touch_opacity, st_touch_arrange, st_touch_reset, st_frame_log, st_perf_hud, st_dual_screen };
+enum settings_id { st_shape = 1, st_scaling, st_shader, st_scanlines, st_sides, st_fullscreen, st_volume, st_free_play, st_players, st_country, st_clips, st_news, st_pause, st_menu_music, st_menu_sounds, st_menu_volume, st_tv, st_save_states, st_quick_pad, st_max_wide, st_touch, st_touch_size, st_touch_opacity, st_touch_arrange, st_touch_reset, st_frame_log, st_perf_hud, st_dual_screen, st_frame_rate };
 
 // The controller buttons held for half a second to open the pause menu (U5.1). There is no
 // "none": Esc and the Guide button always open it as well, so it can never be unbound.

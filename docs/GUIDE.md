@@ -181,6 +181,18 @@ Press F7 until it says "Widescreen" (or choose it in Settings, Video, Shape). Du
 
 Menus, team select, halftime, the final stats and other fixed screens stay 4:3. The players' names and turbo bars move out towards the sides; popups and messages stay in the middle. At the ends of the court the wide view stops short of the game's own camera, because the arena art ends there. "Widest view" in Settings, Video (Window, 16:9 or 21:9; `max_view_width` in the ini) limits how wide it gets. If your graphics card cannot draw the chosen look (F4) fast enough, the program switches to a cheaper one by itself and says so; `frame_time_log=1` in the ini writes the timings to `frame_times.log`.
 
+### Frame rate
+
+The arcade boards run at about 54.7 frames a second, a little slower than most screens. Settings, Video, "Frame rate" (`frame_rate=` in the ini) chooses how that is shown:
+
+| Choice | What you get |
+|---|---|
+| Original (54.7) | The game's own rate, as on the cabinet (the default). |
+| Match display | One game frame each screen refresh, with vsync: smooth scrolling and no tearing. On a 60 Hz screen the game runs about 10% faster and its sound is about 10% higher; on a 50 Hz screen about 9% slower. On a screen far from 60 Hz (75, 120, 144 Hz and up) the game keeps its own speed and each frame is shown until the next. |
+| Smooth | The game at its own speed, shown at the screen's rate with vsync: each picture is a blend of the last two game frames, so motion looks smoother on 120 Hz screens and up. Fast-moving players get a faint ghost, and the picture is up to one game frame (18 ms) later. |
+
+Online games always use Original, so that every player's game runs at the same speed. Where the graphics driver does not wait for vsync (some windowed OpenGL programs), the refresh is timed instead, at up to 144 pictures a second. `frame_time_log=1` in the ini writes how many pictures a second were shown to `frame_times.log`.
+
 ### Overlays and borders
 
 On a screen wider than 4:3, Settings (Video, "Sides of a 4:3 picture") or F8 puts a picture around the game, as RetroArch's overlays do.

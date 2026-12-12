@@ -34,6 +34,7 @@ public:
 	// the frame just drawn with swap = false, as RGB bytes, top row first (tools/headless/viewtest)
 	bool capture(std::vector<uint8_t> &rgb, int &w, int &h);
 	void swap();
+	bool set_vsync(bool on);           // the frame rate setting: adaptive vsync where the driver has it
 	void drawable_size(int &w, int &h) const;
 	// The GPU time of the last frame whose timing is ready, in ms, measured with timer queries
 	// (GL_TIME_ELAPSED: the drawing only, not a wait for the screen's refresh). -1 while none is

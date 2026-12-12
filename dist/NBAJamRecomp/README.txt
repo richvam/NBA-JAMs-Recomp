@@ -137,6 +137,14 @@ VIDEO (shaders)
   each picture took to frame_times.log, for a report.
   Without OpenGL 2.1 a basic mode is used (opengl=0 in the .ini forces
   it).
+  Frame rate (Settings, Video): the boards run at about 54.7 frames a second.
+    Original       that rate, as on the cabinet (the default)
+    Match display  one frame each screen refresh (vsync); on a 60 Hz screen
+                   the game and its sound run about 10% faster
+    Smooth         the screen's rate (vsync), each picture a blend of the
+                   last two frames; same game speed, a faint ghost on fast
+                   moves
+  Online games always use Original.
 
 
 ONLINE PLAY
