@@ -35,8 +35,8 @@ shoot was pressed: with the ball, near the rim and facing it, the game's own dun
 
 ## The alley-oop (`mods/alley_oop.lua`)
 
-When a pass is thrown to a teammate who is 50 to 150 units from the basket, with no opponent
-near the passer: the ball gets lob velocities (a parabola to a point just in front of the rim),
+When a pass is thrown to a teammate who is 50 to 150 units from the basket (wherever the
+defenders are, as in Hangtime): the ball gets lob velocities (a parabola to a point just in front of the rim),
 the receiver is moved under the rim a few pixels a frame, and just before he would jump the
 script gives him the ball for one frame so that `plyr_startjmp` picks a dunk (with the
 opponents' distances raised so that the game does not turn it into a layup). The ball goes back

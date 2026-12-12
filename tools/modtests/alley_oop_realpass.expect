@@ -1,0 +1,14 @@
+# dist/NBAJamRecomp/mods/alley_oop.lua with a real press of the pass button: aoop_realpass.lua
+# sets the scene (teammate near the basket, rivals far away) and presses pass for player 1, with
+# turbo on every second scene. Every alley-oop is thrown to player 1's teammate (player 1 in the log, numbered from 0). Both settings of "Alley-oop when" must give a caught, scored lob.
+script dist/NBAJamRecomp/mods/alley_oop.lua
+extra aoop_realpass.lua
+game nbajam nbajamte nbajamse
+frames 30001
+env PLAY=1
+each trigger=0 1
+nolog ERROR
+log scene: player 1 presses pass
+log alley-oop: player 1,
+log alley-oop: caught
+log alley-oop: scored
