@@ -12,7 +12,8 @@
 -- The game's inbound process walks the players into place and waits for them, and after the
 -- pass walks the inbounder back in before it gives the players their control back
 -- (plyr_setac), so a held player would leave everybody without control.
--- The ball: after a basket the game has the other team inbound it. Once the inbound is over,
+-- The ball: after a basket the game has the other team inbound it, cut short (see
+-- quick_inbound below), and the score plate is sent away (no_plate). Once the inbound is over,
 -- when a player who sits out holds the ball or a pass goes to one, the pass is cancelled (ballprcv_p and the receiver's plyr_rcvpass cleared) and
 -- ballpnum is set to the shooter: the game's own code (PLYR.ASM, "Set flag if we have ball")
 -- then gives him the ball, a pickup on the floor or a catch in the air.
@@ -62,6 +63,7 @@ local PARK_BACK, SPACING = 70, 60
 -- games. The game moves players back inside the court, so off-court is not out of the picture.
 local OFLAGS, OCTRL, HEAD, SHAD = 0xe0, 0xf0, 0x4b0, 0x4d0
 local hide = true
+local plate_off = true
 local function unseen(o)
   if o == 0 then return end
   for _, a in ipairs({ o + OFLAGS, o + OCTRL }) do
@@ -83,6 +85,7 @@ local STUCK_MAX = 20 * 60     -- an inbound longer than this: control is given b
 local DRIB = 0x210
 local fresh = 0               -- frames left in which the handed-over ball may still be dribbled
 
+local tvp, find_tob_end, quick_inbound   -- set below; on_load uses them
 local function s16(v) return v >= 0x8000 and v - 0x10000 or v end
 
 function on_load()
@@ -90,6 +93,8 @@ function on_load()
   objs, procs = nba.sym("plyrobj_t"), nba.sym("plyrproc_t")
   pnum, rcv, inb = nba.sym("ballpnum"), nba.sym("ballprcv_p"), nba.sym("inbound")
   ca = nba.sym("clock_active")
+  tvp = nba.sym("tvpanelon")
+  find_tob_end()
   gt, q, st = nba.sym("game_time"), nba.sym("gmqrtr"), nba.sym("shotimer")
   guard = nba.include("lib/records.lua").guard()
   if nba.netplay then gs = nil; nba.log("shootaround: not in an online game"); return end
@@ -179,6 +184,62 @@ local function give_ball(why)
   nba.log("shootaround: ball to P" .. (sh + 1) .. " (" .. why .. ")")
 end
 
+-- The score plate after a basket (score_showtvpanel, SCORE.ASM): a process that draws the
+-- TV-look plate, sleeps 4 seconds (PRCSLP), then deletes it. tvpanelon holds that process
+-- while the plate is up; the inbound after a basket waits for it to be 0. Its sleep time
+-- (PTIME, +0x30 in every process) is cut to 1 tick, so the plate goes at once.
+local PTIME = 0x30
+local function no_plate()
+  local p = tvp and nba.read32(tvp) or 0
+  if p ~= 0 and nba.read16(p + PTIME) > 1 then nba.write16(p + PTIME, 1) end
+end
+
+-- A quick inbound after a basket: the game's inbound process (plyr_takeoutball, PROCID
+-- TOB_PID 2400, PLYR.ASM) walks the inbounder to the ball and out of bounds, waits for the
+-- others, passes, and walks him back in: 2 to 3 seconds. Its end (plyr_tobend, from
+-- "calla shot_clock": clock on again, players' control back, DIE) is found in the ROM
+-- between plyr_takeoutball and plyr_takeoutball2, and the process is woken there at once
+-- (PWAKE +0xe0, PTIME +0x30). inbound is set to -1 (the pass would have) and the ball goes
+-- to the player who was to get it (ptob_pball, the first word of the process data, +0x100).
+-- It waits until the process has chosen that player (inbound >= 0, set with ptob_pball)
+-- and the players on the court have landed (plyr_jmpcnt +0x400 is 0).
+local TOB_PID, PWAKE, PDATA, JMPCNT = 0x2400, 0xe0, 0x100, 0x400
+local tob_end, tob_lo, tob_hi, act
+find_tob_end = function()
+  local sc, lo, hi = nba.sym("shot_clock"), nba.sym("plyr_takeoutball"), nba.sym("plyr_takeoutball2")
+  -- ACTIVE (the head of the list of running processes; measured 0x01008000 on NBA JAM 1993,
+  -- as on SE): the 1993 symbol table does not name it
+  act = nba.sym("ACTIVE") or (nba.game == "nbajam" and 0x01008000)
+  if not (sc and lo and hi and act) then return end
+  for _, a in ipairs(nba.rom_find({ 0x0D5F, sc & 0xFFFF, sc >> 16 }) or {}) do
+    if a > lo and a < hi then tob_end, tob_lo, tob_hi = a, lo, hi end
+  end
+end
+quick_inbound = function()
+  local p, n = nba.read32(act), 0
+  while p ~= 0 and n < 200 do
+    if nba.read16(p + 0x20) == TOB_PID then
+      -- only before its end (Hangtime's end sleeps too), and once everyone on the court
+      -- has landed: a dunker given the ball in the air would only stand there
+      local w = nba.read32(p + PWAKE)
+      local up = false
+      for k = 0, 3 do
+        local q = nba.read32(procs + 32 * k)
+        if active[k] and q ~= 0 and nba.read16(q + JMPCNT) ~= 0 then up = true end
+      end
+      if w > tob_lo and w < tob_end and not up and s16(nba.read16(inb)) >= 0 then
+        nba.write32(p + PWAKE, tob_end); nba.write16(p + PTIME, 1)
+        nba.write16(inb, 0xFFFF)
+        local k = nba.read16(p + PDATA)
+        if k <= 3 then nba.write16(pnum, k) end
+        nba.log("shootaround: quick inbound")
+      end
+      return
+    end
+    p, n = nba.read32(p), n + 1
+  end
+end
+
 function on_frame()
   if guard then guard.update() end
   if not gs then return end
@@ -191,6 +252,8 @@ function on_frame()
     return
   end
   guard.mark()
+  if plate_off then no_plate() end
+  if tob_end then quick_inbound() end
   if gt and q then clocks() end
   if not chosen then chosen = true; choose() end   -- before the computer takes any slot
 

@@ -3,7 +3,7 @@
 # presses). P1 must score, get the ball back after each basket and run with it: the probe
 # logs "moved after a basket" or "stuck after a basket", and "slow return after a basket"
 # when the ball comes back more than 15 seconds late. The announcer must be off on every
-# game (Hangtime: speech channel kept busy), and on T.E. and SE the muted lines must not play
+# game (Hangtime: speech channel kept busy), the inbound after a basket cut short, and on T.E. and SE the muted lines must not play
 # 17F, which there is "To Maxwell" (SOUND=1 logs each sound code).
 script dist/NBAJamRecomp/mods/shootaround.lua
 extra shootaround_play_probe.lua
@@ -17,6 +17,7 @@ opt shooter=0
 opt announcer=0
 once shootaround: announcer off
 log basket at
+log shootaround: quick inbound
 log shootaround: ball to P1
 log moved after a basket
 nolog stuck after a basket

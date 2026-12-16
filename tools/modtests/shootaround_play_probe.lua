@@ -6,14 +6,14 @@
 -- point (plyr_jmpcnt, +0x400 on every game: running in under the hoop can turn into a dunk;
 -- shoot is not pressed yet), checked at each push of the possession; "stuck after a
 -- basket" when none of the first three pushes (6 seconds) does it, or the possession ends
--- first (a later possession, after a rebound, does not count). Not only the first: on
+-- first without a basket (a later possession, after a rebound, does not count). Not only the first: on
 -- Hangtime the ball can come while P1 staggers after his own dunk (STAGGER_SEQ), and the
 -- game keeps him there about 3 seconds, as after any collision
 -- (before the fix the handed-over ball came with plyr_dribmode -1 and P1 could not run).
 -- "slow return after a basket" when P1 gets the ball more than 15 seconds after it (Hangtime
 -- used to wait 20 seconds: the inbound's end was read from the wrong plyr_autoctrl offset).
 mod = { name = "Shootaround play probe" }
-local gs, pnum, objs, procs, sc, bobj, last, hold, hx, hz, after, bf
+local gs, pnum, objs, procs, sc, bobj, last, hold, hx, hz, after, bf, lost
 local function s16(v) return v >= 0x8000 and v - 0x10000 or v end
 local function xz(o) return s16(nba.read16(o + 0x90)), s16(nba.read16(o + 0xd0)) end
 function on_load()
@@ -24,7 +24,10 @@ end
 function on_frame(f)
   if nba.read16(gs) ~= 3 then return end
   local s = nba.read32(sc)
-  if last and s ~= last then after = true; bf = f; nba.log("basket at " .. f) end
+  if last and s ~= last then
+    if lost then nba.log("moved after a basket (scored again at " .. f .. ")"); lost = nil end
+    after = true; bf = f; nba.log("basket at " .. f)
+  end
   last = s
   local o = nba.read32(objs); if o == 0 then return end
   local x, z = xz(o)
@@ -51,8 +54,11 @@ function on_frame(f)
     end
     if c == 60 then nba.press(1, "shoot", 40) end
   else
-    -- the handed-over possession ended (a shot from where he stood) without a move
-    if after and hold >= 45 then after = false; nba.log("stuck after a basket (lost the ball at " .. f .. ")") end
+    -- the handed-over possession ended without a move: stuck, unless it was a shot that
+    -- went in (with the quick inbound the ball can come under the hoop, and the probe's
+    -- shoot press scores from there)
+    if after and hold >= 45 then after = false; lost = f end
+    if lost and f - lost > 40 then nba.log("stuck after a basket (lost the ball at " .. lost .. ")"); lost = nil end
     hold = 0
     local b = nba.read32(bobj)
     if b ~= 0 and bp < 0 then
