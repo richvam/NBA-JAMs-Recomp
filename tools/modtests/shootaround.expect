@@ -14,3 +14,4 @@ log clock 03000000 quarter 0
 nolog quarter 1
 nolog sat-out player held the ball
 once shootaround: ball to P1
+once shootaround: no shot clock
