@@ -8,8 +8,9 @@
 --   006, 007, 008, 00B: BB.ASM, SCORE.ASM) send the game's own music off code instead
 --   (musicoff_snd), so play is silent apart from the crowd and the sounds of the game.
 --   Announcer off: every sound on channel 1, the announcer's, with a speech code (100-1FF)
---   sends 17F, which the sound board plays as nothing and which leaves the music playing
---   (measured with sndlog). The referee's whistle (148) is on that channel too and is kept.
+--   sends 1FE, the games' own silence (SPEECH.ASM: { F990, 25, 81FE, 1 } ;silence), which
+--   leaves the music playing. (17F, used before, is "To Maxwell" on T.E.) The referee's
+--   whistle (148) is on that channel too and is kept.
 -- The team select, halftime and end-of-game tunes are kept. An option takes effect from the
 -- next game.
 mod = {
@@ -23,7 +24,7 @@ mod = {
 }
 
 local TUNES = { 0x8002, 0x8006, 0x8007, 0x8008, 0x800B }
-local SILENT, WHISTLE = 0x817F, 0x8148
+local SILENT, WHISTLE = 0x81FE, 0x8148
 
 function on_load()
   local off = nba.sym("musicoff_snd")

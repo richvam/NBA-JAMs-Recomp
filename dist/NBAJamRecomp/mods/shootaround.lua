@@ -3,7 +3,7 @@
 --
 -- Players: "1 player" keeps only the chosen player on the court, "2 players" only the chosen
 -- team, "4 players" all four (a 2-on-2 with no clocks). The others sit out: they stand in a
--- row behind the far sideline. Each frame their object (plyrobj_t; OXPOS/OZPOS at +0x90/+0xd0)
+-- row behind the far sideline, hidden by default (not drawn, see "Hidden" below). Each frame their object (plyrobj_t; OXPOS/OZPOS at +0x90/+0xd0)
 -- is put at Z = CZMIN - PARK_BACK (CZMIN = 1000, the far edge of the court on every game:
 -- PLYR.EQU / WORLD.EQU) and X around WRLDMID (0x2000, mid-court), velocities cleared.
 -- They are left alone until someone first has the ball in each quarter (the tip-off needs
@@ -30,8 +30,9 @@
 -- own HEADCK builds do, and shotimer is held at 2,4 so the computer players see time left.
 -- Announcer: off by default. As sound_options.lua does, every sound on channel 1 with a
 -- speech code (80xx, the player names the 1993 game calls after a basket, and 81xx; not the
--- whistle) plays 817F, nothing. T.E., SE and NBA JAM 1993 (measured: names 80B7 and up, tip
--- call 818D). Hangtime keeps its speech in another form, so there the announcer stays on.
+-- whistle) plays 81FE, the games' own silence (SPEECH.ASM ";silence"; 817F, used before, is
+-- "To Maxwell" on T.E.). T.E., SE and NBA JAM 1993 (measured: names 80B7 and up, tip call
+-- 818D). Hangtime: its speech channel is kept busy, see hush() below.
 -- A shootaround is not a real game: "Protect records" keeps it out of the saved records.
 -- Not in an online game.
 mod = {
@@ -43,6 +44,7 @@ mod = {
     { id = "shooter", label = "1 player: who", values = { -1, 0, 1, 2, 3 }, labels = { "Whoever joined", "Player 1", "Player 2", "Player 3", "Player 4" }, default = -1 },
     { id = "team", label = "2 players: team", values = { -1, 0, 1 }, labels = { "Whoever joined", "Team 1 (P1, P2)", "Team 2 (P3, P4)" }, default = -1 },
     { id = "cpu", label = "Computer plays", type = "players", default = 0 },
+    { id = "sitout", label = "Players who sit out", values = { 0, 1 }, labels = { "Hidden", "Behind the sideline" }, default = 0 },
     { id = "announcer", label = "Announcer", type = "toggle", default = false },
     nba.include("lib/records.lua").OPTION,
   },
@@ -54,6 +56,18 @@ local PNUM, RCVPASS = 0x100, 0x230   -- plyr_num, plyr_rcvpass in the player pro
 local AUTO = 0x3c0
 local WRLDMID, CZMIN = 0x2000, 1000
 local PARK_BACK, SPACING = 70, 60
+-- "Hidden": they still stand there, but are not drawn: OFLAGS (+0xe0) bits 0-1 (M_WRZERO,
+-- M_WRNONZ: write the zero / non-zero pixels) are cleared each frame on the body, the head
+-- (plyr_headobj_p, +0x4b0) and the shadow (plyr_shadobj_p, +0x4d0); measured on all five
+-- games. The game moves players back inside the court, so off-court is not out of the picture.
+local OFLAGS, OCTRL, HEAD, SHAD = 0xe0, 0xf0, 0x4b0, 0x4d0
+local hide = true
+local function unseen(o)
+  if o == 0 then return end
+  for _, a in ipairs({ o + OFLAGS, o + OCTRL }) do
+    local f = nba.read16(a); if f & 3 ~= 0 then nba.write16(a, f & 0xFFFC) end
+  end
+end
 
 local gs, pst, objs, procs, pnum, rcv, inb, ca, gt, q, st, guard
 local active = {}            -- [0..3] true: on the court
@@ -82,6 +96,7 @@ function on_load()
   if not (gs and pst and objs and procs and pnum) then gs = nil; nba.log("shootaround: not available on this game"); return end
   mode = math.tointeger(nba.option("mode"))
   all = mode == 4
+  hide = math.tointeger(nba.option("sitout")) == 0
   cpu = math.tointeger(nba.option("cpu")) & 0xF
   local sc = nba.sym("shot_clock")
   if sc then nba.rom_write16(sc, 0x0960); nba.log("shootaround: no shot clock") end
@@ -106,7 +121,7 @@ function quiet()
   end
   -- each speech code is searched for natively (nba.rom_find), then its table checked:
   -- priority word 2 words before (Fxxx, channel 1), time word just before (< 0x400)
-  local SILENT, WHISTLE, n = 0x817F, 0x8148, 0
+  local SILENT, WHISTLE, n = 0x81FE, 0x8148, 0
   for c = 0x8000, 0x81FF do
     if c ~= WHISTLE and c ~= SILENT then
       for _, a in ipairs(nba.rom_find({ c }) or {}) do
@@ -185,6 +200,16 @@ function on_frame()
     if p & cpu ~= 0 then saved = saved or p; nba.write16(pst, p & ~cpu & 0xFFFF) end
   end
   if all then return end
+  -- hidden: from the first frame of play, the tip-off and inbounds too (only the picture)
+  if hide then
+    for k = 0, 3 do
+      local o, p = obj(k), nba.read32(procs + 32 * k)
+      if o and not active[k] then
+        unseen(o)
+        if p ~= 0 then unseen(nba.read32(p + HEAD)); unseen(nba.read32(p + SHAD)) end
+      end
+    end
+  end
 
   -- the tip-off: nothing is held until someone has had the ball this quarter
   local qq = q and nba.read16(q) or 0

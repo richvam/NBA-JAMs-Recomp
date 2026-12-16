@@ -102,6 +102,7 @@ quarter_length.lua 90b8d905491cb31c
 quarter_length.lua fd7f3b05fa4bcf01
 random_matchup.lua 23a571fb49c0b364
 rules.lua f16fa151341606f8
+shootaround.lua 2ab902212d21f288
 shootaround.lua 6376adf7b720121a
 shootaround.lua 6af77e8e15ebefb3
 shootaround.lua 86c54ffd0ead37e1
@@ -110,6 +111,7 @@ shootaround.lua f16c731f7768e6f0
 shootaround.lua f411d24fb9eafa92
 show_info.lua 20aec3f9ffe6b085
 show_info.lua ce81cad852bd9b26
+sound_options.lua 1f2c98eb6970de3a
 sound_options.lua 6b6cc2be408ca7c6
 spin_move.lua 66b56b77d544cd7a
 stats_export.lua 39681592102a9568
