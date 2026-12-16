@@ -1,18 +1,19 @@
 -- shootaround_probe.lua - loaded next to shootaround.lua by shootaround.expect. In play it logs
 -- "sat-out player held the ball" when ballpnum names a player other than P1 for more than 2
--- frames in a row, "sat-out player moved" when one of P2-P4 is more than 8 units from where he
+-- frames in a row outside an inbound (inbound < 0), "sat-out player moved" when one of P2-P4 is more than 8 units from where he
 -- stood the frame before, and every 2000 frames "clock <game_time hex> quarter <gmqrtr>".
 mod = { name = "Shootaround probe" }
-local gs, objs, pnum, gt, q, last, run = nil, nil, nil, nil, nil, {}, 0
+local gs, objs, pnum, gt, q, inb, last, run = nil, nil, nil, nil, nil, nil, {}, 0
 local function s16(v) return v >= 0x8000 and v - 0x10000 or v end
 function on_load()
   gs, objs, pnum = nba.sym("GAMSTATE"), nba.sym("plyrobj_t"), nba.sym("ballpnum")
-  gt, q = nba.sym("game_time"), nba.sym("gmqrtr")
+  gt, q, inb = nba.sym("game_time"), nba.sym("gmqrtr"), nba.sym("inbound")
 end
 function on_frame(f)
   if nba.read16(gs) ~= 3 then last = {}; run = 0; return end
   local h = s16(nba.read16(pnum))
-  run = (h >= 1 and h <= 3) and run + 1 or 0
+  local ib = inb and s16(nba.read16(inb)) >= 0
+  run = (h >= 1 and h <= 3 and not ib) and run + 1 or 0
   if run == 3 then nba.log("sat-out player held the ball at " .. f) end
   for k = 1, 3 do
     local o = nba.read32(objs + 32 * k)
