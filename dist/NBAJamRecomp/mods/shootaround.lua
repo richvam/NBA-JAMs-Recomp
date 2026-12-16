@@ -16,9 +16,11 @@
 -- when a player who sits out holds the ball or a pass goes to one, the pass is cancelled (ballprcv_p and the receiver's plyr_rcvpass cleared) and
 -- ballpnum is set to the shooter: the game's own code (PLYR.ASM, "Set flag if we have ball")
 -- then gives him the ball, a pickup on the floor or a catch in the air.
--- If a player on the court is still under the game's control (plyr_autoctrl, +0x3c0 on the
--- T-unit games, +0x420 on Hangtime) 30 frames after an inbound, the flag is cleared. Each
--- step is logged on screen (inbound, inbound over, ball to, control given back).
+-- The inbound counts as over only when no player is under the game's control any more
+-- (plyr_autoctrl, +0x3c0 on the T-unit games, +0x420 on Hangtime, cleared by plyr_tobend);
+-- after 20 seconds it is taken as stuck and the flags are cleared. Each step is logged on
+-- screen (inbound, inbound over, ball to). "Whoever joined" (the default) puts the first
+-- slot with a person in it on the court, or that player's team.
 -- Control: "Computer plays" ticks the players the game's own computer runs; a ticked player's
 -- PSTATUS bit is cleared during play, as cpu_vs_cpu.lua does, and put back between quarters.
 -- An unticked player is a person only if one joined in that slot.
@@ -38,8 +40,8 @@ mod = {
   games = { "nbajamte", "nbajamse", "nbajam", "nbahangt", "nbamht" },
   options = {
     { id = "mode", label = "Players", values = { 1, 2, 4 }, labels = { "1 player", "2 players (one team)", "4 players (2-on-2)" }, default = 1 },
-    { id = "shooter", label = "1 player: who", values = { 0, 1, 2, 3 }, labels = { "Player 1", "Player 2", "Player 3", "Player 4" }, default = 0 },
-    { id = "team", label = "2 players: team", values = { 0, 1 }, labels = { "Team 1 (P1, P2)", "Team 2 (P3, P4)" }, default = 0 },
+    { id = "shooter", label = "1 player: who", values = { -1, 0, 1, 2, 3 }, labels = { "Whoever joined", "Player 1", "Player 2", "Player 3", "Player 4" }, default = -1 },
+    { id = "team", label = "2 players: team", values = { -1, 0, 1 }, labels = { "Whoever joined", "Team 1 (P1, P2)", "Team 2 (P3, P4)" }, default = -1 },
     { id = "cpu", label = "Computer plays", type = "players", default = 0 },
     { id = "announcer", label = "Announcer", type = "toggle", default = false },
     nba.include("lib/records.lua").OPTION,
@@ -59,6 +61,8 @@ local all = false            -- 4 players: nobody sits out
 local cpu = 0                -- PSTATUS bits the computer takes over
 local saved                  -- PSTATUS when play began, put back between quarters
 local held, heldq, tipped, tipq, waiting, stuck = nil, nil, nil, nil, false, 0
+local mode, chosen            -- chosen: who is on the court has been settled for this game
+local STUCK_MAX = 20 * 60     -- an inbound longer than this: control is given back
 
 local function s16(v) return v >= 0x8000 and v - 0x10000 or v end
 
@@ -71,17 +75,9 @@ function on_load()
   guard = nba.include("lib/records.lua").guard()
   if nba.netplay then gs = nil; nba.log("shootaround: not in an online game"); return end
   if not (gs and pst and objs and procs and pnum) then gs = nil; nba.log("shootaround: not available on this game"); return end
-  local mode = math.tointeger(nba.option("mode"))
+  mode = math.tointeger(nba.option("mode"))
   all = mode == 4
-  for k = 0, 3 do
-    if all then active[k] = true
-    elseif mode == 2 then active[k] = k // 2 == math.tointeger(nba.option("team"))
-    else active[k] = k == math.tointeger(nba.option("shooter")) end
-  end
   cpu = math.tointeger(nba.option("cpu")) & 0xF
-  local on = {}
-  for k = 0, 3 do if active[k] then on[#on + 1] = "P" .. (k + 1) end end
-  nba.log("shootaround: " .. table.concat(on, " ") .. " on the court")
   local sc = nba.sym("shot_clock")
   if sc then nba.rom_write16(sc, 0x0960); nba.log("shootaround: no shot clock") end
   if not nba.option("announcer") then quiet() end
@@ -106,6 +102,27 @@ function quiet()
     end
   end
   nba.log(string.format("shootaround: announcer off, %d sounds", n))
+end
+
+-- who is on the court, settled at the first frame of play: "Whoever joined" is the first
+-- player slot with a person in it (PSTATUS; on Hangtime a lone player is often P2)
+local function choose()
+  local ps = nba.read16(pst)
+  local first = 0
+  for k = 0, 3 do if ps & (1 << k) ~= 0 then first = k; break end end
+  for k = 0, 3 do
+    if all then active[k] = true
+    elseif mode == 2 then
+      local t = math.tointeger(nba.option("team")); if t < 0 then t = first // 2 end
+      active[k] = k // 2 == t
+    else
+      local w = math.tointeger(nba.option("shooter")); if w < 0 then w = first end
+      active[k] = k == w
+    end
+  end
+  local on = {}
+  for k = 0, 3 do if active[k] then on[#on + 1] = "P" .. (k + 1) end end
+  nba.log("shootaround: " .. table.concat(on, " ") .. " on the court")
 end
 
 local function obj(k) local o = nba.read32(objs + 32 * k); return o ~= 0 and o or nil end
@@ -134,7 +151,7 @@ function on_frame()
   if guard then guard.update() end
   if not gs then return end
   local g = nba.read16(gs)
-  if g == 0 or g == 1 then heldq, tipped, tipq, saved = nil, false, nil, nil; return end
+  if g == 0 or g == 1 then heldq, tipped, tipq, saved, chosen = nil, false, nil, nil, false; return end
   if g ~= 3 then
     -- between quarters: a person is in the game, so it goes on
     if saved and g ~= 8 and nba.read16(pst) ~= saved then nba.write16(pst, saved) end
@@ -142,6 +159,7 @@ function on_frame()
   end
   guard.mark()
   if gt and q then clocks() end
+  if not chosen then chosen = true; choose() end   -- before the computer takes any slot
 
   -- control: the ticked players are the computer's
   if cpu ~= 0 then
@@ -158,22 +176,25 @@ function on_frame()
     if h < 0 then return end
     tipped = true
   end
-  -- an inbound, to its end: the game moves everybody and waits for them
-  if (inb and s16(nba.read16(inb)) >= 0) or (ca and nba.read16(ca) ~= 0) then
-    if not waiting then waiting = true; nba.log("shootaround: inbound") end
-    return
-  end
-  if waiting then waiting = false; stuck = 0; nba.log("shootaround: inbound over") end
-
-  -- a player on the court left under the game's control after an inbound gets it back
+  -- an inbound, to its very end: the game moves everybody and waits for them, and only its
+  -- last step (plyr_tobend) gives the players control back (plyr_autoctrl to 0)
+  local auto = false
   for k = 0, 3 do
-    local p = active[k] and nba.read32(procs + 32 * k) or 0
-    if p ~= 0 and nba.read16(p + AUTO) ~= 0 then
-      stuck = stuck + 1
-      if stuck == 30 then nba.log("shootaround: control given back to P" .. (k + 1)) end
-      if stuck >= 30 then nba.write16(p + AUTO, 0) end
-    end
+    local p = nba.read32(procs + 32 * k)
+    if p ~= 0 and nba.read16(p + AUTO) ~= 0 then auto = true end
   end
+  if auto or (inb and s16(nba.read16(inb)) >= 0) or (ca and nba.read16(ca) ~= 0) then
+    if not waiting then waiting, stuck = true, 0; nba.log("shootaround: inbound") end
+    stuck = stuck + 1
+    if stuck < STUCK_MAX then return end
+    -- far too long: the inbound is stuck, give everybody control back
+    for k = 0, 3 do
+      local p = nba.read32(procs + 32 * k)
+      if p ~= 0 then nba.write16(p + AUTO, 0) end
+    end
+    nba.log("shootaround: inbound stuck, control given back")
+  end
+  if waiting then waiting = false; nba.log("shootaround: inbound over") end
 
   -- the ball never stays with a player who sits out, nor goes to one in a pass
   if h >= 0 and h <= 3 and not active[h] then
