@@ -85,7 +85,7 @@ local STUCK_MAX = 20 * 60     -- an inbound longer than this: control is given b
 local DRIB = 0x210
 local fresh = 0               -- frames left in which the handed-over ball may still be dribbled
 
-local tvp, find_tob_end, quick_inbound   -- set below; on_load uses them
+local tvp, act, find_tob_end, quick_inbound, stickers   -- set below; on_load uses them
 local function s16(v) return v >= 0x8000 and v - 0x10000 or v end
 
 function on_load()
@@ -94,6 +94,9 @@ function on_load()
   pnum, rcv, inb = nba.sym("ballpnum"), nba.sym("ballprcv_p"), nba.sym("inbound")
   ca = nba.sym("clock_active")
   tvp = nba.sym("tvpanelon")
+  -- ACTIVE (the head of the list of running processes; measured 0x01008000 on NBA JAM 1993,
+  -- as on SE): the 1993 symbol table does not name it
+  act = nba.sym("ACTIVE") or (nba.game == "nbajam" and 0x01008000)
   find_tob_end()
   gt, q, st = nba.sym("game_time"), nba.sym("gmqrtr"), nba.sym("shotimer")
   guard = nba.include("lib/records.lua").guard()
@@ -189,6 +192,31 @@ end
 -- while the plate is up; the inbound after a basket waits for it to be 0. Its sleep time
 -- (PTIME, +0x30 in every process) is cut to 1 tick, so the plate goes at once.
 local PTIME = 0x30
+-- What the game sticks on a player: the number arrow over his head, the arrow at the edge
+-- of the screen when he is off it, the "CPU" tag (stick_numbers, plyr_lost, stick_cpu in
+-- SCORE.ASM; PROCID ARWPID 146 on T.E. and Hangtime). Each is a process that keeps the
+-- player's body object and its own object in A8 and A9 (saved at +0xc0 and +0xa0 while it
+-- sleeps; Hangtime's plyr_lost has them the other way round). Every running process
+-- (the list from ACTIVE) whose A8 or A9 is the body of a player who is hidden has the other
+-- one hidden too, when that is a sticker: M_NOCOLL (0x800) in OFLAGS, not the ball, not a
+-- player's own object. The players' processes are left alone.
+local PA9, PA8 = 0xa0, 0xc0
+local ball
+stickers = function(gone, mine)
+  if not act then return end
+  ball = ball or nba.sym("ballobj_p")
+  local b = ball and nba.read32(ball) or 0
+  local p, n = nba.read32(act), 0
+  while p ~= 0 and n < 300 do
+    if not mine[p] then
+      local a8, a9 = nba.read32(p + PA8), nba.read32(p + PA9)
+      local o = gone[a8] and a9 or gone[a9] and a8 or 0
+      if o ~= 0 and o ~= b and not mine[o] and o >> 24 == 0x01 and nba.read16(o + OFLAGS) & 0x800 ~= 0 then unseen(o) end
+    end
+    p, n = nba.read32(p), n + 1
+  end
+end
+
 local function no_plate()
   local p = tvp and nba.read32(tvp) or 0
   if p ~= 0 and nba.read16(p + PTIME) > 1 then nba.write16(p + PTIME, 1) end
@@ -204,12 +232,9 @@ end
 -- It waits until the process has chosen that player (inbound >= 0, set with ptob_pball)
 -- and the players on the court have landed (plyr_jmpcnt +0x400 is 0).
 local TOB_PID, PWAKE, PDATA, JMPCNT = 0x2400, 0xe0, 0x100, 0x400
-local tob_end, tob_lo, tob_hi, act
+local tob_end, tob_lo, tob_hi
 find_tob_end = function()
   local sc, lo, hi = nba.sym("shot_clock"), nba.sym("plyr_takeoutball"), nba.sym("plyr_takeoutball2")
-  -- ACTIVE (the head of the list of running processes; measured 0x01008000 on NBA JAM 1993,
-  -- as on SE): the 1993 symbol table does not name it
-  act = nba.sym("ACTIVE") or (nba.game == "nbajam" and 0x01008000)
   if not (sc and lo and hi and act) then return end
   for _, a in ipairs(nba.rom_find({ 0x0D5F, sc & 0xFFFF, sc >> 16 }) or {}) do
     if a > lo and a < hi then tob_end, tob_lo, tob_hi = a, lo, hi end
@@ -265,13 +290,18 @@ function on_frame()
   if all then return end
   -- hidden: from the first frame of play, the tip-off and inbounds too (only the picture)
   if hide then
+    local gone, mine = {}, {}
     for k = 0, 3 do
       local o, p = obj(k), nba.read32(procs + 32 * k)
+      if o then mine[o] = true end
+      if p ~= 0 then mine[p] = true; mine[nba.read32(p + HEAD)] = true; mine[nba.read32(p + SHAD)] = true end
       if o and not active[k] then
+        gone[o] = true
         unseen(o)
         if p ~= 0 then unseen(nba.read32(p + HEAD)); unseen(nba.read32(p + SHAD)) end
       end
     end
+    if next(gone) then stickers(gone, mine) end
   end
 
   -- the tip-off: nothing is held until someone has had the ball this quarter
