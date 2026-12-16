@@ -7,19 +7,26 @@
 -- is put at Z = CZMIN - PARK_BACK (CZMIN = 1000, the far edge of the court on every game:
 -- PLYR.EQU / WORLD.EQU) and X around WRLDMID (0x2000, mid-court), velocities cleared.
 -- They are left alone until someone first has the ball in each quarter (the tip-off needs
--- a player of each team) and during an inbound (inbound >= 0, the team inbounding): the
--- game's inbound process walks the players into place and waits for them, with timeouts
--- (PLYR.ASM, the TOB code), so held players would stall it.
--- The ball: after a basket the game has the other team inbound it. When the inbound pass
--- starts (inbound back to -1) to a player who sits out, or a player who sits out holds the
--- ball, the pass is cancelled (ballprcv_p and the receiver's plyr_rcvpass cleared) and
+-- a player of each team) and while the game clock is stopped for an inbound (clock_active
+-- != 0: set by score_add, cleared at the end of the inbound, plyr_tobend; also inbound >= 0).
+-- The game's inbound process walks the players into place and waits for them, and after the
+-- pass walks the inbounder back in before it gives the players their control back
+-- (plyr_setac), so a held player would leave everybody without control.
+-- The ball: after a basket the game has the other team inbound it. Once the inbound is over,
+-- when a player who sits out holds the ball or a pass goes to one, the pass is cancelled (ballprcv_p and the receiver's plyr_rcvpass cleared) and
 -- ballpnum is set to the shooter: the game's own code (PLYR.ASM, "Set flag if we have ball")
 -- then gives him the ball, a pickup on the floor or a catch in the air.
 -- Control: "Computer plays" ticks the players the game's own computer runs; a ticked player's
 -- PSTATUS bit is cleared during play, as cpu_vs_cpu.lua does, and put back between quarters.
 -- An unticked player is a person only if one joined in that slot.
--- Clocks: the same holds as practice.lua (game_time kept from the first frame of each
--- quarter, shotimer held at 1,0); with both scripts on they write the same values.
+-- Clocks: game_time is kept from the first frame of each quarter, as practice.lua does. The
+-- shot clock is never started: shot_clock (SCORE.ASM; it makes the clock24 process that
+-- shows the last 10 seconds) begins with RETS in the program ROM in memory, as the games'
+-- own HEADCK builds do, and shotimer is held at 2,4 so the computer players see time left.
+-- Announcer: off by default. As sound_options.lua does, every sound on channel 1 with a
+-- speech code (81xx, not the whistle) plays 817F, nothing. T.E. and SE (measured there),
+-- and NBA JAM 1993, which has the same sound board; Hangtime keeps its speech in another
+-- form, so there the announcer stays on.
 -- A shootaround is not a real game: "Protect records" keeps it out of the saved records.
 -- Not in an online game.
 mod = {
@@ -31,6 +38,7 @@ mod = {
     { id = "shooter", label = "1 player: who", values = { 0, 1, 2, 3 }, labels = { "Player 1", "Player 2", "Player 3", "Player 4" }, default = 0 },
     { id = "team", label = "2 players: team", values = { 0, 1 }, labels = { "Team 1 (P1, P2)", "Team 2 (P3, P4)" }, default = 0 },
     { id = "cpu", label = "Computer plays", type = "players", default = 0 },
+    { id = "announcer", label = "Announcer", type = "toggle", default = false },
     nba.include("lib/records.lua").OPTION,
   },
 }
@@ -40,7 +48,7 @@ local PNUM, RCVPASS = 0x100, 0x230   -- plyr_num, plyr_rcvpass in the player pro
 local WRLDMID, CZMIN = 0x2000, 1000
 local PARK_BACK, SPACING = 70, 60
 
-local gs, pst, objs, procs, pnum, rcv, inb, gt, q, st, sp, guard
+local gs, pst, objs, procs, pnum, rcv, inb, ca, gt, q, st, guard
 local active = {}            -- [0..3] true: on the court
 local all = false            -- 4 players: nobody sits out
 local cpu = 0                -- PSTATUS bits the computer takes over
@@ -53,7 +61,8 @@ function on_load()
   gs, pst = nba.sym("GAMSTATE"), nba.sym("PSTATUS")
   objs, procs = nba.sym("plyrobj_t"), nba.sym("plyrproc_t")
   pnum, rcv, inb = nba.sym("ballpnum"), nba.sym("ballprcv_p"), nba.sym("inbound")
-  gt, q, st, sp = nba.sym("game_time"), nba.sym("gmqrtr"), nba.sym("shotimer"), nba.sym("sc_proc")
+  ca = nba.sym("clock_active")
+  gt, q, st = nba.sym("game_time"), nba.sym("gmqrtr"), nba.sym("shotimer")
   guard = nba.include("lib/records.lua").guard()
   if nba.netplay then gs = nil; nba.log("shootaround: not in an online game"); return end
   if not (gs and pst and objs and procs and pnum) then gs = nil; nba.log("shootaround: not available on this game"); return end
@@ -68,6 +77,28 @@ function on_load()
   local on = {}
   for k = 0, 3 do if active[k] then on[#on + 1] = "P" .. (k + 1) end end
   nba.log("shootaround: " .. table.concat(on, " ") .. " on the court")
+  local sc = nba.sym("shot_clock")
+  if sc then nba.rom_write16(sc, 0x0960); nba.log("shootaround: no shot clock") end
+  if not nba.option("announcer") then quiet() end
+end
+
+-- the announcer off: sound_options.lua's way (T-unit games only)
+function quiet()
+  if nba.game == "nbahangt" or nba.game == "nbamht" then
+    nba.log("shootaround: the announcer cannot be turned off on this game yet"); return
+  end
+  local SILENT, WHISTLE, n = 0x817F, 0x8148, 0
+  for w = 0, nba.rom_size() - 3 do
+    local a = nba.ROM_BASE + 16 * w
+    local p = nba.rom_read16(a)
+    if p >> 12 == 0xF and (p >> 8) & 7 == 1 then
+      local c = nba.rom_read16(a + 32)
+      if c >> 8 == 0x81 and c ~= WHISTLE and c ~= SILENT and nba.rom_read16(a + 16) < 0x400 then
+        nba.rom_write16(a + 32, SILENT); n = n + 1
+      end
+    end
+  end
+  nba.log(string.format("shootaround: announcer off, %d sounds", n))
 end
 
 local function obj(k) local o = nba.read32(objs + 32 * k); return o ~= 0 and o or nil end
@@ -81,7 +112,7 @@ local function clocks()
   local qq = nba.read16(q)
   if heldq ~= qq then held, heldq = nba.read32(gt), qq end
   if nba.read32(gt) ~= held then nba.write32(gt, held) end
-  if st and sp and nba.read32(sp) ~= 0 then nba.write16(st, 0); nba.write16(st + 16, 1) end
+  if st then nba.write16(st, 4); nba.write16(st + 16, 2) end
 end
 
 local function give_ball(why)
@@ -120,8 +151,9 @@ function on_frame()
     if h < 0 then return end
     tipped = true
   end
-  -- an inbound: the game moves everybody and waits for them
+  -- an inbound, to its end: the game moves everybody and waits for them
   if inb and s16(nba.read16(inb)) >= 0 then return end
+  if ca and nba.read16(ca) ~= 0 then return end
 
   -- the ball never stays with a player who sits out, nor goes to one in a pass
   if h >= 0 and h <= 3 and not active[h] then
