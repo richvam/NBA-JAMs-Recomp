@@ -12,7 +12,7 @@ Sections, in this order: **Added**, **Changed**, **Fixed**, **Online**, **Known 
 ## Unreleased
 
 ### Added
-- New Lua mod shootaround.lua (every game): a shootaround with 1 player, 2 players of one team or a 2-on-2, with no game clock or shot clock. Players who sit out stand on the sideline, a ball they get is dropped loose for your player, and you choose which players the computer runs.
+- New Lua mod shootaround.lua (every game): a shootaround with 1 player, 2 players of one team or a 2-on-2, with no game clock or shot clock. Players who sit out stand behind the far sideline, the ball comes back to your player after a basket, and you choose which players the computer runs.
 - Settings, Video, "Frame rate": Original (54.7, the default, as before), Match display (one game frame each screen refresh with vsync, so on a 60 Hz screen the game and its sound run about 10% faster, with no tearing) and Smooth (the screen's rate with vsync, each picture a blend of the last two game frames; same game speed, a faint ghost on fast moves). Online games always use Original. The frame-times log now says how many pictures a second were shown.
 - Quick save and load on a controller: hold Back and click the left stick (L3) to save, the right stick (R3) to load. It uses buttons the games do not, and Back's coin is held back while you do it. Settings, Program, "Quick save on a controller" turns it off or switches to Back + right stick left / right.
 - Save states are on by default, with keyboard shortcuts: F9 saves, Shift+F9 loads, Ctrl+F9 changes the slot (three slots per game). Offline games only; the pause menu still has Save and Load.

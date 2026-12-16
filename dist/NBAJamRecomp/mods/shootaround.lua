@@ -2,16 +2,19 @@
 -- game clock and the shot clock stopped (roadmap Phase 6, next to practice.lua). Every game.
 --
 -- Players: "1 player" keeps only the chosen player on the court, "2 players" only the chosen
--- team, "4 players" all four (a 2-on-2 with no clocks). The others sit out: on every frame of
--- play their object (plyrobj_t, OXPOS/OZPOS at +0x90/+0xd0, the layout every game shares) is
--- put on the far sideline and its velocities cleared, so they stand there and never reach the
--- ball; they line up around the shooter's X at the first frame of play. The far sideline is the smallest Z any player has had in play, less MARGIN.
--- The ball: when a player who sits out has it (ballpnum; after a basket the game gives it to
--- the other team), it is dropped in front of the basket area where the shooter is: ballpnum
--- -1, the ball left with no velocity at the shooter's X near the far side, so it is a loose
--- ball and the shooter has to chase it, as after a rebound. On NBA JAM, T.E. and SE the
--- holder's own "has the ball" flag (+0x260 in his process) is cleared too, as alley_oop.lua
--- does; Hangtime and Maximum Hangtime keep it elsewhere, so there only ballpnum is cleared.
+-- team, "4 players" all four (a 2-on-2 with no clocks). The others sit out: they stand in a
+-- row behind the far sideline. Each frame their object (plyrobj_t; OXPOS/OZPOS at +0x90/+0xd0)
+-- is put at Z = CZMIN - PARK_BACK (CZMIN = 1000, the far edge of the court on every game:
+-- PLYR.EQU / WORLD.EQU) and X around WRLDMID (0x2000, mid-court), velocities cleared.
+-- They are left alone until someone first has the ball in each quarter (the tip-off needs
+-- a player of each team) and during an inbound (inbound >= 0, the team inbounding): the
+-- game's inbound process walks the players into place and waits for them, with timeouts
+-- (PLYR.ASM, the TOB code), so held players would stall it.
+-- The ball: after a basket the game has the other team inbound it. When the inbound pass
+-- starts (inbound back to -1) to a player who sits out, or a player who sits out holds the
+-- ball, the pass is cancelled (ballprcv_p and the receiver's plyr_rcvpass cleared) and
+-- ballpnum is set to the shooter: the game's own code (PLYR.ASM, "Set flag if we have ball")
+-- then gives him the ball, a pickup on the floor or a catch in the air.
 -- Control: "Computer plays" ticks the players the game's own computer runs; a ticked player's
 -- PSTATUS bit is cleared during play, as cpu_vs_cpu.lua does, and put back between quarters.
 -- An unticked player is a person only if one joined in that slot.
@@ -32,30 +35,32 @@ mod = {
   },
 }
 
-local OXVEL, OYVEL, OZVEL, OXPOS, OZPOS = 0x20, 0x40, 0x60, 0x90, 0xd0
-local OWN = 0x260            -- "has the ball" in the player process (NBA JAM, T.E., SE)
-local MARGIN, SPACING = 40, 48
+local OXVEL, OZVEL, OXPOS, OZPOS = 0x20, 0x60, 0x90, 0xd0
+local PNUM, RCVPASS = 0x100, 0x230   -- plyr_num, plyr_rcvpass in the player process
+local WRLDMID, CZMIN = 0x2000, 1000
+local PARK_BACK, SPACING = 70, 60
 
-local gs, pst, objs, procs, pnum, ballp, gt, q, st, sp, guard
+local gs, pst, objs, procs, pnum, rcv, inb, gt, q, st, sp, guard
 local active = {}            -- [0..3] true: on the court
+local all = false            -- 4 players: nobody sits out
 local cpu = 0                -- PSTATUS bits the computer takes over
 local saved                  -- PSTATUS when play began, put back between quarters
-local zmin, parkx, held, heldq
-local tunit = nba.game == "nbajam" or nba.game == "nbajamte" or nba.game == "nbajamse"
+local held, heldq, tipped, tipq
 
 local function s16(v) return v >= 0x8000 and v - 0x10000 or v end
 
 function on_load()
   gs, pst = nba.sym("GAMSTATE"), nba.sym("PSTATUS")
   objs, procs = nba.sym("plyrobj_t"), nba.sym("plyrproc_t")
-  pnum, ballp = nba.sym("ballpnum"), nba.sym("ballobj_p")
+  pnum, rcv, inb = nba.sym("ballpnum"), nba.sym("ballprcv_p"), nba.sym("inbound")
   gt, q, st, sp = nba.sym("game_time"), nba.sym("gmqrtr"), nba.sym("shotimer"), nba.sym("sc_proc")
   guard = nba.include("lib/records.lua").guard()
   if nba.netplay then gs = nil; nba.log("shootaround: not in an online game"); return end
-  if not (gs and pst and objs and pnum) then gs = nil; nba.log("shootaround: not available on this game"); return end
+  if not (gs and pst and objs and procs and pnum) then gs = nil; nba.log("shootaround: not available on this game"); return end
   local mode = math.tointeger(nba.option("mode"))
+  all = mode == 4
   for k = 0, 3 do
-    if mode == 4 then active[k] = true
+    if all then active[k] = true
     elseif mode == 2 then active[k] = k // 2 == math.tointeger(nba.option("team"))
     else active[k] = k == math.tointeger(nba.option("shooter")) end
   end
@@ -67,7 +72,7 @@ end
 
 local function obj(k) local o = nba.read32(objs + 32 * k); return o ~= 0 and o or nil end
 
--- the first player on the court, for the ball's drop
+-- who gets the ball: the first player on the court
 local function shooter()
   for k = 0, 3 do if active[k] then return k end end
 end
@@ -79,11 +84,19 @@ local function clocks()
   if st and sp and nba.read32(sp) ~= 0 then nba.write16(st, 0); nba.write16(st + 16, 1) end
 end
 
+local function give_ball(why)
+  local sh = shooter()
+  local r = rcv and nba.read32(rcv) or 0
+  if r ~= 0 then nba.write16(r + RCVPASS, 0); nba.write32(rcv, 0) end
+  nba.write16(pnum, sh)
+  nba.log("shootaround: ball to P" .. (sh + 1) .. " (" .. why .. ")")
+end
+
 function on_frame()
   if guard then guard.update() end
   if not gs then return end
   local g = nba.read16(gs)
-  if g == 0 or g == 1 then heldq, zmin, parkx, saved = nil, nil, nil, nil; return end
+  if g == 0 or g == 1 then heldq, tipped, tipq, saved = nil, false, nil, nil; return end
   if g ~= 3 then
     -- between quarters: a person is in the game, so it goes on
     if saved and g ~= 8 and nba.read16(pst) ~= saved then nba.write16(pst, saved) end
@@ -97,48 +110,39 @@ function on_frame()
     local p = nba.read16(pst)
     if p & cpu ~= 0 then saved = saved or p; nba.write16(pst, p & ~cpu & 0xFFFF) end
   end
+  if all then return end
 
-  -- the far sideline: the smallest Z seen in play
-  for k = 0, 3 do
-    local o = obj(k)
-    if o and active[k] then
-      local z = s16(nba.read16(o + OZPOS))
-      if not zmin or z < zmin then zmin = z end
+  -- the tip-off: nothing is held until someone has had the ball this quarter
+  local qq = q and nba.read16(q) or 0
+  if tipq ~= qq then tipq, tipped = qq, false end
+  local h = s16(nba.read16(pnum))
+  if not tipped then
+    if h < 0 then return end
+    tipped = true
+  end
+  -- an inbound: the game moves everybody and waits for them
+  if inb and s16(nba.read16(inb)) >= 0 then return end
+
+  -- the ball never stays with a player who sits out, nor goes to one in a pass
+  if h >= 0 and h <= 3 and not active[h] then
+    give_ball("P" .. (h + 1) .. " sits out")
+  elseif h < 0 and rcv then
+    local r = nba.read32(rcv)
+    if r ~= 0 then
+      local k = nba.read16(r + PNUM)
+      if k <= 3 and not active[k] then give_ball("pass to P" .. (k + 1)) end
     end
   end
-  if not zmin then return end
-  local park = zmin - MARGIN
 
-  -- the players who sit out stand on the far sideline
-  local sh = shooter()
-  local so = sh and obj(sh)
-  local cx = so and s16(nba.read16(so + OXPOS)) or 0
-  parkx = parkx or cx         -- where they line up, fixed for the game
+  -- the players who sit out stand behind the far sideline
   local n = 0
   for k = 0, 3 do
     local o = obj(k)
     if o and not active[k] then
       n = n + 1
-      nba.write16(o + OXPOS, (parkx + (n - 2) * SPACING) & 0xFFFF)
-      nba.write16(o + OZPOS, park & 0xFFFF)
+      nba.write16(o + OXPOS, (WRLDMID + (n - 2) * SPACING) & 0xFFFF)
+      nba.write16(o + OZPOS, (CZMIN - PARK_BACK) & 0xFFFF)
       nba.write32(o + OXVEL, 0); nba.write32(o + OZVEL, 0)
     end
-  end
-
-  -- the ball never stays with a player who sits out: it is dropped, loose, for the shooter
-  local h = s16(nba.read16(pnum))
-  if h >= 0 and h <= 3 and not active[h] and so then
-    if tunit and procs then
-      local pr = nba.read32(procs + 32 * h)
-      if pr ~= 0 then nba.write16(pr + OWN, 0) end
-    end
-    nba.write16(pnum, 0xFFFF)
-    local b = ballp and nba.read32(ballp)
-    if b and b ~= 0 then
-      nba.write16(b + OXPOS, cx & 0xFFFF)
-      nba.write16(b + OZPOS, (s16(nba.read16(so + OZPOS)) - MARGIN) & 0xFFFF)
-      nba.write32(b + OXVEL, 0); nba.write32(b + OYVEL, 0); nba.write32(b + OZVEL, 0)
-    end
-    nba.log("shootaround: ball dropped for P" .. (sh + 1))
   end
 end
