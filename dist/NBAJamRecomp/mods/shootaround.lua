@@ -17,7 +17,7 @@
 -- ballpnum is set to the shooter: the game's own code (PLYR.ASM, "Set flag if we have ball")
 -- then gives him the ball, a pickup on the floor or a catch in the air.
 -- The inbound counts as over only when no player is under the game's control any more
--- (plyr_autoctrl, +0x3c0 on the T-unit games, +0x420 on Hangtime, cleared by plyr_tobend);
+-- (plyr_autoctrl, +0x3c0 on every game, Hangtime too, measured; cleared by plyr_tobend);
 -- after 20 seconds it is taken as stuck and the flags are cleared. Each step is logged on
 -- screen (inbound, inbound over, ball to). "Whoever joined" (the default) puts the first
 -- slot with a person in it on the court, or that player's team.
@@ -29,9 +29,9 @@
 -- shows the last 10 seconds) begins with RETS in the program ROM in memory, as the games'
 -- own HEADCK builds do, and shotimer is held at 2,4 so the computer players see time left.
 -- Announcer: off by default. As sound_options.lua does, every sound on channel 1 with a
--- speech code (81xx, not the whistle) plays 817F, nothing. T.E. and SE (measured there),
--- and NBA JAM 1993, which has the same sound board; Hangtime keeps its speech in another
--- form, so there the announcer stays on.
+-- speech code (80xx, the player names the 1993 game calls after a basket, and 81xx; not the
+-- whistle) plays 817F, nothing. T.E., SE and NBA JAM 1993 (measured: names 80B7 and up, tip
+-- call 818D). Hangtime keeps its speech in another form, so there the announcer stays on.
 -- A shootaround is not a real game: "Protect records" keeps it out of the saved records.
 -- Not in an online game.
 mod = {
@@ -51,7 +51,7 @@ mod = {
 local OXVEL, OZVEL, OXPOS, OZPOS = 0x20, 0x60, 0x90, 0xd0
 local PNUM, RCVPASS = 0x100, 0x230   -- plyr_num, plyr_rcvpass in the player process
 -- plyr_autoctrl: !0 = the game moves the player (set by the inbound, plyr_setac)
-local AUTO = (nba.game == "nbahangt" or nba.game == "nbamht") and 0x420 or 0x3c0
+local AUTO = 0x3c0
 local WRLDMID, CZMIN = 0x2000, 1000
 local PARK_BACK, SPACING = 70, 60
 
@@ -63,6 +63,11 @@ local saved                  -- PSTATUS when play began, put back between quarte
 local held, heldq, tipped, tipq, waiting, stuck = nil, nil, nil, nil, false, 0
 local mode, chosen            -- chosen: who is on the court has been settled for this game
 local STUCK_MAX = 20 * 60     -- an inbound longer than this: control is given back
+-- plyr_dribmode (+0x210 on every game): - = can't dribble, 0 = can, + = dribbling. A ball
+-- handed over through ballpnum arrives as a caught ball with dribmode -1: the player could
+-- not run, only stand, shoot (a short tap is a head fake) or pass to a teammate who sits out.
+local DRIB = 0x210
+local fresh = 0               -- frames left in which the handed-over ball may still be dribbled
 
 local function s16(v) return v >= 0x8000 and v - 0x10000 or v end
 
@@ -83,15 +88,26 @@ function on_load()
   if not nba.option("announcer") then quiet() end
 end
 
--- the announcer off: sound_options.lua's way (T-unit games only)
+-- Hangtime: every speech call (SPEECH.ASM, priority:channel xx0D) goes to sound channel 6
+-- (channel bits 5), names too, which are built in RAM. snd_play1 and script_play1 (SOUNDS.ASM)
+-- drop a sound when its channel is busy with a higher priority, or an equal one marked not
+-- interruptible (bit 3). Channel 6 is kept busy that way each frame: priority FF, bit 3, a
+-- long duration. Its RAM (chan6pri, chan6dur just after) is chan1pri + 5 * 48 bits.
+local spch                    -- chan6pri on Hangtime when the announcer is off
+local function hush() if spch then nba.write16(spch, 0xFF0D); nba.write16(spch + 16, 799) end end
+
+-- the announcer off: sound_options.lua's way on the T-unit games
 function quiet()
   if nba.game == "nbahangt" or nba.game == "nbamht" then
-    nba.log("shootaround: the announcer cannot be turned off on this game yet"); return
+    local c1 = nba.sym("chan1pri")
+    spch = nba.sym("chan6pri") or (c1 and c1 + 5 * 48)
+    nba.log(spch and "shootaround: announcer off (speech channel kept busy)" or "shootaround: the announcer cannot be turned off on this game")
+    hush(); return
   end
   -- each speech code is searched for natively (nba.rom_find), then its table checked:
   -- priority word 2 words before (Fxxx, channel 1), time word just before (< 0x400)
   local SILENT, WHISTLE, n = 0x817F, 0x8148, 0
-  for c = 0x8100, 0x81FF do
+  for c = 0x8000, 0x81FF do
     if c ~= WHISTLE and c ~= SILENT then
       for _, a in ipairs(nba.rom_find({ c }) or {}) do
         local p = nba.rom_read16(a - 32)
@@ -144,12 +160,14 @@ local function give_ball(why)
   local r = rcv and nba.read32(rcv) or 0
   if r ~= 0 then nba.write16(r + RCVPASS, 0); nba.write32(rcv, 0) end
   nba.write16(pnum, sh)
+  fresh = 300
   nba.log("shootaround: ball to P" .. (sh + 1) .. " (" .. why .. ")")
 end
 
 function on_frame()
   if guard then guard.update() end
   if not gs then return end
+  hush()
   local g = nba.read16(gs)
   if g == 0 or g == 1 then heldq, tipped, tipq, saved, chosen = nil, false, nil, nil, false; return end
   if g ~= 3 then
@@ -204,6 +222,19 @@ function on_frame()
     if r ~= 0 then
       local k = nba.read16(r + PNUM)
       if k <= 3 and not active[k] then give_ball("pass to P" .. (k + 1)) end
+    end
+  end
+
+  -- the handed-over ball can be dribbled, as after a rebound: until the shooter first
+  -- dribbles (or loses the ball, or 5 seconds pass) his dribmode is kept at 0
+  if fresh > 0 then
+    fresh = fresh - 1
+    local sh = shooter()
+    local p = nba.read32(procs + 32 * sh)
+    if p == 0 or s16(nba.read16(pnum)) ~= sh then fresh = 0
+    else
+      local d = s16(nba.read16(p + DRIB))
+      if d > 0 then fresh = 0 elseif d < 0 then nba.write16(p + DRIB, 0) end
     end
   end
 

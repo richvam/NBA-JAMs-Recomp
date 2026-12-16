@@ -1,7 +1,8 @@
 # roadmap Phase 6: dist/NBAJamRecomp/mods/shootaround.lua, 1 player (P1), over a played game
 # (PLAY=1, 16000 frames). shootaround_probe.lua checks that P2-P4 stand still on the sideline
 # (they may step back as the far sideline is found), that none of
-# them keeps the ball, and that the clock stays at 3:00.0 in the first quarter.
+# them keeps the ball outside an inbound, and that the clock stays at 3:00.0 in the first
+# quarter. The ball handed back to P1 after a basket is checked by shootaround_play.expect.
 script dist/NBAJamRecomp/mods/shootaround.lua
 extra shootaround_probe.lua
 game nbajamte nbajamse nbajam nbamht nbahangt
@@ -9,9 +10,8 @@ frames 16001
 env PLAY=1
 opt mode=1
 opt shooter=0
+once shootaround: no shot clock
 once shootaround: P1 on the court
 log clock 03000000 quarter 0
 nolog quarter 1
 nolog sat-out player held the ball
-once shootaround: ball to P1
-once shootaround: no shot clock
