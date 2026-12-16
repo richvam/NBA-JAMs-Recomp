@@ -16,6 +16,9 @@
 -- when a player who sits out holds the ball or a pass goes to one, the pass is cancelled (ballprcv_p and the receiver's plyr_rcvpass cleared) and
 -- ballpnum is set to the shooter: the game's own code (PLYR.ASM, "Set flag if we have ball")
 -- then gives him the ball, a pickup on the floor or a catch in the air.
+-- If a player on the court is still under the game's control (plyr_autoctrl, +0x3c0 on the
+-- T-unit games, +0x420 on Hangtime) 30 frames after an inbound, the flag is cleared. Each
+-- step is logged on screen (inbound, inbound over, ball to, control given back).
 -- Control: "Computer plays" ticks the players the game's own computer runs; a ticked player's
 -- PSTATUS bit is cleared during play, as cpu_vs_cpu.lua does, and put back between quarters.
 -- An unticked player is a person only if one joined in that slot.
@@ -45,6 +48,8 @@ mod = {
 
 local OXVEL, OZVEL, OXPOS, OZPOS = 0x20, 0x60, 0x90, 0xd0
 local PNUM, RCVPASS = 0x100, 0x230   -- plyr_num, plyr_rcvpass in the player process
+-- plyr_autoctrl: !0 = the game moves the player (set by the inbound, plyr_setac)
+local AUTO = (nba.game == "nbahangt" or nba.game == "nbamht") and 0x420 or 0x3c0
 local WRLDMID, CZMIN = 0x2000, 1000
 local PARK_BACK, SPACING = 70, 60
 
@@ -53,7 +58,7 @@ local active = {}            -- [0..3] true: on the court
 local all = false            -- 4 players: nobody sits out
 local cpu = 0                -- PSTATUS bits the computer takes over
 local saved                  -- PSTATUS when play began, put back between quarters
-local held, heldq, tipped, tipq
+local held, heldq, tipped, tipq, waiting, stuck = nil, nil, nil, nil, false, 0
 
 local function s16(v) return v >= 0x8000 and v - 0x10000 or v end
 
@@ -87,14 +92,16 @@ function quiet()
   if nba.game == "nbahangt" or nba.game == "nbamht" then
     nba.log("shootaround: the announcer cannot be turned off on this game yet"); return
   end
+  -- each speech code is searched for natively (nba.rom_find), then its table checked:
+  -- priority word 2 words before (Fxxx, channel 1), time word just before (< 0x400)
   local SILENT, WHISTLE, n = 0x817F, 0x8148, 0
-  for w = 0, nba.rom_size() - 3 do
-    local a = nba.ROM_BASE + 16 * w
-    local p = nba.rom_read16(a)
-    if p >> 12 == 0xF and (p >> 8) & 7 == 1 then
-      local c = nba.rom_read16(a + 32)
-      if c >> 8 == 0x81 and c ~= WHISTLE and c ~= SILENT and nba.rom_read16(a + 16) < 0x400 then
-        nba.rom_write16(a + 32, SILENT); n = n + 1
+  for c = 0x8100, 0x81FF do
+    if c ~= WHISTLE and c ~= SILENT then
+      for _, a in ipairs(nba.rom_find({ c }) or {}) do
+        local p = nba.rom_read16(a - 32)
+        if p >> 12 == 0xF and (p >> 8) & 7 == 1 and nba.rom_read16(a - 16) < 0x400 then
+          nba.rom_write16(a, SILENT); n = n + 1
+        end
       end
     end
   end
@@ -152,8 +159,21 @@ function on_frame()
     tipped = true
   end
   -- an inbound, to its end: the game moves everybody and waits for them
-  if inb and s16(nba.read16(inb)) >= 0 then return end
-  if ca and nba.read16(ca) ~= 0 then return end
+  if (inb and s16(nba.read16(inb)) >= 0) or (ca and nba.read16(ca) ~= 0) then
+    if not waiting then waiting = true; nba.log("shootaround: inbound") end
+    return
+  end
+  if waiting then waiting = false; stuck = 0; nba.log("shootaround: inbound over") end
+
+  -- a player on the court left under the game's control after an inbound gets it back
+  for k = 0, 3 do
+    local p = active[k] and nba.read32(procs + 32 * k) or 0
+    if p ~= 0 and nba.read16(p + AUTO) ~= 0 then
+      stuck = stuck + 1
+      if stuck == 30 then nba.log("shootaround: control given back to P" .. (k + 1)) end
+      if stuck >= 30 then nba.write16(p + AUTO, 0) end
+    end
+  end
 
   -- the ball never stays with a player who sits out, nor goes to one in a pass
   if h >= 0 and h <= 3 and not active[h] then
