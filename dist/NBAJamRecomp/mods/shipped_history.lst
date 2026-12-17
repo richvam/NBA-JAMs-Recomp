@@ -26,6 +26,7 @@ README.txt b4783edf9521d47e
 README.txt b6bd2a556f4bda5d
 README.txt be07078c25a5b546
 README.txt d235b1eff0dae831
+README.txt e092bc6c372739c8
 README.txt e137279fa1c3f4de
 README.txt f8caea32cd02ed9a
 alley_oop.lua 0c5f7e35bcfdf9da
@@ -101,8 +102,18 @@ quarter_length.lua 90b8d905491cb31c
 quarter_length.lua fd7f3b05fa4bcf01
 random_matchup.lua 23a571fb49c0b364
 rules.lua f16fa151341606f8
+shootaround.lua 094c5de080009cfc
+shootaround.lua 2ab902212d21f288
+shootaround.lua 6376adf7b720121a
+shootaround.lua 6af77e8e15ebefb3
+shootaround.lua 86c54ffd0ead37e1
+shootaround.lua e39f6a0872892c55
+shootaround.lua f16c731f7768e6f0
+shootaround.lua f411d24fb9eafa92
+shootaround.lua f9f40cff6d7ad683
 show_info.lua 20aec3f9ffe6b085
 show_info.lua ce81cad852bd9b26
+sound_options.lua 1f2c98eb6970de3a
 sound_options.lua 6b6cc2be408ca7c6
 spin_move.lua 66b56b77d544cd7a
 stats_export.lua 39681592102a9568

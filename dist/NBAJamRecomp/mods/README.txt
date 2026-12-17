@@ -35,6 +35,7 @@ nothing in an online game (it says so in the log); all the others run online too
   operator_settings.lua T.E., SE                the service menu adjustments, as options.
   panel_info.lua     all five                second screen: box score (not 1993), clock.
   practice.lua       all five                the game clock and shot clock stand still.
+  shootaround.lua    all five                1 player, one team or 2-on-2, no clocks. Not online.
   quarter_length.lua all five                the length of a quarter.
   random_matchup.lua T.E., SE                random teams and player pairs. Not online.
   rules.lua          T.E., SE                shot clock, goaltending and injuries.
