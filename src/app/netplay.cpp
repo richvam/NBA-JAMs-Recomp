@@ -150,6 +150,14 @@ void udp_socket::send(const net_addr &to, const void *data, size_t len)
 		m_lossrng = m_lossrng * 1103515245u + 12345u;
 		if (double((m_lossrng >> 8) & 0xffff) / 65536.0 < loss) return;
 	}
+	if (lag_ms > 0 || jitter_ms > 0)
+	{
+		m_lossrng = m_lossrng * 1103515245u + 12345u;
+		u32 extra = jitter_ms > 0 ? (m_lossrng >> 8) % u32(jitter_ms + 1) : 0;
+		m_held.push_back({ net_now_ms() + u32(lag_ms) + extra, to, std::vector<u8>((const u8 *)data, (const u8 *)data + len) });
+		release_held();
+		return;
+	}
 	if (to.v6)
 	{
 		if (m_fd6 < 0) return;
@@ -177,9 +185,24 @@ void udp_socket::send(const net_addr &to, const void *data, size_t len)
 	sendto(sock_fd(m_fd), (const char *)data, int(len), 0, (sockaddr *)&a, sizeof(a));
 }
 
+void udp_socket::release_held()
+{
+	if (m_held.empty()) return;
+	const u32 now = net_now_ms();
+	const int lag = lag_ms, jit = jitter_ms;
+	lag_ms = jitter_ms = 0;   // send them for real
+	const double was = loss;
+	loss = 0;                 // already through the loss draw
+	for (size_t i = 0; i < m_held.size();)
+		if (int(now - m_held[i].due) >= 0) { held h = std::move(m_held[i]); m_held.erase(m_held.begin() + long(i)); send(h.to, h.b.data(), h.b.size()); }
+		else i++;
+	lag_ms = lag; jitter_ms = jit; loss = was;
+}
+
 int udp_socket::recv(net_addr &from, void *data, size_t cap)
 {
 	if (m_fd < 0) return -1;
+	release_held();
 	sockaddr_in a{};
 	socklen_t al = sizeof(a);
 	int n = int(recvfrom(sock_fd(m_fd), (char *)data, int(cap), 0, (sockaddr *)&a, &al));
@@ -434,7 +457,7 @@ void netplay::reset_state()
 	m_got_start = false; m_game_id.clear(); m_fp = 0; m_dips = dip_settings(); m_nv.clear(); m_nvlen = 0; m_lobby_mods.clear();
 	m_nchunks = m_chunks_ok = 0; m_chunk_have.clear();
 	m_client_ready_sent = m_client_ok = false; m_client_why.clear();
-	m_delay = 4; m_frame = 0;
+	m_delay = 4; m_frame = 0; m_code = netcode::lockstep;
 	for (auto &m : m_in) m.clear();
 	m_merged.clear(); m_merged_upto = 0; m_stall_since = 0; m_hash.clear();
 	m_desync = false;
@@ -708,8 +731,9 @@ std::vector<std::string> netplay::peer_list() const
 	return v;
 }
 
-void netplay::host_start(const std::string &game_id, u32 fingerprint, const dip_settings &dips, const std::vector<u8> &nvram, int delay, const std::string &mods)
+void netplay::host_start(const std::string &game_id, u32 fingerprint, const dip_settings &dips, const std::vector<u8> &nvram, int delay, const std::string &mods, netcode code)
 {
+	m_code = code;
 	m_game_id = game_id;
 	m_fp = fingerprint;
 	m_dips = dips;
@@ -814,6 +838,40 @@ void netplay::frame_done(u32 hash)
 	trim(m_merged);
 	trim(m_hash);
 	if (m_mode == mode::host) try_merge();
+}
+
+void netplay::set_local_input(u32 f, const cabinet_inputs::player &p)
+{
+	if (m_phase != phase::running || m_slot < 0 || f < u32(m_delay) || f < m_frame) return;
+	if (!has_input(m_slot, f)) m_in[m_slot][f] = net_pack_input(p);
+	if (m_mode == mode::host) try_merge();
+}
+
+bool netplay::slot_input(int slot, u32 f, u16 &v) const
+{
+	if (slot < 0 || slot >= 4) return false;
+	auto it = m_merged.find(f);
+	if (it != m_merged.end()) { v = u16(it->second >> (16 * slot)); return true; }
+	auto jt = m_in[slot].find(f);
+	if (jt != m_in[slot].end()) { v = jt->second; return true; }
+	return false;
+}
+
+u64 netplay::merged_input(u32 f) const
+{
+	auto it = m_merged.find(f);
+	if (it != m_merged.end()) return it->second;
+	u64 m = 0;
+	if (local_merge_ok(f)) for (int s = 0; s < m_nplayers; s++) m |= u64(input_of(s, f)) << (16 * s);
+	return m;
+}
+
+void netplay::flush()
+{
+	if (m_mode == mode::off) return;
+	m_last_tick = 0;   // the next tick sends whatever its rate limit held back
+	u32 now = net_now_ms();
+	if (m_mode == mode::host) tick_host(now); else tick_client(now);
 }
 
 // ---------------------------------------------------------------------------
@@ -1078,6 +1136,7 @@ void netplay::handle(const net_addr &from, const u8 *p, int n)
 			m_slot = r.u8_();
 			u32 nvlen = r.u32_();
 			if (!r.ok || nvsz > 64 * CHUNK || nvlen > nvsz) break;
+			m_code = r.i < n && r.u8_() == u8(netcode::rollback) ? netcode::rollback : netcode::lockstep;
 			m_nvlen = nvlen;
 			m_nv.assign(nvsz, 0);
 			m_chunk_have.assign(size_t(m_nchunks), false);
@@ -1192,6 +1251,7 @@ void netplay::tick_host(u32 now)
 				w.str(m_game_id); w.u32_(m_fp);
 				w.u8_(m_dips.free_play); w.u8_(m_dips.four_players); w.u8_(u8(m_dips.country)); w.u8_(m_dips.video_clips);
 				w.u8_(u8(m_delay)); w.u32_(u32(m_nv.size())); w.u16_(u16(m_nchunks)); w.u8_(u8(m_nplayers)); w.u8_(u8(p.slot)); w.u32_(u32(m_nvlen));
+				w.u8_(u8(m_code));   // N9.2; an older player reads up to the line above and plays lockstep, which agrees
 				send_raw(p.addr, w.b);
 			}
 			else

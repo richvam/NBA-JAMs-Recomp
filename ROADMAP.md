@@ -1076,6 +1076,23 @@ N4.1 leaves a field for it.
 | N9.2 | Opus | If go: rollback for two-player tables first, input prediction, sound and Lua overlay made rollback-safe; lockstep stays as the fallback and for four players until proven. |
 | N9.3 | Sonnet | Per-table choice of netcode, shown in the room; mixed tables refused. |
 
+**Status (2026-12-17):** N9.1 is a go and N9.2 is built, with N9.3's choice in the lobby; see
+`docs/ROLLBACK.md`. A frame takes 1.1 to 1.5 ms, a save 0.07 ms and a load 0.1 ms, so an
+8-frame correction fits in one frame. `src/app/rollback.{h,cpp}` holds the bookkeeping
+(GGPO-style guesses, a state ring, corrections, time sync), and `app::step_rollback` drives
+it over the existing packets; the host picks **Rollback** in the lobby. Frames run again
+drop their sound. A table with Lua mods plays lockstep. No protocol change is needed: an
+older player plays lockstep with the same delay and still agrees. Checks:
+`netstudy --rom` (real emulator, two machines over modelled links, 8 000 of 8 000 confirmed
+frames equal to lockstep on NBA JAM, T.E. and Hangtime); `NETCODE=rollback nettest` over
+UDP with lag, jitter and loss, two and four players, hashes equal to lockstep, no desync;
+the ROM-free `netstudy` in CI (49 links, every player ends in the reference state). The
+study of both netcodes on Ethernet and Wi-Fi of every strength, from the same home to the
+other side of the world, is in `docs/ROLLBACK.md` and `docs/rollback-study/`. Still to do:
+Lua mods under rollback, choosing the delay from the ping (the table in the doc), a real
+test between two homes, and the "mixed tables refused" part of N9.3 (mixed tables turned
+out to work, so nothing is refused).
+
 ## Part 4 risks
 
 * **Free tiers and public relays can change or vanish.** That is why there are two, why
