@@ -6,10 +6,15 @@
 // WIDE=<columns> (roadmap W3.5): this peer also draws the wide gameplay picture (wide_view, T.E.
 // games), with the symbol file from WIDE_SYMS=<dir>, as the app does with Widescreen on. The two
 // peers must stay in sync whatever each one shows.
+// NETCODE=rollback (host; roadmap N9.2): the table plays rollback, each peer paced at the
+// game's refresh rate as the app is; LAG=<ms> and JITTER=<ms> hold this peer's sends that
+// long (plus up to JITTER, random). The hashes printed are those of confirmed frames, the
+// same in both netcodes for the same script.
 // usage: nettest <base> <game> host <port> <frames> <delay> [loss]
 //        nettest <base> <game> client <ip> <port> <frames> [loss]
 #include "games.h"
 #include "netplay.h"
+#include "rollback.h"
 #include "mods.h"
 #include "romload.h"
 #include "wide_view.h"
@@ -94,6 +99,8 @@ int main(int argc, char **argv)
 		if (!np.join(argv[4], u16(atoi(argv[5])), err)) { fprintf(stderr, "join: %s\n", err.c_str()); return 1; }
 	}
 	np.socket().loss = loss;
+	if (getenv("LAG")) np.socket().lag_ms = atoi(getenv("LAG"));
+	if (getenv("JITTER")) np.socket().jitter_ms = atoi(getenv("JITTER"));
 	int want_players = getenv("PLAYERS") ? atoi(getenv("PLAYERS")) : 2;
 
 	game_catalog cat(base);
@@ -116,7 +123,8 @@ int main(int argc, char **argv)
 		m->set_dips(d);
 		mods.start(id, *m);
 		m->reset();
-		np.host_start(id, m->fingerprint(), d, m->nvram(), delay, mods.net_description(id));
+		np.host_start(id, m->fingerprint(), d, m->nvram(), delay, mods.net_description(id),
+			getenv("NETCODE") && std::string(getenv("NETCODE")) == "rollback" ? netplay::netcode::rollback : netplay::netcode::lockstep);
 	}
 	else
 	{
@@ -160,6 +168,68 @@ int main(int argc, char **argv)
 	fprintf(stderr, "%s: slot %d, players %d, start\n", role.c_str(), np.local_slot(), np.players());
 	u32 stalls = 0;
 	auto tstart = net_now_ms();
+	if (np.code() == netplay::netcode::rollback)
+	{
+		// as app::step_rollback, one display frame per tick of the game's clock
+		struct game : rollback_game
+		{
+			arcade_machine *m;
+			std::vector<float> a;
+			bool save(std::vector<u8> &o) override { return m->save_state_to(o); }
+			bool load(const std::vector<u8> &i) override { return m->load_state(i); }
+			void advance(u64 in, bool) override
+			{
+				cabinet_inputs ci{};
+				for (int s = 0; s < 4; s++) net_unpack_input(u16(in >> (16 * s)), ci.p[s]);
+				m->set_inputs(ci); m->run_frame(); m->take_audio(a);
+			}
+			u32 hash() override { return m->state_hash(); }
+		} g;
+		g.m = m.get();
+		const int n = np.players(), me = np.local_slot(), dl = np.delay();
+		rollback_sync rb;
+		rb.start(n, me);
+		for (int s = 0; s < n; s++) for (int f = 0; f < dl; f++) rb.set_input(s, u32(f), 0);
+		const double tick = 1000.0 / m->refresh_hz();
+		u32 ticks = 0, waits = 0, wrong = 0;
+		const u32 t0 = net_now_ms();
+		while (np.frame() < u32(frames))
+		{
+			np.poll();
+			if (!np.active()) { fprintf(stderr, "%s: ended: %s at frame %u\n", role.c_str(), np.error().c_str(), np.frame()); return 1; }
+			if (np.stage() != netplay::phase::running) { sleep_ms(1); continue; }
+			const u32 due = t0 + u32(ticks * tick);
+			if (int(net_now_ms() - due) < 0) { sleep_ms(1); continue; }
+			ticks++;
+			u16 v;
+			for (u32 f = rb.confirmed(); f < rb.confirmed() + u32(rollback_sync::RING) - 4; f++)
+				for (int s = 0; s < n; s++) if (!rb.has_input(s, f) && np.slot_input(s, f, v)) rb.set_input(s, f, v);
+			const int half = int(np.rtt_ms() / 2.0 / tick + 0.5);
+			if (rb.frame_advantage(half) >= 2 && (ticks & 1)) { waits++; rb.correct(g); }
+			else
+			{
+				const u32 tf = rb.head() + u32(dl);
+				cabinet_inputs::player local = script(me, tf - u32(dl));   // lockstep samples script(frame) for frame + delay
+				if (!rb.has_input(me, tf)) { np.set_local_input(tf, local); rb.set_input(me, tf, net_pack_input(local)); }
+				if (!rb.advance(g)) stalls++;
+			}
+			np.flush();
+			while (np.frame() < rb.confirmed() && np.frame() < u32(frames) && np.can_run())
+			{
+				const u32 f = np.frame();
+				if (np.merged_input(f) != rb.used_inputs(f)) wrong++;
+				if (f % 300 == 0) printf("%u %08x\n", f, rb.hash_of(f));
+				np.frame_done(rb.hash_of(f));
+			}
+		}
+		auto te = net_now_ms();
+		while (net_now_ms() - te < 1500) { np.poll(); sleep_ms(2); }
+		const auto &st = rb.stats();
+		fprintf(stderr, "%s: rollback: done %d frames in %u ms, %u rollbacks (max %u deep), %u frames run again, %u stalls, %u time-sync waits, %u frames merged differently, desync=%d ping=%d\n",
+			role.c_str(), frames, net_now_ms() - tstart, st.rollbacks, st.max_depth, st.resim_frames, stalls, waits, wrong, np.desynced(), np.ping_ms());
+		np.stop();
+		return np.desynced() || wrong ? 2 : 0;
+	}
 	while (np.frame() < u32(frames))
 	{
 		np.poll();

@@ -84,6 +84,12 @@ jobs:
           build/linux/pathtest | tee pathtest.log
           grep -q ", 0 failed" pathtest.log
 
+      - name: Rollback netcode over simulated networks (N9; no ROM or network needed)
+        run: |
+          make build/linux/netstudy
+          build/linux/netstudy --seconds 30 --seeds 1
+          build/linux/netstudy --seconds 20 --seeds 1 --players 4
+
       - name: Release news tests (no network needed)
         run: |
           set -o pipefail

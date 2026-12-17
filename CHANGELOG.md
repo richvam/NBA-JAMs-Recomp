@@ -229,6 +229,7 @@ Sections, in this order: **Added**, **Changed**, **Fixed**, **Online**, **Known 
 - With a controller in use, moving or resizing the window under a still mouse pointer no longer takes the focus away from the controller.
 
 ### Online
+- Rollback netcode: the host can turn on **Rollback** in the lobby. The game then runs at once with a guess for the others' buttons and corrects itself when the real ones arrive, so a long or unsteady connection (Wi-Fi, other countries) shows up as small corrections instead of freezes, with only the input delay you choose as lag. Tables with Lua mods stay on lockstep. How it compares on every kind of connection: docs/ROLLBACK.md.
 - Nicknames: Online, "Nickname" (up to 16 characters). Everyone in the lobby sees each player's nickname, and the in-game tag shows yours.
 - The lobby shows what each player plays on: Windows, Linux, macOS or Android.
 - An online game goes on when a player's network changes mid-game (a phone moving from Wi-Fi to mobile data), when the other side's router lets the new address in.
