@@ -1,7 +1,7 @@
 # sound_options.lua: a game into play (PLAY=1) with modtest's SOUND=1, which logs every sound
 # code the game sends its sound board. With both on, the first quarter's tune (002) and
 # "Here's the tip" (18D) are sent. Music off: the tune is not sent and the music off code
-# is. Announcer off: the tip call is not sent, the silent code 17F is, and the referee's
+# is. Announcer off: the tip call is not sent, the silence code 1FE is (not 17F, "To Maxwell" on T.E.), and the referee's
 # whistle (148) is kept.
 script dist/NBAJamRecomp/mods/sound_options.lua
 game nbajamte nbajamse
@@ -18,5 +18,6 @@ music=1: log sound 002
 announcer=1: log sound 18d
 music=0: nolog sound 002
 announcer=0: nolog sound 18d
-announcer=0: log sound 17f
+announcer=0: log sound 1fe
+announcer=0: nolog sound 17f
 announcer=0: log sound 148
