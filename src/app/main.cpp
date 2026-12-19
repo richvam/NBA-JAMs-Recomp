@@ -259,6 +259,7 @@ struct config
 	float volume = 0.8f;
 	bool news = true;             // ask the Releases feed for the latest version at start (R2.3)
 	bool save_states = true;      // N1.4: Save and Load in the pause menu and on F9, offline only
+	int mht_version = 0;          // Maximum Hangtime when both are in roms/: 0 = 1.3, 1 = 1.03
 	int net_port = 7845;
 	int net_delay = 4;
 	std::string net_host;
@@ -303,7 +304,7 @@ static SDL_Scancode *key_slot(key_map &k, int i)
 static void save_config(const std::string &path, config &c)
 {
 	std::ofstream f(path);
-	f << "# NBA JAM Recomp - configuration\n[general]\n# news=1 asks github.com once at start for the latest release (only to tell you; nothing is downloaded)\nnews=" << c.news << "\n# pause_button: held on a controller for the pause menu (Esc and Guide always work): start (one second; a quick press still goes to the game), start+back or l3+r3 (half a second)\npause_button=" << (c.pause_buttons == 2 ? "l3+r3" : c.pause_buttons == 1 ? "start+back" : "start") << "\n# quick_save_pad: controller shortcut for save and load while playing offline: off, back+l3r3 (hold Back, click the left stick to save, the right stick to load) or back+rstick (hold Back, push the right stick left to save, right to load)\nquick_save_pad=" << (c.quick_pad == 2 ? "back+rstick" : c.quick_pad == 1 ? "back+l3r3" : "off") << "\n# save_states=1 adds Save and Load (three slots per game) to the pause menu of an offline game\nsave_states=" << c.save_states << "\n# the menus play the highlighted game's own music and sounds, from its ROMs\nmenu_music=" << c.menu_music << "\nmenu_sounds=" << c.menu_sounds << "\nmenu_volume=" << c.menu_volume << "\n\n[video]\n# scale: size of the window in multiples of 400x300; 0 = chosen from the screen size\nscale=" << c.scale << "\nfullscreen=" << c.fullscreen << "\n# tv_margins=1 keeps the menus 5% in from each edge, for TVs that cut the edges off\ntv_margins=" << c.tv_margins
+	f << "# NBA JAM Recomp - configuration\n[general]\n# news=1 asks github.com once at start for the latest release (only to tell you; nothing is downloaded)\nnews=" << c.news << "\n# pause_button: held on a controller for the pause menu (Esc and Guide always work): start (one second; a quick press still goes to the game), start+back or l3+r3 (half a second)\npause_button=" << (c.pause_buttons == 2 ? "l3+r3" : c.pause_buttons == 1 ? "start+back" : "start") << "\n# quick_save_pad: controller shortcut for save and load while playing offline: off, back+l3r3 (hold Back, click the left stick to save, the right stick to load) or back+rstick (hold Back, push the right stick left to save, right to load)\nquick_save_pad=" << (c.quick_pad == 2 ? "back+rstick" : c.quick_pad == 1 ? "back+l3r3" : "off") << "\n# save_states=1 adds Save and Load (three slots per game) to the pause menu of an offline game\nsave_states=" << c.save_states << "\n# mht_version: the Maximum Hangtime to play when both are in roms/: 1.3 (built from the source zip) or 1.03 (MAME nbamht.zip, which has the hot spots)\nmht_version=" << (c.mht_version == 1 ? "1.03" : "1.3") << "\n# the menus play the highlighted game's own music and sounds, from its ROMs\nmenu_music=" << c.menu_music << "\nmenu_sounds=" << c.menu_sounds << "\nmenu_volume=" << c.menu_volume << "\n\n[video]\n# scale: size of the window in multiples of 400x300; 0 = chosen from the screen size\nscale=" << c.scale << "\nfullscreen=" << c.fullscreen << "\n# tv_margins=1 keeps the menus 5% in from each edge, for TVs that cut the edges off\ntv_margins=" << c.tv_margins
 	  << "\n# shader: 0 sharp, 1 smooth, 2 scanlines, 3 CRT, 4 curved CRT\nshader=" << c.shader
 	  << "\n# view: original (4:3), widescreen (more of the court in play; all five games) or stretch (fills the window, distorted).\nview=" << view_shape_id(c.shape)
 	  << "\n# scaling: integer (whole multiples of the game's lines), fit (fills the height, crisp pixels), smooth (fills the height, filtered)\nscaling=" << view_scaling_id(c.scaling) << "\n# frame_time_log=1 writes how long each 120 game frames took to draw to frame_times.log in the data folder\nframe_time_log=" << c.frame_log << "\n# frame_rate: original (the game's own rate, about 54.7 frames a second), display (one game frame each screen refresh, with vsync: on a 60 Hz screen the game runs about 10% faster), smooth (with vsync, at the screen's rate, neighbouring game frames blended; same game speed). Online games always use original\nframe_rate=" << (c.frame_rate == 1 ? "display" : c.frame_rate == 2 ? "smooth" : "original") << "\n# perf_hud=1 shows the frame rate and frame times over the game (F10 switches it)\nperf_hud=" << c.perf_hud << "\n# max_view_width: the widest the Widescreen view gets: widest (as wide as the window, up to 1000 columns), 16:9 or 21:9; a wider window gets sides\nmax_view_width=" << (c.max_wide == 1 ? "16:9" : c.max_wide == 2 ? "21:9" : "widest") << "\n# side_fill: around a 4:3 picture on a wider screen: black, blur (the picture, blurred and dimmed), overlay (an image from overlays/ in the data folder)\nside_fill=" << (c.side_fill == 1 ? "blur" : c.side_fill == 2 ? "overlay" : "black") << "\noverlay=" << c.overlay << "\n# overlay_opacity: 0.1 to 1, for overlays with a transparent opening\noverlay_opacity=" << c.overlay_opacity << "\nscanline_strength=" << c.scan_strength
@@ -347,6 +348,7 @@ static void load_config(const std::string &path, config &c)
 		if (k == "language") continue;       // from older versions: the program is English only for now
 		else if (k == "news") c.news = atoi(v.c_str()) != 0;
 		else if (k == "save_states") c.save_states = atoi(v.c_str()) != 0;
+		else if (k == "mht_version") c.mht_version = v == "1.03" ? 1 : 0;
 		else if (k == "quick_save_pad") c.quick_pad = v == "back+rstick" ? 2 : v == "back+l3r3" ? 1 : 0;
 		else if (k == "pause_button") c.pause_buttons = v == "l3+r3" ? 2 : v == "start+back" ? 1 : 0;
 		else if (k == "pause_buttons") c.pause_buttons = v == "l3+r3" ? 2 : 0;   // before: start+back (the default then, which opens a Windows menu) becomes Start
@@ -2505,6 +2507,7 @@ ui::settings_state app::settings_now()
 	st.free_play = m_cfg.dips.free_play; st.four_players = m_cfg.dips.four_players; st.video_clips = m_cfg.dips.video_clips; st.country = m_cfg.dips.country;
 	st.news = m_cfg.news;
 	st.save_states = m_cfg.save_states;
+	st.mht_version = m_cfg.mht_version;
 	st.pause_buttons = m_cfg.pause_buttons;
 	st.quick_pad = m_cfg.quick_pad;
 	st.menu_music = m_cfg.menu_music; st.menu_sounds = m_cfg.menu_sounds; st.menu_volume = m_cfg.menu_volume;
@@ -2531,6 +2534,12 @@ void app::apply_settings(const ui::settings_state &want)
 	m_cfg.pause_buttons = std::clamp(want.pause_buttons, 0, 2);
 	m_cfg.quick_pad = std::clamp(want.quick_pad, 0, 2);
 	m_cfg.save_states = want.save_states;
+	if (want.mht_version != had.mht_version)
+	{
+		m_cfg.mht_version = std::clamp(want.mht_version, 0, 1);
+		m_cat->set_mht_version(m_cfg.mht_version);
+		rescan_roms(0);                    // menus and art from the chosen program
+	}
 	m_cfg.menu_music = want.menu_music; m_cfg.menu_sounds = want.menu_sounds; m_cfg.menu_volume = std::clamp(want.menu_volume, 0.0f, 1.0f);
 	m_cfg.tv_margins = want.tv_margins;
 	m_cfg.frame_log = want.frame_log;
@@ -4149,6 +4158,7 @@ int app::run()
 	if (!m_cfg.touch_layout.empty()) m_touch.layout.load(m_cfg.touch_layout);   // the saved places (R7.3); defaults otherwise
 	if (m_cfg.news) m_news.start();          // background; the menu never waits for it
 	m_cat = std::make_unique<game_catalog>(m_base);
+	m_cat->set_mht_version(m_cfg.mht_version);
 	m_mods.scan(path_join(m_base, "mods"), path_join(m_base, "mods.ini"));
 	m_profiles.init(m_base);
 

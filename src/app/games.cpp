@@ -150,6 +150,13 @@ static bool build_snd(rom_pool &p, uint32_t prog_crc, tunit_roms &r)
 	return true;
 }
 static const prog_version &mht13 = mht_versions[0];
+// the Maximum Hangtime program to use: the one chosen in the settings (0 = 1.3, 1 = 1.03)
+// when its ROMs are there, otherwise the first one found
+static const prog_version *find_mht(rom_pool &p, int pref)
+{
+	if (pref == 1 && have(p, mht_versions[1].u54) && have(p, mht_versions[1].u63)) return &mht_versions[1];
+	return find_version(p, mht_versions);
+}
 
 static bool wolf_gfx_ok(rom_pool &p)
 {
@@ -200,7 +207,7 @@ bool game_catalog::from_roms(const game_info &g, std::string &why)
 	bool ht = id == "nbahangt";
 	if (ht || id == "nbamht")
 	{
-		const prog_version *v = ht ? find_version(p, ht_versions) : find_version(p, mht_versions);
+		const prog_version *v = ht ? find_version(p, ht_versions) : find_mht(p, m_mht_version);
 		bool rest = wolf_gfx_ok(p) && have_all(p, ht_dcs, 4);
 		if (v && rest) return true;
 		// pre-built 1.3 with its own gfx.bin: music/speech come from nbahangt.zip when it is there
@@ -296,7 +303,7 @@ bool game_catalog::art_roms(const game_info &g, rom_art::roms &out)
 	std::vector<u8> lo, hi;
 	if (out.wolf)
 	{
-		const prog_version *v = id == "nbahangt" ? find_version(p, ht_versions) : find_version(p, mht_versions);
+		const prog_version *v = id == "nbahangt" ? find_version(p, ht_versions) : find_mht(p, m_mht_version);
 		if (v && load_desc(p, v->u54, lo, err) && load_desc(p, v->u63, hi, err) &&
 			((wolf_gfx_ok(p) && load_wolf_gfx(p, out.gfx, err)) || build_gfx(p, v->u54.crc, wolf_gfx_size, out.gfx)))
 		{
@@ -387,7 +394,7 @@ std::unique_ptr<arcade_machine> game_catalog::create(const game_info &g, std::st
 	}
 	if (wolf)
 	{
-		const prog_version *v = id == "nbahangt" ? find_version(p, ht_versions) : find_version(p, mht_versions);
+		const prog_version *v = id == "nbahangt" ? find_version(p, ht_versions) : find_mht(p, m_mht_version);
 		wunit_roms r;
 		if (!load_desc(p, v->u54, lo, err) || !load_desc(p, v->u63, hi, err)) return nullptr;
 		interleave(lo, hi, r.program);
