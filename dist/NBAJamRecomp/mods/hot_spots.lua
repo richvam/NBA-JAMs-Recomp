@@ -47,7 +47,7 @@ function on_load()
   hc = clr and HOTSPOT_COUNT or nil
   if not (has and gs and objs and procs and wx and wy) then
     gs = nil
-    nba.log("hot_spots: this revision has no hot spots (Maximum Hangtime 1.03 only)")
+    nba.log("hot_spots: this revision has no hot spots (Maximum Hangtime 1.03 only: Settings > Game > Version)")
   end
 end
 
