@@ -13,6 +13,7 @@ README.txt 42d6dbe00be29d52
 README.txt 44ffcdea7ff168f7
 README.txt 5a403d36c554bb8b
 README.txt 65c43f67fb5bb296
+README.txt 67b486b44fa0bda8
 README.txt 710e7b858633ddb7
 README.txt 763fd98b45d2e721
 README.txt 8603be37995d2dc6
@@ -57,6 +58,8 @@ handicap.lua 148807c8cbd81c3f
 handicap.lua 76324281182e6010
 handicap.lua 8a80ee40043f9a4d
 hitboxes.lua 71e3470a1f779aa5
+hot_spots.lua 401f03a8b5d04c6d
+hot_spots.lua cb6ae877b52f919e
 lib/aoop.lua 1d545b8b8d790241
 lib/aoop.lua 1e833bb31cbd5848
 lib/aoop.lua 8a3bff5423c17115
