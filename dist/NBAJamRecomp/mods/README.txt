@@ -31,6 +31,7 @@ nothing in an online game (it says so in the log); all the others run online too
   full_game.lua      all five                a started game is paid through all four quarters.
   handicap.lua       all five                a head start in points for a side.
   hitboxes.lua       T.E., SE                the game's collision boxes on the overlay.
+  hot_spots.lua      Max. Hangtime 1.03      each player's hidden hot spot on the court.
   no_select_timer.lua all five                no countdown on team select (and initials).
   operator_settings.lua T.E., SE                the service menu adjustments, as options.
   panel_info.lua     all five                second screen: box score (not 1993), clock.

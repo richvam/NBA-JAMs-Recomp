@@ -1,0 +1,15 @@
+# dist/NBAJamRecomp/mods/hot_spots.lua during play (PLAY=1) on Maximum Hangtime 1.03, where the
+# game has hot spots, and on 1.3, which has none (the script must stay off there). The spots
+# were checked by eye in screenshots (APP= with the MAME nbamht.zip), with a marker drawn at
+# each player's feet by the same projection.
+script dist/NBAJamRecomp/mods/hot_spots.lua
+game nbamht:nbamht103 nbamht
+frames 8001
+env PLAY=1
+env SHOT=8000:/dev/null
+run players=15 holder=0 count=1
+nolog error
+rom=nbamht103: nolog no hot spots
+rom=nbamht103: once picture with
+rom=nbamht: once no hot spots
+rom=nbamht: once picture with 0 draws
