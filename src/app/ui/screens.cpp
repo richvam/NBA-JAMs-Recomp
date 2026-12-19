@@ -553,7 +553,7 @@ screen make_lobby(const lobby_state &st)
 	who.r = { 0.0f, 0.0f, 1.0f, 0.38f };
 	panel acts;
 	acts.r = { 0.0f, 0.4f, 0.5f, 0.6f };
-	if (st.host) acts.items = { slider(lb_delay, "Delay", float(st.delay), 1, 10, 1), button(lb_start, "Start the game"), button(lb_invite, "Let a player in"),
+	if (st.host) acts.items = { slider(lb_delay, "Delay", float(st.delay), 1, 10, 1), toggle(lb_rollback, "Rollback", st.rollback), button(lb_start, "Start the game"), button(lb_invite, "Let a player in"),
 	                            button(lb_copy, "Copy my code"), button(lb_leave, "Close the game") };
 	else acts.items = { button(lb_copy, "Copy my code"), button(lb_leave, "Leave") };
 	panel info;
@@ -562,7 +562,7 @@ screen make_lobby(const lobby_state &st)
 	t.panels = { who, acts, info };
 	s.tabs = { t };
 	s.cur_panel = 1;
-	if (st.host) s.tabs[0].panels[1].focus = 1;         // on Start
+	if (st.host) s.tabs[0].panels[1].focus = 2;         // on Start (after Delay and Rollback)
 	s.fix_focus();
 	update_lobby(s, st);
 	return s;
@@ -582,9 +582,11 @@ void update_lobby(screen &s, const lobby_state &st)
 		if (st.inviting) w.push_back(label("Letting in " + std::to_string(st.inviting) + (st.inviting == 1 ? " player" : " players") + " by code..."));
 		if (st.players.size() < 2) { w.push_back(label("")); add_text(w, "Nobody has joined yet. You can start alone to try it.", int(s.panel_rect(0).w) - 30, 3); }
 		if (item *d = s.find(lb_delay)) d->value = float(std::clamp(st.delay, 1, 10));
+		if (item *rb = s.find(lb_rollback)) rb->on = st.rollback;
 		i.push_back(header("GAME"));
 		add_text(i, st.game, px, 2);
 		add_text(i, "Lua mods: " + (st.mods.empty() ? std::string("none") : st.mods), px, 3);
+		add_text(i, st.rollback ? (st.mods.empty() ? "Netcode: rollback (the delay is the input lag; the rest is hidden)" : "Netcode: lockstep (rollback needs Lua mods off)") : "Netcode: lockstep", px, 3);
 		i.push_back(header("TELL THE OTHERS"));
 		i.push_back(label("Code: " + (st.code.empty() ? std::string("none") : st.code)));
 		add_text(i, st.code_note, px, 3);

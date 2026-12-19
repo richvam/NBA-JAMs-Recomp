@@ -180,6 +180,7 @@ struct lobby_state
 	std::string game;
 	std::vector<std::string> local_ips;
 	int port = 7845, delay = 4;
+	bool rollback = false;               // N9.2: the host's choice of netcode for this table
 	struct player { std::string name, status; };
 	std::vector<player> players;         // host: one per player, the host first
 	std::string address;                 // joining: the host's address
@@ -197,7 +198,7 @@ struct lobby_state
 	std::vector<player> links;
 };
 
-enum lobby_id { lb_start = 1, lb_delay, lb_leave, lb_invite, lb_copy };
+enum lobby_id { lb_start = 1, lb_delay, lb_leave, lb_invite, lb_copy, lb_rollback };
 
 screen make_lobby(const lobby_state &st);
 void update_lobby(screen &s, const lobby_state &st);

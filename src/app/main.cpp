@@ -19,6 +19,7 @@
 #include "touch_pad.h"
 #include "panel.h"
 #include "netplay.h"
+#include "rollback.h"
 #include "nat.h"
 #include "mods.h"
 #include "state_file.h"
@@ -262,6 +263,7 @@ struct config
 	int mht_version = 0;          // Maximum Hangtime when both are in roms/: 0 = 1.3, 1 = 1.03
 	int net_port = 7845;
 	int net_delay = 4;
+	bool net_rollback = false;    // N9.2: host tables with rollback instead of lockstep
 	std::string net_host;
 	std::string net_name;         // the nickname the other players see online
 	std::vector<std::string> net_recent;   // hosts joined before, the last one first (U4.2)
@@ -313,7 +315,7 @@ static void save_config(const std::string &path, config &c)
 	  << "\n\n[screens]\n# dual_screen (Android with two screens): auto (the game on the larger screen), this (the screen the app opens on), other, off (one screen only)\ndual_screen=" << (c.dual_screen == 1 ? "this" : c.dual_screen == 2 ? "other" : c.dual_screen == 3 ? "off" : "auto")
 	  << "\n# where each control is (x,y as fractions of the window: stick, shoot, pass, turbo, start, coin), then size and opacity\ntouch_layout=" << c.touch_layout
 	  << "\n\n[audio]\nvolume=" << c.volume
-	  << "\n\n[network]\nport=" << c.net_port << "\ninput_delay=" << c.net_delay << "\nupnp=" << c.net_upnp << "\nstun=" << c.net_stun << "\nstun_server=" << c.net_stun_server << "\n# nickname: what the other players see you as online (up to 16 characters)\nnickname=" << c.net_name << "\nlast_host=" << c.net_host << "\nrecent_hosts=" << [&] { std::string r; for (auto &h : c.net_recent) r += (r.empty() ? "" : ",") + h; return r; }()
+	  << "\n\n[network]\nport=" << c.net_port << "\ninput_delay=" << c.net_delay << "\n# lockstep or rollback (when hosting)\nnetcode=" << (c.net_rollback ? "rollback" : "lockstep") << "\nupnp=" << c.net_upnp << "\nstun=" << c.net_stun << "\nstun_server=" << c.net_stun_server << "\n# nickname: what the other players see you as online (up to 16 characters)\nnickname=" << c.net_name << "\nlast_host=" << c.net_host << "\nrecent_hosts=" << [&] { std::string r; for (auto &h : c.net_recent) r += (r.empty() ? "" : ",") + h; return r; }()
 	  << "\n\n[dips]\nfree_play=" << c.dips.free_play << "\nfour_players=" << c.dips.four_players
 	  << "\ncountry=" << c.dips.country << "\nvideo_clips=" << c.dips.video_clips
 	  << "\n\n[controllers]\n# profile of each player's pad (files in controller_profiles/, edit them in the Controls menu)\n";
@@ -382,6 +384,7 @@ static void load_config(const std::string &path, config &c)
 		else if (k == "opengl") c.use_opengl = atoi(v.c_str()) != 0;
 		else if (k == "port") c.net_port = std::clamp(atoi(v.c_str()), 1024, 65535);
 		else if (k == "input_delay") c.net_delay = std::clamp(atoi(v.c_str()), 1, 10);
+		else if (k == "netcode") c.net_rollback = v == "rollback";
 		else if (k == "last_host") c.net_host = v;
 		else if (k == "upnp") c.net_upnp = atoi(v.c_str()) != 0;
 		else if (k == "stun") c.net_stun = atoi(v.c_str()) != 0;
@@ -746,6 +749,27 @@ private:
 	void kbd_open(ui::layout l, const std::string &title, const std::string &start, size_t max_len);
 	int kbd_step();                    // 0 still typing, 1 OK, 2 cancelled
 	bool m_net_game = false;           // current game runs under netplay
+	// N9.2: rollback. The machine as rollback_sync sees it: frames run again drop their sound.
+	struct rb_machine : rollback_game
+	{
+		arcade_machine *m = nullptr;
+		std::vector<float> dropped;
+		bool save(std::vector<u8> &out) override { return m->save_state_to(out); }
+		bool load(const std::vector<u8> &in) override { return m->load_state(in); }
+		void advance(u64 in, bool resim) override
+		{
+			cabinet_inputs ci{};
+			for (int s = 0; s < 4; s++) net_unpack_input(u16(in >> (16 * s)), ci.p[s]);
+			m->set_inputs(ci);
+			m->run_frame();
+			if (resim) m->take_audio(dropped);
+		}
+		u32 hash() override { return m->state_hash(); }
+	} m_rb_game;
+	rollback_sync m_rb;
+	bool m_rb_on = false;              // m_rb started for the current online game
+	u32 m_rb_tick = 0;
+	bool step_rollback(const cabinet_inputs &local);
 	std::vector<std::string> m_local_ips;
 	net_addr m_local6;                        // this computer's public IPv6 address, if it has one (N2.2)
 };
@@ -1602,7 +1626,7 @@ void app::panel_tick()
 			for (const netplay::link_info &l : m_net.links())
 				m_panel_online.push_back(m_net.name_of(l.slot) + ": " + std::to_string(l.ping) + " ms" + (l.jitter > 4 ? " (+/-" + std::to_string(l.jitter) + ")" : "") + (l.relayed ? ", relayed" : ""));
 			if (m_net.links().empty() && !host) m_panel_online.push_back("Ping: " + std::to_string(m_net.ping_ms()) + " ms");
-			m_panel_online.push_back("Players: " + std::to_string(m_net.players()) + "   Input delay: " + std::to_string(m_net.delay()) + " frames");
+			m_panel_online.push_back("Players: " + std::to_string(m_net.players()) + "   Input delay: " + std::to_string(m_net.delay()) + " frames   Netcode: " + netplay::netcode_name(m_net.code()));
 			if (m_net.desynced()) m_panel_online.push_back("DESYNC: restart the online game");
 		}
 	}
@@ -3286,6 +3310,7 @@ void app::net_lobby_frame()
 		st.local_ips = m_local_ips;
 		st.port = m_cfg.net_port;
 		st.delay = m_cfg.net_delay;
+		st.rollback = m_cfg.net_rollback;
 		st.address = m_cfg.net_host;
 		st.slot = m_net.local_slot();
 		st.ping = m_net.ping_ms();
@@ -3369,15 +3394,21 @@ void app::net_lobby_frame()
 		if (r.what == ui::result::activated && r.id == ui::lb_start) start = true;
 		if (r.what == ui::result::changed && r.id == ui::lb_delay)
 			if (const ui::item *it = m_lobby_scr.find(r.id)) m_cfg.net_delay = std::clamp(int(it->value + 0.5f), 1, 10);
+		if (r.what == ui::result::changed && r.id == ui::lb_rollback)
+			if (const ui::item *it = m_lobby_scr.find(r.id)) { m_cfg.net_rollback = it->on; save_config(m_cfgpath, m_cfg); }
 	}
 
 	if (host && start)
 	{
 		m_net_game = true;
+		m_rb_on = false;
 		if (!start_game(m_sel)) { m_net_game = false; m_net.stop(); m_screen = screen::net_menu; return; }
-		m_net.host_start(g.id, m_mach->fingerprint(), m_cfg.dips, m_mach->nvram(), m_cfg.net_delay, m_mods.net_description(g.id));
+		// rollback runs frames again, which Lua mods are not written for: with mods on, lockstep
+		const std::string mods = m_mods.net_description(g.id);
+		const netplay::netcode code = m_cfg.net_rollback && mods.empty() ? netplay::netcode::rollback : netplay::netcode::lockstep;
+		m_net.host_start(g.id, m_mach->fingerprint(), m_cfg.dips, m_mach->nvram(), m_cfg.net_delay, mods, code);
 		message("Online game: " + std::to_string(m_net.players()) + " players", 3000);
-		SDL_Log("online: game started, %d players, delay %d, connection %s", m_net.players(), m_cfg.net_delay, netplay::conn_name(m_net.connection(false)));
+		SDL_Log("online: game started, %d players, delay %d, %s, connection %s", m_net.players(), m_cfg.net_delay, netplay::netcode_name(code), netplay::conn_name(m_net.connection(false)));
 		return;
 	}
 	if (!host && m_net.start_received())
@@ -3393,6 +3424,7 @@ void app::net_lobby_frame()
 		if (why.empty())
 		{
 			m_net_game = true;
+			m_rb_on = false;
 			if (!start_game(idx, true)) why = "the game could not be loaded";
 			else if (m_mach->fingerprint() != m_net.start_fingerprint()) why = "your ROMs (or Lua mods) are not the same as the host's";
 		}
@@ -3421,6 +3453,53 @@ void app::net_lobby_frame()
 	ui_show(m_lobby_scr);
 }
 
+// N9.2: one display frame under rollback. Every input the network has brought goes to the
+// rollback, which corrects what it guessed wrong (loading a state and running the frames
+// again) and runs the next frame with guesses for what has not come yet; this computer's
+// input is sampled `delay` frames ahead, as in lockstep, and sent at once. netplay then
+// counts the frames that are confirmed, with the hash of their final run (desync check).
+bool app::step_rollback(const cabinet_inputs &local)
+{
+	if (m_net.stage() != netplay::phase::running) return false;   // a player waits for the host's first frames
+	const int n = m_net.players(), me = m_net.local_slot(), delay = m_net.delay();
+	m_rb_game.m = m_mach.get();
+	if (!m_rb_on)
+	{
+		m_rb.start(n, me, rollback_sync::MAX_PREDICT, 0);
+		for (int s = 0; s < n; s++) for (int f = 0; f < delay; f++) m_rb.set_input(s, u32(f), 0);
+		m_rb_on = true;
+		m_rb_tick = 0;
+	}
+	u16 v;
+	for (u32 f = m_rb.confirmed(); f < m_rb.confirmed() + u32(rollback_sync::RING) - 4; f++)
+		for (int s = 0; s < n; s++)
+			if (!m_rb.has_input(s, f) && m_net.slot_input(s, f, v)) m_rb.set_input(s, f, v);
+	// GGPO's time sync: a computer ahead of the others lets a frame pass now and then
+	const int half = int(std::lround(m_net.rtt_ms() / 2.0 * m_mach->refresh_hz() / 1000.0));
+	const bool wait = m_rb.frame_advantage(half) >= 2 && (++m_rb_tick & 1);
+	bool ran = false;
+	if (wait) m_rb.correct(m_rb_game);
+	else
+	{
+		const u32 tf = m_rb.head() + u32(delay);
+		if (!m_rb.has_input(me, tf))
+		{
+			m_net.set_local_input(tf, local.p[0]);
+			m_rb.set_input(me, tf, net_pack_input(local.p[0]));
+		}
+		ran = m_rb.advance(m_rb_game);
+	}
+	m_net.flush();
+	while (m_net.frame() < m_rb.confirmed() && m_net.can_run())
+	{
+		const u32 f = m_net.frame();
+		if (m_net.merged_input(f) != m_rb.used_inputs(f) && !m_net.desynced())
+			SDL_Log("online: rollback ran frame %u with other inputs than the merged ones", f);
+		m_net.frame_done(m_rb.hash_of(f));
+	}
+	return ran;
+}
+
 // One frame of the game, when it is due. menu_open: the pause menu is up, so offline nothing
 // runs and online this computer sends neutral inputs.
 bool app::step_game(bool menu_open)
@@ -3430,7 +3509,9 @@ bool app::step_game(bool menu_open)
 	{
 		m_net.poll();
 		if (!m_net.active()) { stop_game(); return false; }
-		if (m_net.can_run())
+		if (m_net.code() == netplay::netcode::rollback)
+			ran = step_rollback(menu_open ? menu_inputs() : gather_inputs());
+		else if (m_net.can_run())
 		{
 			cabinet_inputs local = menu_open ? menu_inputs() : gather_inputs();
 			if (!menu_open) m_mods.apply_presses(local, m_net.local_slot());   // nba.press (1.6), sent like the pad
