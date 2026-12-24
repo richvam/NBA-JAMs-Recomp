@@ -603,6 +603,17 @@ end
 			bool same = true;
 			for (int y = 0; y < 60; y++) for (int x = 0; x < 400; x++) same = same && narrow.px[size_t(y * 400 + x)] == wide.px[size_t(y * 534 + x + 67)];
 			CHECK(same, "draw: in a wider picture all of it moves with the 4:3 picture in its middle");
+			std::vector<mod_draw> world(2);
+			world[0].type = world[1].type = mod_draw::line;
+			world[0].x = world[0].x2 = 200; world[0].y2 = 10; world[0].depth = 1.0f; world[0].depth2 = 1.5f; world[0].age = 1;
+			world[1].x = world[1].x2 = 300; world[1].y2 = 10; world[1].age = 2;
+			canvas a1(534, 20), a2(534, 20);
+			a1.fill(0, 0, 534, 20, 0xff000000u); a2.fill(0, 0, 534, 20, 0xff000000u);
+			draw_mod_overlay(a1, world, 67, 1, -40);
+			draw_mod_overlay(a2, world, 67, 2, -40);
+			auto lit = [](const canvas &c, int x, int y) { return c.px[size_t(y) * 534 + size_t(x)] == 0xffffffffu; };
+			CHECK(lit(a1, 307, 0) && lit(a1, 327, 10) && !lit(a1, 267, 0) && !lit(a1, 367, 0), "draw: with a depth, each end moves with the wide view's camera");
+			CHECK(lit(a2, 367, 0) && lit(a2, 367, 10) && !lit(a2, 307, 0), "draw: nba.picture: a drawing is only on a picture of its age; without a depth it stays");
 		}
 		auto at = [&](int x, int y) { return cv.px[size_t(y) * 64 + size_t(x)]; };
 		bool pix = at(1, 2) == 0xff00ff00u && at(30, 41) == 0xff00ff00u && at(5, 5) != 0xff000000u && at(5, 5) != 0xff00ff00u && at(9, 4) == 0xffffffffu && at(0, 0) == 0xffffffffu;

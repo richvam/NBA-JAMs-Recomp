@@ -82,6 +82,7 @@ void wide_view::frame_start()
 		m_done_ff = m_floor_full;
 		m_done_own = m_own;
 		m_frames++;
+		if (m_clock) m_done_at = m_clock();
 	}
 	m_started = true;
 	std::fill(m_work.begin(), m_work.end(), 0);

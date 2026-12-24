@@ -578,6 +578,7 @@ private:
 	// the frame rate setting: the game's last two pictures (before any overlay), for blending
 	std::vector<u32> m_pic[2];
 	int m_pic_cur = 0, m_pic_w = 0, m_pic_h = 0;
+	int m_pic_age = 2, m_pic_pan = 0; // the newest: for draw_mod_overlay
 	bool m_pic_pair = false;           // both pictures are there and the same size
 	void keep_picture();
 	int m_vsync = -1;                  // as last set: -1 not yet, 0 off, 1 on
@@ -2167,6 +2168,7 @@ void app::update_wide()
 	const wide_game *wg = m_cur_game >= 0 ? wide_game_for(game_list()[size_t(m_cur_game)].id) : nullptr;
 	if (!wg) { m_wide_possible = false; return; }
 	m_wide = std::make_unique<wide_view>(*m_mach, ws, cols, *wg);
+	m_wide->set_clock([this] { return m_mods.frame_count(); });
 }
 
 // from: a replay to be watched; it gives the game what the recorded one started with
@@ -3685,6 +3687,9 @@ void app::keep_picture()
 	std::vector<u32> &px = m_pic[m_pic_cur];
 	px.assign(size_t(w) * h, 0xff000000u);
 	m_pic_w = w; m_pic_h = h;
+	// the wide picture: 1 frame old, 2 when the game left out drawing in the last one
+	m_pic_age = m_presenting_wide && m_mods.frame_count() - m_wide->done_at() <= 1 ? 1 : 2;
+	m_pic_pan = m_presenting_wide ? m_wide->render_centre() - m_wide->game_centre() : 0;
 	if (m_presenting_wide)
 	{
 		const u32 *pens = m_mach->pens();
@@ -3732,7 +3737,7 @@ bool app::game_frame(int steps, float blend)
 	else
 		std::memcpy(cv.px.data(), cur.data(), size_t(w) * h * 4);
 	if (m_shot) save_screenshot(cur.data(), w, h);         // the game picture, without the overlay
-	draw_mod_overlay(cv, m_mods.draws(), (cv.w - 400) / 2);                  // nba.text / rect / line (1.6)
+	draw_mod_overlay(cv, m_mods.draws(), (cv.w - 400) / 2, m_pic_age, m_pic_pan);   // nba.text / rect / line (1.6)
 	draw_overlay(cv);
 	present(cv.px.data(), w, h, true);
 	return ran;

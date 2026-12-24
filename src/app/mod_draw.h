@@ -1,12 +1,17 @@
 // mod_draw.h - draws the Lua mods' overlay (nba.text, nba.rect, nba.line; roadmap 1.6) on the
 // frontend overlay canvas, which has the game's own size, so game-screen pixels map 1:1. The
 // scripts count from the left edge of the 4:3 picture; left: where that is in a wider one.
+// age: how many frames the picture is behind the memory a script reads in on_frame: 2 for the
+// board's own, 1 for the wide view's, which is taken before it is scanned out (2 when the game
+// did not draw in the last frame). pan: how far the
+// wide view's camera is to the right of the game's (it stops earlier at the ends of the court).
 #pragma once
 #include "mods.h"
 #include "ui/canvas.h"
+#include <cmath>
 #include <cstdlib>
 
-inline void draw_mod_overlay(canvas &cv, const std::vector<mod_draw> &list, int left = 0)
+inline void draw_mod_overlay(canvas &cv, const std::vector<mod_draw> &list, int left = 0, int age = 2, int pan = 0)
 {
 	auto plot = [&](int x, int y, u32 c) {
 		if (x < 0 || y < 0 || x >= cv.w || y >= cv.h) return;
@@ -16,8 +21,9 @@ inline void draw_mod_overlay(canvas &cv, const std::vector<mod_draw> &list, int 
 	};
 	for (mod_draw d : list)
 	{
-		d.x += left;
-		if (d.type == mod_draw::line) d.x2 += left;
+		if (d.age && d.age != age) continue;
+		d.x += left - int(std::lround(double(d.depth) * pan));
+		if (d.type == mod_draw::line) d.x2 += left - int(std::lround(double(d.depth2) * pan));
 		int a = int(d.color >> 24);
 		switch (d.type)
 		{

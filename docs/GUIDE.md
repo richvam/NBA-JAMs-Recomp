@@ -190,9 +190,10 @@ one team share their side.
 **Lua mods.** The Replays screen lists the mods a replay was recorded with. It always plays with
 exactly those and their options. If one is missing or is another version, it says so and the
 replay cannot be watched, because the game would go another way. Under **Also show** are mods
-that only draw, such as Hitboxes (Tournament Edition and Special Edition only): switch them on
-there, or in the menu while watching, even if they were off in the game. They cannot change
-the replay. They start afresh when you go back.
+that only draw, such as Hitboxes (Tournament Edition and Special Edition) or Hitboxes
+(Hangtime) (NBA Hangtime and Maximum Hangtime): switch them on there, or in the menu while
+watching, even if they were off in the game. They cannot change the replay. They start afresh
+when you go back.
 
 **Take over** ends the replay and puts you in the game at that moment, offline. What you play
 is saved as a new replay, with everything that led up to it.
@@ -410,6 +411,7 @@ Included:
 | `stats_export.lua` | T.E. and SE: when a game ends, adds its box score to `stats/<game>_box.csv` (one row per player: teams, score, points, shots, threes, dunks, free throws, rebounds, assists, steals, blocks, human or CPU) and `stats/<game>_games.jsonl` (one JSON line per game). |
 | `cpu_vs_cpu.lua` | Every game: starts whole games between two computer teams, for watching. From attract mode it starts a game, picks a random team (not on NBA JAM 1993), and lets the computer play all four players through four quarters; then the next game starts, or attract mode comes back. "Label players: CPU" shows CPU VS CPU in play, and on Hangtime and Maximum Hangtime keeps the drones' tags from showing player 1. Turn it off to play yourself. |
 | `hitboxes.lua` | T.E. and SE, during play: draws what the game tests on the overlay. Each player's body box (blue team 1, red team 2) with its depth on the floor, the ball reach used for steals and blocks (filled while a steal or block is on), the push reach while a push is on, the ball and the rims. Each layer can be turned off. |
+| `hitboxes_hangtime.lua` | NBA Hangtime and Maximum Hangtime, during play: the same boxes as `hitboxes.lua`, from Hangtime's own collision tests: body boxes, ball reach (filled while a steal or block is on), push reach, the ball and the rims. Each layer can be turned off. |
 | `auto_initials.lua` | T.E. and SE: when a player joins, enters the initials and birthday set in the options with that player's controls, so the saved record loads without typing. Choose the players it enters for. |
 | `random_matchup.lua` | T.E. and SE: on team select, picks a random team and pair of players for the players, the computer or both. Teams can be left out one by one. |
 | `sound_options.lua` | T.E. and SE: turns the music during play, or the announcer, off, from the next game. The referee's whistle and the tunes between quarters stay. |

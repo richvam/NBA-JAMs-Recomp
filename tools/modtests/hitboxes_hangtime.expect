@@ -1,0 +1,15 @@
+# dist/NBAJamRecomp/mods/hitboxes_hangtime.lua during play (PLAY=1) on both revisions of NBA
+# Hangtime and of Maximum Hangtime, and with its layers turned off. The boxes were checked by
+# eye against the players, the ball and the rims in screenshots (APP= with the real ROMs).
+script dist/NBAJamRecomp/mods/hitboxes_hangtime.lua
+game nbahangt nbahangt:nbahangt13 nbamht nbamht:nbamht103
+frames 8001
+env PLAY=1
+env SHOT=8000:/dev/null
+run body=1 reach=1 ball=1
+run body=0 reach=0 ball=0
+nolog error
+nolog not available
+once picture with
+body=1: nolog picture with 0 draws
+body=0: once picture with 0 draws
