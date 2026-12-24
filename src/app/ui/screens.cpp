@@ -880,9 +880,9 @@ screen make_watch(const watch_state &st)
 #ifdef __ANDROID__
 	say("TOUCH", { "Middle: pause", "Sides: 5 s back or on" });
 #else
-	say("KEYBOARD", { "Space: pause", "Left/Right: 5 s", "with Shift: 30 s", "Up/Down: speed", ", and . : 1 frame", "T: take over", "H: hide the controls" });
+	say("KEYBOARD", { "Space: pause", "Left/Right: 5 s", "with Shift: 30 s", "Up/Down: speed", ", and . : 1 frame", "T: take over", "H: hide the bar" });
 #endif
-	say("CONTROLLER", { "A: pause", "Left/Right: 5 s", "Up/Down: speed", "LB/RB: 1 frame", "Y: take over", "Start: this menu", "Back: hide controls" });
+	say("CONTROLLER", { "A: pause", "Left/Right: 5 s", "Up/Down: speed", "LB/RB: 1 frame", "Y: take over", "Start: this menu", "Back: hide the bar" });
 	t.panels = { p, help };
 	s.tabs = { t };
 	s.fix_focus();
