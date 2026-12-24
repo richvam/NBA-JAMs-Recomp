@@ -1033,6 +1033,13 @@ Opus designs the room protocol; Sonnet builds the screens on the Part 2 toolkit.
 | N5.3 | Sonnet | Spectator screen: score bug, who is in which seat, "watching" count, cycle between tables, "next game" seat request, optional delay increase for streamers. | Screenshots; controller-only |
 | N5.4 | Sonnet | **Replays:** a finished game is saved as its starting state plus inputs; watch later, with pause and fast forward. Tied to the exact ROM and script set. | Replay of a full game ends with the recorded final hash |
 
+**Status:** N5.4 is done in a different way from the task: the owner asked for files that hold
+only inputs, to export and import. A replay (`src/app/replay.cpp`) is the NVRAM and switches at
+power-on, the mods and their options, a random seed, what mods read from outside the game, and
+the inputs of every frame, with a state hash every 300 frames. It is played from power-on, so
+it is not tied to a program version as a save state is. Seeking uses save states kept in memory
+while watching. N5.1 to N5.3 are not started.
+
 ## Phase N6: chat
 
 | ID | Model | Task | Check |

@@ -27,10 +27,10 @@ screen make_picker(const picker_state &st)
 	// R7.2: the system file picker brings ROMs in (files, or a whole folder)
 	menu.items = { button(pk_online, "Online game"), button(pk_settings, "Settings"), button(pk_mods, "Lua mods"), button(pk_controls, "Controls"),
 	               button(pk_news, "News"), button(pk_about, "About"), button(pk_romdir, "Add ROMs"), button(pk_romtree, "Add a ROM folder"),
-	               button(pk_rescan, "Look for ROMs again"), button(pk_quit, "Quit") };
+	               button(pk_rescan, "Look for ROMs again"), button(pk_replays, "Replays"), button(pk_quit, "Quit") };
 #else
 	menu.items = { button(pk_online, "Online game"), button(pk_settings, "Settings"), button(pk_mods, "Lua mods"), button(pk_controls, "Controls"),
-	               button(pk_news, "News"), button(pk_about, "About"), button(pk_romdir, "Open my ROM folder"), button(pk_rescan, "Look for ROMs again"), button(pk_quit, "Quit") };
+	               button(pk_news, "News"), button(pk_about, "About"), button(pk_romdir, "Open my ROM folder"), button(pk_rescan, "Look for ROMs again"), button(pk_replays, "Replays"), button(pk_quit, "Quit") };
 #endif
 	panel info;
 	info.r = { 0.52f, 0.0f, 0.48f, 1.0f };
@@ -782,6 +782,319 @@ screen make_news(const news_state &st)
 
 namespace ui
 {
+
+// ---------------------------------------------------------------- Replays (N5.4)
+screen make_replays(const replays_state &st)
+{
+	screen s;
+	s.title = "REPLAYS";
+	tab t;
+	t.name = "Recorded games";
+	panel list;
+	list.title = "Newest first";
+	list.r = { 0.0f, 0.0f, 0.56f, 0.86f };
+	for (size_t i = 0; i < st.rows.size(); i++) list.items.push_back(button(int(rp_item0 + i), st.rows[i].game, st.rows[i].when_short));
+	if (st.rows.empty()) add_text(list.items, "No replays yet. Every game you play for more than ten seconds is kept here when you quit it.", int(screen::kW * 0.56f) - 46);
+	panel tools;
+	tools.r = { 0.0f, 0.89f, 0.56f, 0.11f };
+	tools.items = { button(rp_import, "Import a replay") };
+	panel page;
+	page.r = { 0.58f, 0.0f, 0.42f, 1.0f };
+	t.panels = { list, tools, page };
+	s.tabs = { t };
+	s.fix_focus();
+	update_replays(s, st, 0);
+	return s;
+}
+
+int replays_index(const screen &s, int last)
+{
+	const item *f = s.focused();
+	return s.cur_panel == 0 && f && f->id >= rp_item0 && f->id < rp_import ? f->id - rp_item0 : last;
+}
+
+void update_replays(screen &s, const replays_state &st, int sel)
+{
+	if (s.tabs.empty() || s.tabs[0].panels.size() < 3) return;
+	for (size_t i = 0; i < st.rows.size(); i++)
+		if (item *it = s.find(int(rp_item0 + i))) it->dim = !st.rows[i].why.empty();
+	panel &page = s.tabs[0].panels[2];
+	page.items.clear();
+	if (st.rows.empty()) { s.fix_focus(); return; }
+	const replays_state::row &r = st.rows[size_t(std::clamp(sel, 0, int(st.rows.size()) - 1))];
+	const int px = int(s.panel_rect(2).w) - 30;
+	page.title = r.imported ? "Imported replay" : "Your game";
+	page.items = { button(rp_watch, "Watch"), button(rp_export, "Export"), button(rp_delete, "Delete"), header("") };
+	page.items[0].disabled = !r.why.empty();
+	add_text(page.items, r.game, px, 2);
+	add_text(page.items, r.when, px, 1);
+	add_text(page.items, "Length " + r.length, px, 1);
+	if (!r.players.empty()) add_text(page.items, r.players, px, 1);
+	add_text(page.items, "Version " + r.version, px, 2);
+	if (!r.why.empty()) { page.items.push_back(header("CANNOT BE WATCHED")); add_text(page.items, r.why, px, 5); }
+	if (!r.mods.empty())
+	{
+		page.items.push_back(header("LUA MODS"));
+		for (const std::string &m : r.mods) add_text(page.items, m, px, 1);
+	}
+	s.fix_focus();
+}
+
+const std::vector<std::string> &watch_speeds()
+{
+	static const std::vector<std::string> n = { "x1/4", "x1/2", "x1", "x2", "x4", "x8" };
+	return n;
+}
+
+std::string clock_text(int s)
+{
+	char b[32];
+	s = std::max(0, s);
+	if (s >= 3600) snprintf(b, sizeof b, "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60);
+	else snprintf(b, sizeof b, "%d:%02d", s / 60, s % 60);
+	return b;
+}
+
+screen make_watch(const watch_state &st)
+{
+	screen s;
+	s.title = "REPLAY";
+	tab t;
+	t.name = st.game;
+	panel p;
+	p.title = "Watching";
+	p.r = { 0.0f, 0.0f, 0.56f, 1.0f };
+	const int len = std::max(1, st.length);
+	p.items = { button(wt_resume, "Resume"), slider(wt_pos, "At", 0, 0, float(len), float(std::max(1, len / 60))), picker(wt_speed, "Speed", watch_speeds(), st.speed),
+	            button(wt_restart, "From the start"), button(wt_take_over, "Take over: play from here"), header(""),
+	            button(wt_export, "Export this replay"), slider(wt_volume, "Volume", st.volume, 0, 1, 0.1f), button(wt_shot, "Screenshot"),
+	            header(""), button(wt_quit, "Back to the replays") };
+	panel help;
+	help.title = "While watching";
+	help.r = { 0.58f, 0.0f, 0.42f, 1.0f };
+	const int px = int(screen::kW * 0.42f) - 40;
+	auto say = [&](const std::string &head, const std::vector<std::string> &lines) {
+		help.items.push_back(header(head));
+		for (const std::string &l : lines) add_text(help.items, l, px, 2);
+	};
+#ifdef __ANDROID__
+	say("TOUCH", { "Middle: pause", "Sides: 5 s back or on" });
+#else
+	say("KEYBOARD", { "Space: pause", "Left/Right: 5 s", "with Shift: 30 s", "Up/Down: speed", ", and . : 1 frame", "T: take over", "H: hide the bar" });
+#endif
+	say("CONTROLLER", { "A: pause", "Left/Right: 5 s", "Up/Down: speed", "LB/RB: 1 frame", "Y: take over", "Start: this menu", "Back: hide the bar" });
+	t.panels = { p, help };
+	s.tabs = { t };
+	s.fix_focus();
+	update_watch(s, st);
+	return s;
+}
+
+void update_watch(screen &s, const watch_state &st)
+{
+	if (item *i = s.find(wt_pos)) { i->label = clock_text(st.pos) + " / " + clock_text(st.length); i->value = float(std::min(st.pos, st.length)); }
+	if (item *i = s.find(wt_speed)) i->choice = st.speed;
+	if (item *i = s.find(wt_volume)) i->value = st.volume;
+}
+
+// ---------------------------------------------------------------- the bar under a replay
+namespace
+{
+constexpr int kIcon = 11;                // icons are this high
+constexpr uint32_t kCap = 0xffe8e8f0, kDark = 0xff202028;
+
+// an icon: what it looks like, and its width
+struct icon
+{
+	enum shape_t { round, cap, arrows, cross, symbol } shape = cap;
+	std::string text;                    // round: a letter, or a PlayStation shape 'x' or 't'; cap: the words on it; arrows, cross, symbol: which
+	uint32_t colour = kCap;
+	int width() const
+	{
+		if (shape == cap) return std::max(kIcon, text_w(text, face::note) + 6);
+		return shape == arrows ? kIcon * 2 + 1 : text == "space" ? 19 : kIcon;
+	}
+};
+
+void triangle(canvas &cv, int cx, int cy, char way, uint32_t c)   // 5 x 3 or 3 x 5, around cx, cy
+{
+	for (int i = 0; i < 3; i++)
+	{
+		const int n = 1 + 2 * i;
+		if (way == 'u') cv.fill(cx - i, cy - 1 + i, n, 1, c);
+		if (way == 'd') cv.fill(cx - i, cy + 1 - i, n, 1, c);
+		if (way == 'l') cv.fill(cx - 1 + i, cy - i, 1, n, c);
+		if (way == 'r') cv.fill(cx + 1 - i, cy - i, 1, n, c);
+	}
+}
+
+void key_cap(canvas &cv, int x, int y, int w)
+{
+	cv.fill(x + 1, y, w - 2, kIcon, kCap);
+	cv.fill(x, y + 1, w, kIcon - 2, kCap);
+	cv.fill(x + 1, y + kIcon - 1, w - 2, 1, 0xff9090a0);
+}
+
+void draw_icon(canvas &cv, int x, int y, const icon &ic)
+{
+	const int w = ic.width(), mid = kIcon / 2;
+	switch (ic.shape)
+	{
+	case icon::cap:
+		key_cap(cv, x, y, w);
+		draw_text(cv, x + (w - text_w(ic.text, face::note)) / 2, y + 2, ic.text, face::note, ink{ kDark, kDark, kCap });
+		break;
+	case icon::arrows:                   // two keys, or two buttons to tap
+		for (int i = 0; i < 2; i++)
+		{
+			const int kx = x + i * (kIcon + 1);
+			key_cap(cv, kx, y, kIcon);
+			triangle(cv, kx + mid, y + mid, ic.text[size_t(i)], kDark);
+		}
+		break;
+	case icon::cross:                    // a d-pad with the two directions lit
+	{
+		cv.fill(x + 3, y, 5, kIcon, 0xff606070);
+		cv.fill(x, y + 3, kIcon, 5, 0xff606070);
+		if (ic.text == "lr") { cv.fill(x, y + 3, 4, 5, kCap); cv.fill(x + 7, y + 3, 4, 5, kCap); }
+		else { cv.fill(x + 3, y, 5, 4, kCap); cv.fill(x + 3, y + 7, 5, 4, kCap); }
+		break;
+	}
+	case icon::symbol:                   // pause and play on a touch screen; the space bar; Start and Back as they are marked now
+		key_cap(cv, x, y, w);
+		if (ic.text == "space") { cv.fill(x + 4, y + 6, w - 8, 1, kDark); cv.fill(x + 4, y + 4, 1, 3, kDark); cv.fill(x + w - 5, y + 4, 1, 3, kDark); }
+		else if (ic.text == "start") for (int i = 0; i < 3; i++) cv.fill(x + 3, y + 3 + 2 * i, 5, 1, kDark);
+		else if (ic.text == "back") { cv.frame(x + 2, y + 2, 5, 5, kDark); cv.fill(x + 4, y + 4, 5, 5, kCap); cv.frame(x + 4, y + 4, 5, 5, kDark); }
+		else
+		if (ic.text == "pause") { cv.fill(x + 3, y + 3, 2, 5, kDark); cv.fill(x + 6, y + 3, 2, 5, kDark); }
+		else for (int i = 0; i < 4; i++) cv.fill(x + 4 + i, y + 2 + i, 1, 7 - 2 * i, kDark);
+		break;
+	case icon::round:
+		for (int j = 0; j < kIcon; j++)
+			for (int i = 0; i < kIcon; i++)
+			{
+				const int d = (i - mid) * (i - mid) + (j - mid) * (j - mid);
+				if (d <= 30) cv.fill(x + i, y + j, 1, 1, d >= 20 ? kCap : kDark);
+			}
+		if (ic.text == "x") for (int i = -2; i <= 2; i++) { cv.fill(x + mid + i, y + mid + i, 1, 1, ic.colour); cv.fill(x + mid + i, y + mid - i, 1, 1, ic.colour); }
+		else if (ic.text == "t")
+		{
+			cv.fill(x + mid, y + 3, 1, 1, ic.colour);
+			for (int i : { -1, 1 }) { cv.fill(x + mid + i, y + 4, 1, 2, ic.colour); cv.fill(x + mid + 2 * i, y + 6, 1, 1, ic.colour); }
+			cv.fill(x + mid - 2, y + 7, 5, 1, ic.colour);
+		}
+		else draw_text(cv, x + (kIcon - text_w(ic.text, face::note) + 1) / 2, y + 2, ic.text, face::note, ink{ ic.colour, ic.colour, kDark });
+		break;
+	}
+}
+
+// one control: its icons, what it does, and what a click on its left and right half does
+struct control { std::vector<icon> icons; std::string text; int left, right; };
+
+std::vector<control> bar_controls(device d, bool paused)
+{
+	const std::string play = paused ? "Play" : "Pause";
+	auto cap = [](const std::string &s) { return icon{ icon::cap, s }; };
+	auto mark = [](const std::string &s) { return icon{ icon::symbol, s }; };
+	auto two = [](const std::string &s) { return icon{ icon::arrows, s }; };
+	auto dpad = [](const std::string &s) { return icon{ icon::cross, s }; };
+	std::vector<control> c;
+	if (d == device::touch)
+	{
+		c = { { { mark(paused ? "play" : "pause") }, play, wb_toggle, wb_toggle }, { { two("lr") }, "5 s", wb_back, wb_forward },
+		      { { cap("-1"), cap("+1") }, "Frame", wb_step_back, wb_step_forward }, { { two("du") }, "Speed", wb_slower, wb_faster },
+		      { {}, "Take over", wb_take_over, wb_take_over }, { {}, "Menu", wb_menu, wb_menu } };
+		return c;
+	}
+	if (d == device::keyboard || d == device::mouse)
+	{
+		c = { { { mark("space") }, play, wb_toggle, wb_toggle }, { { two("lr") }, "5 s", wb_back, wb_forward }, { { cap(","), cap(".") }, "Frame", wb_step_back, wb_step_forward },
+		      { { two("du") }, "Speed", wb_slower, wb_faster }, { { cap("T") }, "Take over", wb_take_over, wb_take_over }, { { cap("Esc") }, "Menu", wb_menu, wb_menu } };
+		return c;
+	}
+	const bool ps = d == device::playstation, nin = d == device::nintendo;
+	// SDL reports a Nintendo controller's buttons by their letters
+	const icon a{ icon::round, ps ? "x" : "A", ps ? 0xff90b0ffu : nin ? kCap : 0xff70e060u }, y{ icon::round, ps ? "t" : "Y", ps ? 0xff60e0b0u : nin ? kCap : 0xffffd040u };
+	c = { { { a }, play, wb_toggle, wb_toggle }, { { dpad("lr") }, "5 s", wb_back, wb_forward },
+	      { { cap(ps ? "L1" : nin ? "L" : "LB"), cap(ps ? "R1" : nin ? "R" : "RB") }, "Frame", wb_step_back, wb_step_forward }, { { dpad("ud") }, "Speed", wb_slower, wb_faster },
+	      { { y }, "Take over", wb_take_over, wb_take_over }, { { nin ? cap("+") : mark("start") }, "Menu", wb_menu, wb_menu } };
+	return c;
+}
+
+icon hide_icon(device d)
+{
+	if (d == device::nintendo) return { icon::cap, "-" };
+	if (d == device::xbox || d == device::playstation) return { icon::symbol, "back" };
+	return { icon::cap, "H" };
+}
+
+int icons_w(const control &c)
+{
+	int w = 0;
+	for (const icon &i : c.icons) w += i.width() + 1;
+	return w ? w + 2 : 0;
+}
+int control_w(const control &c) { return icons_w(c) + text_w(c.text, face::note); }
+} // namespace
+
+int watch_bar_gap(device d, int width, bool paused)
+{
+	const std::vector<control> c = bar_controls(d, paused);
+	int need = 0;
+	for (const control &i : c) need += control_w(i);
+	return (width - 16 - need) / int(c.size());
+}
+
+int watch_bar_h(bool controls) { return controls ? 38 : 22; }
+
+std::vector<bar_spot> draw_watch_bar(canvas &cv, const watch_bar &b, device d)
+{
+	std::vector<bar_spot> spots;
+	const int top = cv.h - watch_bar_h(b.controls), x = 8, w = cv.w - 16;
+	// darker towards the bottom, so the picture goes on under it
+	for (int y = top - 8; y < cv.h; y++) cv.blend(0, y, cv.w, 1, 0xff000000, std::min(190, 24 + (y - top + 8) * 12));
+
+	const ink white = ink_of(0xffffffff), yellow = ink_of(0xffffe080);
+	draw_text(cv, x, top + 1, clock_text(b.pos) + " / " + clock_text(b.length), face::note, white);
+	draw_text(cv, cv.w - x - text_w(b.state, face::note), top + 1, b.state, face::note, yellow);
+	if (b.controls && d != device::touch)
+	{
+		// hiding all this goes on the line above, left of the widest state, so it never moves
+		const icon ic = hide_icon(d);
+		const int hx = cv.w - x - text_w("PAUSED", face::note) - 14 - text_w("Hide", face::note) - ic.width() - 3;
+		draw_icon(cv, hx, top - 1, ic);
+		draw_text(cv, hx + ic.width() + 3, top + 1, "Hide", face::note, white);
+		spots.push_back({ { float(hx - 4), float(top - 3), float(ic.width() + 11 + text_w("Hide", face::note)), 11 }, wb_hide });
+	}
+	const int ly = top + 12, done = int(std::clamp(b.at, 0.0, 1.0) * w), to = int(std::clamp(b.to, 0.0, 1.0) * w);
+	cv.fill(x, ly, w, 3, 0xff585868);
+	cv.fill(x, ly, done, 3, 0xffffa020);
+	cv.fill(x + std::min(to, w - 2), ly - 2, 2, 7, 0xffffffff);
+	spots.push_back({ { float(x), float(ly - 4), float(w), 10 }, wb_line });
+	if (!b.controls) return spots;
+
+	std::vector<control> c = bar_controls(d, b.paused);
+	int need = 0;
+	for (const control &i : c) need += control_w(i);
+	const float gap = float(cv.w - 2 * x - need) / float(c.size());      // the same room around every one
+	float cx = float(x);
+	const int iy = cv.h - 5 - kIcon;
+	for (const control &i : c)
+	{
+		int px = int(cx + gap / 2);
+		for (const icon &ic : i.icons) { draw_icon(cv, px, iy, ic); px += ic.width() + 1; }
+		if (!i.icons.empty()) px += 2;
+		draw_text(cv, px, iy + 2, i.text, face::note, white);
+		// all the room around it can be pressed. Two buttons: each its own half of the icons,
+		// and the words belong to the second
+		const float end = cx + gap + float(control_w(i)), split = cx + gap / 2 + float(icons_w(i) - 2) / 2;
+		const float sy = float(ly + 6), sh = float(cv.h) - sy;
+		if (i.left == i.right) spots.push_back({ { cx, sy, end - cx, sh }, i.left });
+		else { spots.push_back({ { cx, sy, split - cx, sh }, i.left }); spots.push_back({ { split, sy, end - split, sh }, i.right }); }
+		cx = end;
+	}
+	return spots;
+}
 
 // ---------------------------------------------------------------- pause menu (U5)
 screen make_pause(const pause_state &st)

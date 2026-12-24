@@ -21,6 +21,10 @@ src/app/pad_script.h.
                  "lifecycle: game resumed, ..., as kept"
   f_states.pad   save states (N1.4): with save_states=1 in the data folder's ini, Save in
                  slot 1, play on, Load; the log says "as saved"
+  i_replay.pad   replays (N5.4): a game recorded, watched to its end ("as recorded"),
+                 stepped, sought, exported
+  i_replay_take.pad  REPLAY=<a .njr file> in the environment: dropped on the window,
+                 watched, taken over, the new recording watched to its end
 
 run_audit.sh runs one under Xvfb (Linux build); run c_host and c_join at the same time,
 each with its own data folder. The scripts that need ROMs use NBA JAM, T.E. and Maximum

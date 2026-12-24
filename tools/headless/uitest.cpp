@@ -1302,6 +1302,86 @@ int main(int argc, char **argv)
 			CHECK(sd.save_states, "Save states are on by default");
 		}
 
+		// N5.4: the Replays screen and the menu over a replay
+		{
+			replays_state none;
+			screen e = make_replays(none);
+			walk(e, "Replays (none yet)");
+			CHECK(e.focused() && e.focused()->id == rp_import && !e.find(rp_watch), "Replays: with none there is only Import");
+			replays_state rs;
+			for (int i = 0; i < 30; i++)
+			{
+				replays_state::row r;
+				r.game = i % 2 ? "NBA JAM" : "NBA JAM Tournament Edition"; r.when = "24 Dec 2026 15:30"; r.when_short = "24 Dec 15:30"; r.length = "12:34"; r.version = "1.2.0";
+				if (i == 1) r.why = "The ROMs of this game are missing.";
+				if (i == 2) { r.imported = true; r.mods = { "fantasy_draft.lua", "stats_export.lua" }; r.players = "Online, 2 players"; }
+				rs.rows.push_back(r);
+			}
+			screen l = make_replays(rs);
+			walk(l, "Replays");
+			result w = l.handle(ev(act::confirm));
+			l.handle(ev(act::down));
+			const int second = replays_index(l, 0);
+			update_replays(l, rs, second);
+			const bool off = l.find(rp_watch)->disabled && !l.find(rp_export)->disabled && l.find(rp_item0 + 1)->dim;
+			l.handle(ev(act::down));
+			update_replays(l, rs, replays_index(l, second));
+			l.handle(ev(act::right));
+			CHECK(w.what == result::activated && w.id == rp_item0 && second == 1 && off, "Replays: Confirm on one watches it; without its ROMs it can be exported and deleted, not watched");
+			CHECK(l.cur_panel == 2 && replays_index(l, 2) == 2 && l.tabs[0].panels[2].title == "Imported replay" && !l.find(rp_watch)->disabled, "Replays: right of the list is the page of the replay last highlighted");
+			watch_state ws;
+			ws.game = "NBA JAM"; ws.pos = 65; ws.length = 3725;
+			screen m = make_watch(ws);
+			walk(m, "Replay menu");
+			m.handle(ev(act::down));
+			const float was = m.find(wt_pos)->value;
+			result sk = m.handle(ev(act::right));
+			CHECK(m.find(wt_pos)->label == "1:05 / 1:02:05" && sk.what == result::changed && sk.id == wt_pos && m.find(wt_pos)->value > was, "Replay menu: the timeline moves with left and right and says the time");
+			// the bar under a replay: every control on the picture, on every device, pressed where it is drawn
+			{
+				bool fits = true, all = true;
+				const std::vector<int> want = { wb_line, wb_toggle, wb_back, wb_forward, wb_step_back, wb_step_forward, wb_slower, wb_faster, wb_take_over, wb_menu };
+				canvas sheet(400, 5 * 60 + 60);
+				int row = 0;
+				int least = 400;                 // the room between controls at 4:3
+				for (device d : { device::keyboard, device::xbox, device::playstation, device::nintendo, device::touch })
+				{
+					for (int wide : { 400, 536, 904 })
+						for (bool paused : { false, true })
+						{
+							canvas p(wide, 254);
+							watch_bar b;
+							if (wide == 400) least = std::min(least, watch_bar_gap(d, wide, paused));
+							b.at = 0.3; b.to = 0.35; b.pos = 3700; b.length = 7500; b.state = "PAUSED"; b.paused = paused;
+							std::vector<bar_spot> sp = draw_watch_bar(p, b, d);
+							for (int id : want) all = all && std::count_if(sp.begin(), sp.end(), [&](const bar_spot &s) { return s.id == id; }) == 1;
+							all = all && (d == device::touch) == std::none_of(sp.begin(), sp.end(), [](const bar_spot &s) { return s.id == wb_hide; });
+							for (size_t i = 0; i < sp.size(); i++)
+							{
+								const rectf &r = sp[i].r;
+								fits = fits && r.x >= 0 && r.x + r.w <= float(wide) + 0.5f && r.y + r.h <= 254 && r.w >= 9 && r.h >= 9;
+								for (size_t k = 0; k < i; k++) fits = fits && (sp[k].r.x + sp[k].r.w <= r.x + 0.01f || r.x + r.w <= sp[k].r.x + 0.01f || sp[k].r.y + sp[k].r.h <= r.y + 0.01f || r.y + r.h <= sp[k].r.y + 0.01f);
+							}
+							if (wide == 400 && !paused) for (int y = 0; y < 60; y++) for (int x = 0; x < 400; x++) sheet.px[size_t(row * 60 + y) * 400 + size_t(x)] = p.px[size_t(194 + y) * 400 + size_t(x)];
+						}
+					row++;
+				}
+				canvas p(400, 60);
+				watch_bar b; b.controls = false; b.state = "x1";
+				const std::vector<bar_spot> only = draw_watch_bar(p, b, device::xbox);
+				for (int y = 0; y < 60; y++) for (int x = 0; x < 400; x++) sheet.px[size_t(300 + y) * 400 + size_t(x)] = p.px[size_t(y) * 400 + size_t(x)];
+				CHECK(all, "Replay bar: the timeline and every control are there on every device");
+				CHECK(least >= 5, "Replay bar: at 4:3 there is still room between the controls");
+				CHECK(fits, "Replay bar: at 4:3 and wider, no control leaves the picture or covers another");
+				CHECK(only.size() == 1 && only[0].id == wb_line, "Replay bar: with the controls hidden only the timeline is left");
+				write_png(out, "replays_3_bar.png", sheet);
+			}
+			theme rt;
+			canvas c1(screen::kW, screen::kH), c2(screen::kW, screen::kH);
+			l.draw(c1, rt, device::xbox, 0); m.draw(c2, rt, device::keyboard, 0);
+			write_png(out, "replays_1.png", c1); write_png(out, "replays_2_menu.png", c2);
+		}
+
 		on.ask("Leave the online game? It ends for you.", ps_quit);
 		result no = on.handle(ev(act::back));
 		on.ask("Leave the online game? It ends for you.", ps_quit);

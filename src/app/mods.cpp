@@ -399,8 +399,24 @@ public:
 		if (n >= 16) return luaL_error(L, "nba.save: at most 16 files in 600 frames");
 		lua_pushinteger(L, from); lua_setfield(L, LUA_REGISTRYINDEX, "nba_save_from");
 		lua_pushinteger(L, n + 1); lua_setfield(L, LUA_REGISTRYINDEX, "nba_saves");
+		mod_outside &o = m->m_outside;
+		if (o.mode == mod_outside::play)
+		{
+			// a replay writes nothing
+			const mod_answer a = next_answer(o);
+			if (a.ok) { lua_pushboolean(L, 1); return 1; }
+			lua_pushnil(L); lua_pushstring(L, a.text.c_str());
+			return 2;
+		}
 		std::error_code ec;
 		fs::path dir = P(m->m_save_dir);
+		auto failed = [&] {
+			const std::string why = "cannot write stats/" + name;
+			if (o.mode == mod_outside::record) o.list.push_back({ false, why });
+			lua_pushnil(L); lua_pushstring(L, why.c_str());
+			return 2;
+		};
+		auto saved = [&] { if (o.mode == mod_outside::record) o.list.push_back({ true, "" }); lua_pushboolean(L, 1); return 1; };
 		fs::create_directories(dir, ec);
 		fs::path to = dir / P(name), tmp = dir / P(name + ".tmp");
 		bool ok;
@@ -413,9 +429,7 @@ public:
 			if (had == 0) f.write(header.data(), std::streamsize(header.size()));
 			f.write(text, std::streamsize(len));
 			ok = bool(f);
-			if (!ok) { lua_pushnil(L); lua_pushstring(L, ("cannot write stats/" + name).c_str()); return 2; }
-			lua_pushboolean(L, 1);
-			return 1;
+			return ok ? saved() : failed();
 		}
 		{
 			std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
@@ -423,9 +437,13 @@ public:
 			ok = bool(f);
 		}
 		if (ok) { fs::rename(tmp, to, ec); ok = !ec; }
-		if (!ok) { fs::remove(tmp, ec); lua_pushnil(L); lua_pushstring(L, ("cannot write stats/" + name).c_str()); return 2; }
-		lua_pushboolean(L, 1);
-		return 1;
+		if (!ok) { fs::remove(tmp, ec); return failed(); }
+		return saved();
+	}
+	// a replay's next answer from outside; past the last one (a replay that went another way) nothing
+	static mod_answer next_answer(mod_outside &o)
+	{
+		return o.at < o.list.size() ? o.list[o.at++] : mod_answer{ false, "not in the replay" };
 	}
 	// nba.load(name) -> text, or nil and the reason: a file in stats/ (where nba.save writes), by
 	// the same plain names, at most 1 MB. nil in an online game: the files differ between
@@ -437,23 +455,38 @@ public:
 			return luaL_error(L, "nba.load: the name is a plain file name ending .csv, .json, .jsonl or .txt (letters, digits, _ - .), got \"%s\"", name.c_str());
 		mod_manager *m = mgr(L);
 		if (m->m_netplay) { lua_pushnil(L); lua_pushstring(L, "not in an online game"); return 2; }
+		mod_outside &o = m->m_outside;
+		const mod_answer a = o.mode == mod_outside::play ? next_answer(o) : read_saved(m, name);
+		if (o.mode == mod_outside::record) o.list.push_back(a);
+		if (!a.ok) lua_pushnil(L);
+		lua_pushlstring(L, a.text.data(), a.text.size());
+		return a.ok ? 1 : 2;
+	}
+	static mod_answer read_saved(mod_manager *m, const std::string &name)
+	{
 		std::error_code ec;
 		fs::path from = P(m->m_save_dir) / P(name);
 		std::uintmax_t n = fs::file_size(from, ec);
-		if (ec) { lua_pushnil(L); lua_pushstring(L, ("no stats/" + name).c_str()); return 2; }
-		if (n > (1u << 20)) { lua_pushnil(L); lua_pushstring(L, ("stats/" + name + " is over 1 MB").c_str()); return 2; }
+		if (ec) return { false, "no stats/" + name };
+		if (n > (1u << 20)) return { false, "stats/" + name + " is over 1 MB" };
 		std::ifstream f(from, std::ios::binary);
 		std::string t(size_t(n), '\0');
 		f.read(t.data(), std::streamsize(n));
-		if (!f) { lua_pushnil(L); lua_pushstring(L, ("cannot read stats/" + name).c_str()); return 2; }
-		lua_pushlstring(L, t.data(), t.size());
-		return 1;
+		if (!f) return { false, "cannot read stats/" + name };
+		return { true, std::move(t) };
 	}
 	// nba.date(): the local date and time as "YYYY-MM-DD HH:MM:SS", for saved files; nil in an
 	// online game, so no script can make its game depend on the clock
 	static int date(lua_State *L)
 	{
 		if (mgr(L)->m_netplay) { lua_pushnil(L); return 1; }
+		mod_outside &o = mgr(L)->m_outside;
+		if (o.mode == mod_outside::play)
+		{
+			const mod_answer a = next_answer(o);
+			if (a.ok) lua_pushstring(L, a.text.c_str()); else lua_pushnil(L);
+			return 1;
+		}
 		std::time_t t = std::time(nullptr);
 		std::tm tm{};
 #ifdef _WIN32
@@ -463,6 +496,7 @@ public:
 #endif
 		char b[32];
 		std::strftime(b, sizeof b, "%Y-%m-%d %H:%M:%S", &tm);
+		if (o.mode == mod_outside::record) o.list.push_back({ true, b });
 		lua_pushstring(L, b);
 		return 1;
 	}
@@ -761,12 +795,13 @@ lua_State *mod_manager::new_state(mod_script *mod, bool with_game)
 	lua_setfield(L, -2, "netplay");
 	lua_setglobal(L, "nba");
 	// R5.4: Lua seeds math.random from the clock and a memory address, different on each
-	// computer; in an online game every peer must draw the same numbers, so the seed is fixed
-	if (with_game && m_netplay)
+	// computer; in an online game every peer must draw the same numbers, so the seed is fixed.
+	// Offline it is the one set for this game, which a replay keeps
+	if (with_game)
 	{
 		lua_getglobal(L, LUA_MATHLIBNAME);
 		lua_getfield(L, -1, "randomseed");
-		lua_pushinteger(L, 0x4e42414a);
+		lua_pushinteger(L, m_netplay ? 0x4e42414a : lua_Integer(m_seed));
 		lua_call(L, 1, 0);
 		lua_pop(L, 1);
 	}
@@ -1085,8 +1120,9 @@ std::vector<std::string> mod_manager::active_names(const std::string &game_id) c
 	return r;
 }
 
-bool mod_manager::net_apply(const std::string &game_id, const std::string &desc, std::string &err)
+bool mod_manager::net_apply(const std::string &game_id, const std::string &desc, std::string &err, const char *whose)
 {
+	const std::string who = whose;
 	net_restore();
 	for (const auto &m : m_mods) m_saved.push_back({ m.enabled, m.all_games, m.games, m.opt });
 	for (auto &m : m_mods) m.enabled = false;
@@ -1096,14 +1132,14 @@ bool mod_manager::net_apply(const std::string &game_id, const std::string &desc,
 	{
 		if (line.empty()) continue;
 		size_t t1 = line.find('\t'), t2 = t1 == std::string::npos ? t1 : line.find('\t', t1 + 1);
-		if (t2 == std::string::npos) { err = "the host sent an unreadable Lua mods list"; net_restore(); return false; }
+		if (t2 == std::string::npos) { err = "the list of Lua mods from " + who + " is unreadable"; net_restore(); return false; }
 		std::string file = line.substr(0, t1), hash = line.substr(t1 + 1, t2 - t1 - 1), opts = line.substr(t2 + 1);
 		mod_script *m = nullptr;
 		for (auto &x : m_mods) if (x.file == file) m = &x;
-		if (!m) { err = "the host's Lua mod " + file + " is not in your mods folder"; net_restore(); return false; }
+		if (!m) { err = who + "'s Lua mod " + file + " is not in your mods folder"; net_restore(); return false; }
 		char hx[16];
 		snprintf(hx, sizeof hx, "%08x", source_hash(m->path, m_dir));
-		if (hash != hx) { err = "your Lua mod " + file + " (or a library it uses) is not the same as the host's"; net_restore(); return false; }
+		if (hash != hx) { err = "your Lua mod " + file + " (or a library it uses) is not the same as " + who + "'s"; net_restore(); return false; }
 		if (!m->error.empty()) { err = "your Lua mod " + file + " does not load: " + m->error; net_restore(); return false; }
 		m->enabled = true;
 		m->all_games = true;
