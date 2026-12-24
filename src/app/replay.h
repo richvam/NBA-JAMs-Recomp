@@ -52,6 +52,11 @@ struct replay
 	void add(const cabinet_inputs &in, bool reset);
 	cabinet_inputs at(uint32_t frame, bool &reset) const;
 	void cut(uint32_t frames_kept, size_t answers_kept);
+	// What a controller (0-3) held up to a frame, newest first: each row one stick position and
+	// set of buttons, and for how many frames. Opposite directions cancel out. Start and coin
+	// are left out. At most max_rows, looking at most ten minutes back.
+	struct held { uint32_t frames = 0; int x = 0, y = 0; bool shoot = false, pass = false, turbo = false; };
+	std::vector<held> history(int pad, uint32_t before, size_t max_rows) const;
 
 	// the file: "NJRP", a format number, the list's part, the rest compressed (zlib), a CRC-32
 	std::vector<uint8_t> encode() const;

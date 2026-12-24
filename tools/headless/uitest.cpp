@@ -1314,7 +1314,7 @@ int main(int argc, char **argv)
 				replays_state::row r;
 				r.game = i % 2 ? "NBA JAM" : "NBA JAM Tournament Edition"; r.when = "24 Dec 2026 15:30"; r.when_short = "24 Dec 15:30"; r.length = "12:34"; r.version = "1.2.0";
 				if (i == 1) r.why = "The ROMs of this game are missing.";
-				if (i == 2) { r.imported = true; r.mods = { "fantasy_draft.lua", "stats_export.lua" }; r.players = "Online, 2 players"; }
+				if (i == 2) { r.imported = true; r.mods = { { "Fantasy draft", "", { "Rounds: 3" } }, { "Stats export", "missing here", {} } }; r.views = { { "hitboxes.lua", "Hitboxes", true }, { "show_info.lua", "On-screen info", false } }; r.players = "Online, 2 players"; }
 				rs.rows.push_back(r);
 			}
 			screen l = make_replays(rs);
@@ -1340,7 +1340,7 @@ int main(int argc, char **argv)
 			// the bar under a replay: every control on the picture, on every device, pressed where it is drawn
 			{
 				bool fits = true, all = true;
-				const std::vector<int> want = { wb_line, wb_toggle, wb_back, wb_forward, wb_step_back, wb_step_forward, wb_slower, wb_faster, wb_take_over, wb_menu };
+				const std::vector<int> want = { wb_line, wb_toggle, wb_back, wb_forward, wb_step_back, wb_step_forward, wb_slower, wb_faster, wb_take_over, wb_menu, wb_inputs, wb_style };
 				canvas sheet(400, 5 * 60 + 60);
 				int row = 0;
 				int least = 400;                 // the room between controls at 4:3
@@ -1375,6 +1375,75 @@ int main(int argc, char **argv)
 				CHECK(fits, "Replay bar: at 4:3 and wider, no control leaves the picture or covers another");
 				CHECK(only.size() == 1 && only[0].id == wb_line, "Replay bar: with the controls hidden only the timeline is left");
 				write_png(out, "replays_3_bar.png", sheet);
+				// the inputs: on their own side, clear of the middle and of the bar, on every width
+				bool clear = true, sides = true;
+				for (int wide : { 400, 536, 904 })
+					for (int people = 1; people < 16; people++)
+					{
+						std::vector<input_list> ls;
+						for (int s = 0; s < 4; s++)
+						{
+							if (!(people >> s & 1)) continue;
+							input_list l;
+							l.name = "P" + std::to_string(s + 1);
+							l.right = s >= 2;
+							for (int i = 0; i < kInputRows; i++) l.rows.push_back({ i * 17 + 1, i % 3 - 1, i / 3 % 3 - 1, i % 2 == 0, i % 3 == 0, i % 4 == 0 });
+							ls.push_back(l);
+						}
+						canvas p(wide, 254);
+						for (auto &c : p.px) c = 0xff406080;
+						const canvas was = p;
+						draw_inputs(p, ls, button_style(people % 3));
+						bool l_on = false, r_on = false;
+						for (int y = 0; y < 254; y++)
+							for (int x = 0; x < wide; x++)
+								if (p.px[size_t(y) * size_t(wide) + size_t(x)] != was.px[size_t(y) * size_t(wide) + size_t(x)])
+								{
+									if (y < 44 || y >= 254 - watch_bar_h(true) - 8 || (x >= 64 && x < wide - 64)) clear = false;
+									(x < wide / 2 ? l_on : r_on) = true;
+								}
+						sides = sides && l_on == ((people & 3) != 0) && r_on == ((people & 12) != 0);
+						if (wide == 400 && people == 13) { watch_bar wb; wb.state = "x1"; draw_watch_bar(p, wb, device::xbox); write_png(out, "replays_4_inputs.png", p); }
+					}
+				// the three ways to draw the buttons, on the bar and in the list
+				canvas looks(400, 254 * 3);
+				bool differ = true, room = true;
+				std::vector<uint32_t> before;
+				for (int st = 0; st < kButtonStyles; st++)
+				{
+					input_list l, far;
+					l.name = "P1"; far.name = "P3"; far.right = true;
+					for (int i = 0; i < 8; i++) l.rows.push_back({ 9, 0, 0, (i & 1) != 0, (i & 2) != 0, (i & 4) != 0 });
+					far.rows = l.rows;
+					far.names.of[0] = "y"; far.names.of[1] = "rightshoulder"; far.names.of[2] = "+righttrigger";
+					canvas p(400, 254);
+					for (auto &c : p.px) c = 0xff406080;
+					draw_inputs(p, { l, far }, button_style(st));
+					differ = differ && p.px != before;
+					before = p.px;
+					watch_bar wb;
+					wb.state = "PAUSED"; wb.pos = 3700; wb.length = 7500; wb.style = button_style(st);
+					for (device d : { device::keyboard, device::xbox, device::playstation, device::nintendo, device::touch })
+						for (bool wide : { false, true })
+						{
+							wb.names = wide ? far.names : l.names;
+							const auto sp = draw_watch_bar(p, wb, d);
+							for (const bar_spot &a : sp)
+							{
+								if (a.id == wb_style && a.r.x < 8 + text_w("1:01:40 / 2:05:00", face::note)) room = false;
+								for (const bar_spot &o : sp) if (&a != &o && a.r.y < o.r.y + o.r.h && o.r.y < a.r.y + a.r.h && a.r.x < o.r.x + o.r.w && o.r.x < a.r.x + a.r.w && a.id != wb_line && o.id != wb_line) room = false;
+							}
+						}
+					for (int y = 216; y < 254; y++) for (int x = 0; x < 400; x++) p.px[size_t(y * 400 + x)] = 0xff406080;
+					wb.names = l.names;
+					draw_watch_bar(p, wb, st == 2 ? device::playstation : st == 1 ? device::xbox : device::keyboard);
+					std::copy(p.px.begin(), p.px.end(), looks.px.begin() + 400 * 254 * st);
+				}
+				write_png(out, "replays_5_buttons.png", looks);
+				CHECK(differ, "Replay inputs: letters, Xbox and PlayStation buttons each look their own way");
+				CHECK(room, "Replay bar: the buttons' switch fits beside the time and the other controls on every device");
+				CHECK(clear, "Replay inputs: under the names, above the bar and at the sides only, for one to four players");
+				CHECK(sides, "Replay inputs: players 1 and 2 on the left, 3 and 4 on the right, nothing on a side with no person");
 			}
 			theme rt;
 			canvas c1(screen::kW, screen::kH), c2(screen::kW, screen::kH);

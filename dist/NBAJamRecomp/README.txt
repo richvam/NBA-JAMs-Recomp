@@ -102,7 +102,10 @@ REPLAYS
   saved memory from when it started (high scores and initials).
   Watching: Space pause, Left / Right 5 seconds (Shift: 30), Up / Down speed,
   , and . one frame, T take over and play on from there, Esc menu, H hides the
-  controls. The bar at the bottom shows all of these and can be clicked.
+  controls, I the players' inputs at the sides (S shoot, P pass, T turbo),
+  B shows those as Xbox or PlayStation buttons. The bar at the bottom shows
+  all of these and can be clicked. Under Replays, Also show adds mods that only
+  draw, such as Hitboxes, to a replay recorded without them.
 
 Settings are kept in nbajam_recomp.ini next to the .exe. Each game's high
 scores and settings (NVRAM/CMOS) are kept in saves\.

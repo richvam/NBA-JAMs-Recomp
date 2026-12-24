@@ -239,14 +239,17 @@ struct replays_state
 	{
 		std::string game, when, length, version, players;
 		std::string when_short;              // for the list: no year
-		std::vector<std::string> mods;       // the Lua mods it was recorded with
+		struct mod { std::string name, state; std::vector<std::string> options; };   // state: "" as here, or what is wrong
+		std::vector<mod> mods;               // the Lua mods it was recorded with, and plays with
+		struct view { std::string file, name; bool on = false; };
+		std::vector<view> views;             // mods that only show something, to add to it
 		bool imported = false;
 		std::string why;                     // when it cannot be watched here: what is missing
 	};
 	std::vector<row> rows;
 };
 
-enum replays_id { rp_item0 = 1, rp_import = 900, rp_watch, rp_export, rp_delete };
+enum replays_id { rp_item0 = 1, rp_import = 900, rp_watch, rp_export, rp_delete, rp_view0 = 920 };
 
 screen make_replays(const replays_state &st);
 int replays_index(const screen &s, int last);              // the replay the page is about
@@ -259,14 +262,24 @@ struct watch_state
 	int pos = 0, length = 0;             // seconds
 	int speed = 2;                       // index into watch_speeds()
 	float volume = 0.8f;
+	bool inputs = true;
+	int style = 0;                       // a button_style
+	std::vector<replays_state::row::view> views;               // mods that can be shown over it
 };
 
-enum watch_id { wt_resume = 1, wt_pos, wt_speed, wt_restart, wt_take_over, wt_export, wt_volume, wt_shot, wt_quit };
+enum watch_id { wt_resume = 1, wt_pos, wt_speed, wt_restart, wt_take_over, wt_export, wt_volume, wt_inputs, wt_style, wt_shot, wt_quit, wt_view0 = 50 };
 
 const std::vector<std::string> &watch_speeds();
 std::string clock_text(int seconds);                       // 1:05, 1:02:05
 screen make_watch(const watch_state &st);
 void update_watch(screen &s, const watch_state &st);
+
+// How Shoot, Pass and Turbo are drawn for a player: S P T, or the buttons of a controller. Which
+// button each one is on comes from the player's control profile, by SDL's names for them ("a",
+// "leftshoulder", "+righttrigger"); one that has no picture is drawn as its letter.
+enum class button_style { letters, xbox, playstation };
+constexpr int kButtonStyles = 3;
+struct pad_names { std::string of[3] = { "a", "b", "x" }; };
 
 // The bar along the bottom of the picture while watching: the timeline, and every control
 // with the button that does it, drawn as it looks on the device used last. All of it can be
@@ -278,12 +291,22 @@ struct watch_bar
 	std::string state;                   // at the right: x1, PAUSED, END
 	bool paused = false;
 	bool controls = true;                // false: only the timeline
+	bool inputs = true;                  // the players' inputs are shown (its switch is lit)
+	button_style style = button_style::letters;                // how they are drawn (its switch shows it)
+	pad_names names;
 };
-enum watch_bar_id { wb_none, wb_line, wb_toggle, wb_back, wb_forward, wb_step_back, wb_step_forward, wb_slower, wb_faster, wb_take_over, wb_menu, wb_hide };
+enum watch_bar_id { wb_none, wb_line, wb_toggle, wb_back, wb_forward, wb_step_back, wb_step_forward, wb_slower, wb_faster, wb_take_over, wb_menu, wb_hide, wb_inputs, wb_style };
 struct bar_spot { rectf r; int id; };                      // in pixels of the canvas it was drawn on
 std::vector<bar_spot> draw_watch_bar(canvas &cv, const watch_bar &b, device d);
 int watch_bar_gap(device d, int width, bool paused);       // pixels between two controls
 int watch_bar_h(bool controls);                            // rows it takes from the bottom
+
+// What the players press, down the sides of the picture: the newest at the top, each row with
+// how many frames it was held. A player is on the side his team is on; two on one side share it.
+struct input_row { int frames = 0, x = 0, y = 0; bool shoot = false, pass = false, turbo = false; };
+struct input_list { std::string name; bool right = false; std::vector<input_row> rows; pad_names names; };
+constexpr int kInputRows = 13;                             // the most that fit
+void draw_inputs(canvas &cv, const std::vector<input_list> &players, button_style style = button_style::letters);
 
 // ---------------------------------------------------------------- pause menu (U5)
 // Over the running game. Offline the game is paused while it is open; online it keeps
