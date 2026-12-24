@@ -259,9 +259,10 @@ struct watch_state
 	int pos = 0, length = 0;             // seconds
 	int speed = 2;                       // index into watch_speeds()
 	float volume = 0.8f;
+	bool inputs = true;
 };
 
-enum watch_id { wt_resume = 1, wt_pos, wt_speed, wt_restart, wt_take_over, wt_export, wt_volume, wt_shot, wt_quit };
+enum watch_id { wt_resume = 1, wt_pos, wt_speed, wt_restart, wt_take_over, wt_export, wt_volume, wt_inputs, wt_shot, wt_quit };
 
 const std::vector<std::string> &watch_speeds();
 std::string clock_text(int seconds);                       // 1:05, 1:02:05
@@ -278,12 +279,20 @@ struct watch_bar
 	std::string state;                   // at the right: x1, PAUSED, END
 	bool paused = false;
 	bool controls = true;                // false: only the timeline
+	bool inputs = true;                  // the players' inputs are shown (its switch is lit)
 };
-enum watch_bar_id { wb_none, wb_line, wb_toggle, wb_back, wb_forward, wb_step_back, wb_step_forward, wb_slower, wb_faster, wb_take_over, wb_menu, wb_hide };
+enum watch_bar_id { wb_none, wb_line, wb_toggle, wb_back, wb_forward, wb_step_back, wb_step_forward, wb_slower, wb_faster, wb_take_over, wb_menu, wb_hide, wb_inputs };
 struct bar_spot { rectf r; int id; };                      // in pixels of the canvas it was drawn on
 std::vector<bar_spot> draw_watch_bar(canvas &cv, const watch_bar &b, device d);
 int watch_bar_gap(device d, int width, bool paused);       // pixels between two controls
 int watch_bar_h(bool controls);                            // rows it takes from the bottom
+
+// What the players press, down the sides of the picture: the newest at the top, each row with
+// how many frames it was held. A player is on the side his team is on; two on one side share it.
+struct input_row { int frames = 0, x = 0, y = 0; bool shoot = false, pass = false, turbo = false; };
+struct input_list { std::string name; bool right = false; std::vector<input_row> rows; };
+constexpr int kInputRows = 13;                             // the most that fit
+void draw_inputs(canvas &cv, const std::vector<input_list> &players);
 
 // ---------------------------------------------------------------- pause menu (U5)
 // Over the running game. Offline the game is paused while it is open; online it keeps

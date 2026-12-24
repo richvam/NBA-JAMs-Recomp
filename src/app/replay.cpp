@@ -88,6 +88,28 @@ cabinet_inputs replay::at(uint32_t frame, bool &reset) const
 	return in;
 }
 
+std::vector<replay::held> replay::history(int pad, uint32_t before, size_t max_rows) const
+{
+	std::vector<held> rows;
+	if (pad < 0 || pad > 3) return rows;
+	before = std::min(before, count());
+	const uint32_t last = before > 33000 ? before - 33000 : 0;
+	for (uint32_t f = before; f-- > last;)
+	{
+		cabinet_inputs::player p{};
+		const uint8_t *b = &frames[size_t(f) * kFrameBytes + size_t(pad) * 2];
+		unpack(unsigned(b[0] | b[1] << 8), p);
+		const int x = int(p.right) - int(p.left), y = int(p.down) - int(p.up);
+		if (rows.empty() || rows.back().x != x || rows.back().y != y || rows.back().shoot != p.shoot || rows.back().pass != p.pass || rows.back().turbo != p.turbo)
+		{
+			if (rows.size() >= max_rows) break;
+			rows.push_back({ 0, x, y, p.shoot, p.pass, p.turbo });
+		}
+		rows.back().frames++;
+	}
+	return rows;
+}
+
 void replay::cut(uint32_t frames_kept, size_t answers_kept)
 {
 	frames.resize(std::min(frames.size(), size_t(frames_kept) * kFrameBytes));

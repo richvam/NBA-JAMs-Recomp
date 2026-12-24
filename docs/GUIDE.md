@@ -138,7 +138,8 @@ The keyboard also has shortcuts for what is in those menus:
 
 Every game longer than ten seconds is recorded, from its start until you quit to the game
 list, and kept in `replays/<game>` (the newest 20 of each game; imported ones are never
-removed). **Replays** in the main menu lists them: **Watch**, **Export**, **Delete**, and
+removed). That is not much space: one busy player takes about 35 KB for 15 minutes and four take
+about 80 KB, so 20 of all five games come to 3 to 8 MB. **Replays** in the main menu lists them: **Watch**, **Export**, **Delete**, and
 **Import a replay**.
 
 A replay is not a video. It holds every button press and how the cabinet was set up, and the
@@ -173,7 +174,14 @@ go back or on.
 | One frame back or on | `,` and `.` | LB, RB | bar |
 | Take over | T | Y | bar |
 | Menu | Esc | Start or Guide | bar, or Back on Android |
+| Players' inputs on or off | I | X | bar |
 | Hide or show the controls | H | Back | |
+
+**The players' inputs** run down the sides of the picture: the left team's on the left, the right
+team's on the right. The newest is at the top. Each row is the number of frames it was held (99
+at most), the stick (a ring is the middle) and the buttons: **S** shoot, **P** pass, **T** turbo.
+Only people are shown, never a computer player, so there is nothing in attract mode. Two people on
+one team share their side.
 
 **Take over** ends the replay and puts you in the game at that moment, offline. What you play
 is saved as a new replay, with everything that led up to it.

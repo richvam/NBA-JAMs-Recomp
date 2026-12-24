@@ -1340,7 +1340,7 @@ int main(int argc, char **argv)
 			// the bar under a replay: every control on the picture, on every device, pressed where it is drawn
 			{
 				bool fits = true, all = true;
-				const std::vector<int> want = { wb_line, wb_toggle, wb_back, wb_forward, wb_step_back, wb_step_forward, wb_slower, wb_faster, wb_take_over, wb_menu };
+				const std::vector<int> want = { wb_line, wb_toggle, wb_back, wb_forward, wb_step_back, wb_step_forward, wb_slower, wb_faster, wb_take_over, wb_menu, wb_inputs };
 				canvas sheet(400, 5 * 60 + 60);
 				int row = 0;
 				int least = 400;                 // the room between controls at 4:3
@@ -1375,6 +1375,38 @@ int main(int argc, char **argv)
 				CHECK(fits, "Replay bar: at 4:3 and wider, no control leaves the picture or covers another");
 				CHECK(only.size() == 1 && only[0].id == wb_line, "Replay bar: with the controls hidden only the timeline is left");
 				write_png(out, "replays_3_bar.png", sheet);
+				// the inputs: on their own side, clear of the middle and of the bar, on every width
+				bool clear = true, sides = true;
+				for (int wide : { 400, 536, 904 })
+					for (int people = 1; people < 16; people++)
+					{
+						std::vector<input_list> ls;
+						for (int s = 0; s < 4; s++)
+						{
+							if (!(people >> s & 1)) continue;
+							input_list l;
+							l.name = "P" + std::to_string(s + 1);
+							l.right = s >= 2;
+							for (int i = 0; i < kInputRows; i++) l.rows.push_back({ i * 17 + 1, i % 3 - 1, i / 3 % 3 - 1, i % 2 == 0, i % 3 == 0, i % 4 == 0 });
+							ls.push_back(l);
+						}
+						canvas p(wide, 254);
+						for (auto &c : p.px) c = 0xff406080;
+						const canvas was = p;
+						draw_inputs(p, ls);
+						bool l_on = false, r_on = false;
+						for (int y = 0; y < 254; y++)
+							for (int x = 0; x < wide; x++)
+								if (p.px[size_t(y) * size_t(wide) + size_t(x)] != was.px[size_t(y) * size_t(wide) + size_t(x)])
+								{
+									if (y < 44 || y >= 254 - watch_bar_h(true) - 8 || (x >= 64 && x < wide - 64)) clear = false;
+									(x < wide / 2 ? l_on : r_on) = true;
+								}
+						sides = sides && l_on == ((people & 3) != 0) && r_on == ((people & 12) != 0);
+						if (wide == 400 && people == 13) { watch_bar wb; wb.state = "x1"; draw_watch_bar(p, wb, device::xbox); write_png(out, "replays_4_inputs.png", p); }
+					}
+				CHECK(clear, "Replay inputs: under the names, above the bar and at the sides only, for one to four players");
+				CHECK(sides, "Replay inputs: players 1 and 2 on the left, 3 and 4 on the right, nothing on a side with no person");
 			}
 			theme rt;
 			canvas c1(screen::kW, screen::kH), c2(screen::kW, screen::kH);

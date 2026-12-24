@@ -2,6 +2,7 @@
 #include "screens.h"
 #include <algorithm>
 #include <cmath>
+#include <tuple>
 
 namespace ui
 {
@@ -867,7 +868,7 @@ screen make_watch(const watch_state &st)
 	const int len = std::max(1, st.length);
 	p.items = { button(wt_resume, "Resume"), slider(wt_pos, "At", 0, 0, float(len), float(std::max(1, len / 60))), picker(wt_speed, "Speed", watch_speeds(), st.speed),
 	            button(wt_restart, "From the start"), button(wt_take_over, "Take over: play from here"), header(""),
-	            button(wt_export, "Export this replay"), slider(wt_volume, "Volume", st.volume, 0, 1, 0.1f), button(wt_shot, "Screenshot"),
+	            button(wt_export, "Export this replay"), slider(wt_volume, "Volume", st.volume, 0, 1, 0.1f), toggle(wt_inputs, "Show the inputs", st.inputs), button(wt_shot, "Screenshot"),
 	            header(""), button(wt_quit, "Back to the replays") };
 	panel help;
 	help.title = "While watching";
@@ -880,9 +881,9 @@ screen make_watch(const watch_state &st)
 #ifdef __ANDROID__
 	say("TOUCH", { "Middle: pause", "Sides: 5 s back or on" });
 #else
-	say("KEYBOARD", { "Space: pause", "Left/Right: 5 s", "with Shift: 30 s", "Up/Down: speed", ", and . : 1 frame", "T: take over", "H: hide the bar" });
+	say("KEYBOARD", { "Space: pause", "Left/Right: 5 s", "with Shift: 30 s", "Up/Down: speed", ", and . : 1 frame", "T: take over", "I: inputs", "H: hide the bar" });
 #endif
-	say("CONTROLLER", { "A: pause", "Left/Right: 5 s", "Up/Down: speed", "LB/RB: 1 frame", "Y: take over", "Start: this menu", "Back: hide the bar" });
+	say("CONTROLLER", { "A: pause", "Left/Right: 5 s", "Up/Down: speed", "LB/RB: 1 frame", "Y: take over", "X: inputs", "Back: hide the bar" });
 	t.panels = { p, help };
 	s.tabs = { t };
 	s.fix_focus();
@@ -895,6 +896,7 @@ void update_watch(screen &s, const watch_state &st)
 	if (item *i = s.find(wt_pos)) { i->label = clock_text(st.pos) + " / " + clock_text(st.length); i->value = float(std::min(st.pos, st.length)); }
 	if (item *i = s.find(wt_speed)) i->choice = st.speed;
 	if (item *i = s.find(wt_volume)) i->value = st.volume;
+	if (item *i = s.find(wt_inputs)) i->on = st.inputs;
 }
 
 // ---------------------------------------------------------------- the bar under a replay
@@ -907,7 +909,7 @@ constexpr uint32_t kCap = 0xffe8e8f0, kDark = 0xff202028;
 struct icon
 {
 	enum shape_t { round, cap, arrows, cross, symbol } shape = cap;
-	std::string text;                    // round: a letter, or a PlayStation shape 'x' or 't'; cap: the words on it; arrows, cross, symbol: which
+	std::string text;                    // round: a letter, or a PlayStation shape 'x', 't' or 's'; cap: the words on it; arrows, cross, symbol: which
 	uint32_t colour = kCap;
 	int width() const
 	{
@@ -977,6 +979,7 @@ void draw_icon(canvas &cv, int x, int y, const icon &ic)
 				if (d <= 30) cv.fill(x + i, y + j, 1, 1, d >= 20 ? kCap : kDark);
 			}
 		if (ic.text == "x") for (int i = -2; i <= 2; i++) { cv.fill(x + mid + i, y + mid + i, 1, 1, ic.colour); cv.fill(x + mid + i, y + mid - i, 1, 1, ic.colour); }
+		else if (ic.text == "s") cv.frame(x + mid - 2, y + mid - 2, 5, 5, ic.colour);
 		else if (ic.text == "t")
 		{
 			cv.fill(x + mid, y + 3, 1, 1, ic.colour);
@@ -1028,6 +1031,14 @@ icon hide_icon(device d)
 	return { icon::cap, "H" };
 }
 
+icon inputs_icon(device d)
+{
+	if (d == device::nintendo) return { icon::round, "X" };
+	if (d == device::playstation) return { icon::round, "s", 0xffff90c0 };
+	if (d == device::xbox) return { icon::round, "X", 0xff70b0ff };
+	return { icon::cap, "I" };
+}
+
 int icons_w(const control &c)
 {
 	int w = 0;
@@ -1057,14 +1068,25 @@ std::vector<bar_spot> draw_watch_bar(canvas &cv, const watch_bar &b, device d)
 	const ink white = ink_of(0xffffffff), yellow = ink_of(0xffffe080);
 	draw_text(cv, x, top + 1, clock_text(b.pos) + " / " + clock_text(b.length), face::note, white);
 	draw_text(cv, cv.w - x - text_w(b.state, face::note), top + 1, b.state, face::note, yellow);
+	int free_x = cv.w - x - text_w("PAUSED", face::note) - 14;            // what goes on this line ends here
 	if (b.controls && d != device::touch)
 	{
 		// hiding all this goes on the line above, left of the widest state, so it never moves
 		const icon ic = hide_icon(d);
-		const int hx = cv.w - x - text_w("PAUSED", face::note) - 14 - text_w("Hide", face::note) - ic.width() - 3;
+		const int hx = free_x - text_w("Hide", face::note) - ic.width() - 3;
 		draw_icon(cv, hx, top - 1, ic);
 		draw_text(cv, hx + ic.width() + 3, top + 1, "Hide", face::note, white);
 		spots.push_back({ { float(hx - 4), float(top - 3), float(ic.width() + 11 + text_w("Hide", face::note)), 11 }, wb_hide });
+		free_x = hx - 12;
+	}
+	if (b.controls)
+	{
+		const bool touch = d == device::touch;
+		const icon ic = inputs_icon(d);
+		const int iw = touch ? 0 : ic.width() + 3, hx = free_x - text_w("Inputs", face::note) - iw;
+		if (!touch) draw_icon(cv, hx, top - 1, ic);
+		draw_text(cv, hx + iw, top + 1, "Inputs", face::note, b.inputs ? white : ink_of(0xff8888a0));
+		spots.push_back({ { float(hx - 4), float(top - 3), float(iw + 8 + text_w("Inputs", face::note)), 11 }, wb_inputs });
 	}
 	const int ly = top + 12, done = int(std::clamp(b.at, 0.0, 1.0) * w), to = int(std::clamp(b.to, 0.0, 1.0) * w);
 	cv.fill(x, ly, w, 3, 0xff585868);
@@ -1094,6 +1116,73 @@ std::vector<bar_spot> draw_watch_bar(canvas &cv, const watch_bar &b, device d)
 		cx = end;
 	}
 	return spots;
+}
+
+// ---------------------------------------------------------------- the players' inputs
+namespace
+{
+// a stick position: an arrow in 7 x 7 pixels, or a ring for the middle
+void draw_stick(canvas &cv, int x, int y, int dx, int dy)
+{
+	static const char *const up[7] = { "...#...", "..###..", ".#####.", "...#...", "...#...", "...#...", "...#..." };
+	static const char *const corner[7] = { "..#####", "...####", "....###", "...#.##", "..#...#", ".#.....", "#......" };   // up and right
+	static const char *const middle[7] = { ".......", "..###..", ".#...#.", ".#...#.", ".#...#.", "..###..", "......." };
+	const uint32_t c = dx || dy ? 0xffffffff : 0xff9090a0;
+	for (int j = 0; j < 7; j++)
+		for (int i = 0; i < 7; i++)
+		{
+			bool on;
+			if (!dx && !dy) on = middle[j][i] == '#';
+			else if (!dx) on = up[dy < 0 ? j : 6 - j][i] == '#';
+			else if (!dy) on = up[dx < 0 ? i : 6 - i][j] == '#';
+			else on = corner[dy < 0 ? j : 6 - j][dx > 0 ? i : 6 - i] == '#';
+			if (on) cv.fill(x + i, y + j, 1, 1, c);
+		}
+}
+} // namespace
+
+void draw_inputs(canvas &cv, const std::vector<input_list> &players)
+{
+	const int kRow = 10, kWide = 58, y0 = 46, y1 = y0 + kRow * (kInputRows + 1);     // under the names, above the bar
+	for (int side = 0; side < 2; side++)
+	{
+		std::vector<const input_list *> here;
+		for (const input_list &p : players) if (p.right == (side == 1)) here.push_back(&p);
+		if (here.empty()) continue;
+		const int room = (y1 - y0) / int(here.size()) / kRow - 1;                      // rows each, under its name
+		int y = y0;
+		for (const input_list *p : here)
+		{
+			const bool r = p->right;
+			const int left = r ? cv.w - kWide - 2 : 2;
+			// from the edge of the picture inwards: the frames, the stick, the buttons
+			auto at = [&](int from_edge, int w) { return r ? left + kWide - from_edge - w : left + from_edge; };
+			cv.blend(left, y, kWide, kRow, 0xff000000, 170);
+			draw_text(cv, at(3, text_w(p->name, face::note)), y + 2, p->name, face::note, ink_of(0xffffe080));
+			y += kRow;
+			const int n = std::min(room, int(p->rows.size()));
+			for (int i = 0; i < n; i++, y += kRow)
+			{
+				const input_row &in = p->rows[size_t(i)];
+				cv.blend(left, y, kWide, kRow, 0xff000000, i ? 110 : 170);
+				const std::string f = std::to_string(std::min(in.frames, 99));
+				// the numbers line up on the side of the stick
+				draw_text(cv, r ? left + kWide - 16 : left + 16 - text_w(f, face::note), y + 2, f, face::note, ink_of(0xffffffff));
+				draw_stick(cv, at(19, 7), y + 1, in.x, in.y);
+				int edge = 29;
+				for (const auto &[on, letter, colour] : { std::tuple<bool, const char *, uint32_t>{ in.shoot, "S", 0xff70e060 }, { in.pass, "P", 0xffff8070 }, { in.turbo, "T", 0xff70b0ff } })
+				{
+					if (!on) continue;
+					const int bx = at(edge, 8);
+					cv.fill(bx + 1, y, 6, 9, colour);
+					cv.fill(bx, y + 1, 8, 7, colour);
+					draw_text(cv, bx + (8 - text_w(letter, face::note) + 1) / 2, y + 1, letter, face::note, ink{ 0xff181820, 0xff181820, colour });
+					edge += 9;
+				}
+			}
+			y += (room - n) * kRow;
+		}
+	}
 }
 
 // ---------------------------------------------------------------- pause menu (U5)

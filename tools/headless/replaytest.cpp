@@ -37,6 +37,21 @@ static cabinet_inputs inputs_for(int f)
 
 static void file_tests()
 {
+	{
+		// what a controller held, newest first
+		replay h;
+		auto put = [&](int n, auto set) { cabinet_inputs in; set(in.p[2]); in.p[0].up = true; for (int i = 0; i < n; i++) h.add(in, false); };
+		put(30, [](auto &) {});
+		put(5, [](auto &p) { p.right = p.turbo = true; });
+		put(3, [](auto &p) { p.right = p.down = p.turbo = p.shoot = true; });
+		put(2, [](auto &p) { p.left = p.right = true; p.start = true; });
+		put(4, [](auto &p) { p.pass = true; });
+		const auto r = h.history(2, h.count(), 10), early = h.history(2, 33, 10), two = h.history(2, h.count(), 2);
+		check(r.size() == 5 && r[0].frames == 4 && r[0].pass && !r[0].x && r[1].frames == 2 && !r[1].x && !r[1].pass && r[2].frames == 3 && r[2].x == 1 && r[2].y == 1 && r[2].shoot && r[2].turbo &&
+		      r[3].frames == 5 && !r[3].y && r[4].frames == 30, "the inputs of a player as rows, newest first, with how long each was held");
+		check(early.size() == 2 && early[0].frames == 3 && early[1].frames == 30 && two.size() == 2 && h.history(2, 0, 10).empty() && h.history(0, 99, 10).size() == 1,
+		      "the same from an earlier place, for another player and cut to a number of rows");
+	}
 	replay a;
 	a.build = "1.2.3"; a.game = "nbajamte"; a.mods = "x.lua\t00000000\ta=1\n";
 	a.started_at = 1766000000; a.players = 2; a.online = true; a.fingerprint = 0xdeadbeef; a.seed = 77; a.end_hash = 5;

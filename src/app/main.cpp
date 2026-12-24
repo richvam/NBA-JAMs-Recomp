@@ -251,6 +251,7 @@ struct config
 	view_scaling scaling = view_scaling::fit;     // F5: integer, fit, smooth (view.h)
 	float scan_strength = 0.6f;
 	int frame_rate = 0;           // 0 original (the game's own ~54.7 Hz), 1 match the display (vsync, a game frame a refresh), 2 smooth (vsync, frames blended)
+	bool replay_inputs = true;    // replay_inputs=1: what the players press, at the sides of a replay
 	bool perf_hud = false;        // perf_hud=1: frame rate and frame times over the game (F10)
 	bool frame_log = false;       // frame_time_log=1: one line per 120 game frames in frame_times.log (W5.3)
 	int max_wide = 0;             // the widest true widescreen view (W5.2): 0 as wide as the window, 1 16:9, 2 21:9
@@ -310,7 +311,7 @@ static void save_config(const std::string &path, config &c)
 	f << "# NBA JAM Recomp - configuration\n[general]\n# news=1 asks github.com once at start for the latest release (only to tell you; nothing is downloaded)\nnews=" << c.news << "\n# pause_button: held on a controller for the pause menu (Esc and Guide always work): start (one second; a quick press still goes to the game), start+back or l3+r3 (half a second)\npause_button=" << (c.pause_buttons == 2 ? "l3+r3" : c.pause_buttons == 1 ? "start+back" : "start") << "\n# quick_save_pad: controller shortcut for save and load while playing offline: off, back+l3r3 (hold Back, click the left stick to save, the right stick to load) or back+rstick (hold Back, push the right stick left to save, right to load)\nquick_save_pad=" << (c.quick_pad == 2 ? "back+rstick" : c.quick_pad == 1 ? "back+l3r3" : "off") << "\n# save_states=1 adds Save and Load (three slots per game) to the pause menu of an offline game\nsave_states=" << c.save_states << "\n# mht_version: the Maximum Hangtime to play when both are in roms/: 1.3 (built from the source zip) or 1.03 (MAME nbamht.zip, which has the hot spots)\nmht_version=" << (c.mht_version == 1 ? "1.03" : "1.3") << "\n# the menus play the highlighted game's own music and sounds, from its ROMs\nmenu_music=" << c.menu_music << "\nmenu_sounds=" << c.menu_sounds << "\nmenu_volume=" << c.menu_volume << "\n\n[video]\n# scale: size of the window in multiples of 400x300; 0 = chosen from the screen size\nscale=" << c.scale << "\nfullscreen=" << c.fullscreen << "\n# tv_margins=1 keeps the menus 5% in from each edge, for TVs that cut the edges off\ntv_margins=" << c.tv_margins
 	  << "\n# shader: 0 sharp, 1 smooth, 2 scanlines, 3 CRT, 4 curved CRT\nshader=" << c.shader
 	  << "\n# view: original (4:3), widescreen (more of the court in play; all five games) or stretch (fills the window, distorted).\nview=" << view_shape_id(c.shape)
-	  << "\n# scaling: integer (whole multiples of the game's lines), fit (fills the height, crisp pixels), smooth (fills the height, filtered)\nscaling=" << view_scaling_id(c.scaling) << "\n# frame_time_log=1 writes how long each 120 game frames took to draw to frame_times.log in the data folder\nframe_time_log=" << c.frame_log << "\n# frame_rate: original (the game's own rate, about 54.7 frames a second), display (one game frame each screen refresh, with vsync: on a 60 Hz screen the game runs about 10% faster), smooth (with vsync, at the screen's rate, neighbouring game frames blended; same game speed). Online games always use original\nframe_rate=" << (c.frame_rate == 1 ? "display" : c.frame_rate == 2 ? "smooth" : "original") << "\n# perf_hud=1 shows the frame rate and frame times over the game (F10 switches it)\nperf_hud=" << c.perf_hud << "\n# max_view_width: the widest the Widescreen view gets: widest (as wide as the window, up to 1000 columns), 16:9 or 21:9; a wider window gets sides\nmax_view_width=" << (c.max_wide == 1 ? "16:9" : c.max_wide == 2 ? "21:9" : "widest") << "\n# side_fill: around a 4:3 picture on a wider screen: black, blur (the picture, blurred and dimmed), overlay (an image from overlays/ in the data folder)\nside_fill=" << (c.side_fill == 1 ? "blur" : c.side_fill == 2 ? "overlay" : "black") << "\noverlay=" << c.overlay << "\n# overlay_opacity: 0.1 to 1, for overlays with a transparent opening\noverlay_opacity=" << c.overlay_opacity << "\nscanline_strength=" << c.scan_strength
+	  << "\n# scaling: integer (whole multiples of the game's lines), fit (fills the height, crisp pixels), smooth (fills the height, filtered)\nscaling=" << view_scaling_id(c.scaling) << "\n# frame_time_log=1 writes how long each 120 game frames took to draw to frame_times.log in the data folder\nframe_time_log=" << c.frame_log << "\n# frame_rate: original (the game's own rate, about 54.7 frames a second), display (one game frame each screen refresh, with vsync: on a 60 Hz screen the game runs about 10% faster), smooth (with vsync, at the screen's rate, neighbouring game frames blended; same game speed). Online games always use original\nframe_rate=" << (c.frame_rate == 1 ? "display" : c.frame_rate == 2 ? "smooth" : "original") << "\n# perf_hud=1 shows the frame rate and frame times over the game (F10 switches it)\nperf_hud=" << c.perf_hud << "\n# replay_inputs=1 shows what each player pressed at the sides while a replay plays (I switches it)\nreplay_inputs=" << c.replay_inputs << "\n# max_view_width: the widest the Widescreen view gets: widest (as wide as the window, up to 1000 columns), 16:9 or 21:9; a wider window gets sides\nmax_view_width=" << (c.max_wide == 1 ? "16:9" : c.max_wide == 2 ? "21:9" : "widest") << "\n# side_fill: around a 4:3 picture on a wider screen: black, blur (the picture, blurred and dimmed), overlay (an image from overlays/ in the data folder)\nside_fill=" << (c.side_fill == 1 ? "blur" : c.side_fill == 2 ? "overlay" : "black") << "\noverlay=" << c.overlay << "\n# overlay_opacity: 0.1 to 1, for overlays with a transparent opening\noverlay_opacity=" << c.overlay_opacity << "\nscanline_strength=" << c.scan_strength
 	  << "\n# opengl=0 uses the basic SDL renderer (no shaders)\nopengl=" << c.use_opengl
 	  << "\n\n[touch]\n# touch_controls: auto (on a touch screen while no controller is connected), on or off\ntouch_controls=" << (c.touch_mode == 1 ? "on" : c.touch_mode == 2 ? "off" : "auto")
 	  << "\n\n[screens]\n# dual_screen (Android with two screens): auto (the game on the larger screen), this (the screen the app opens on), other, off (one screen only)\ndual_screen=" << (c.dual_screen == 1 ? "this" : c.dual_screen == 2 ? "other" : c.dual_screen == 3 ? "off" : "auto")
@@ -366,6 +367,7 @@ static void load_config(const std::string &path, config &c)
 		else if (k == "dual_screen") c.dual_screen = v == "this" ? 1 : v == "other" ? 2 : v == "off" ? 3 : 0;
 		else if (k == "frame_time_log") c.frame_log = atoi(v.c_str()) != 0;
 		else if (k == "perf_hud") c.perf_hud = atoi(v.c_str()) != 0;
+		else if (k == "replay_inputs") c.replay_inputs = atoi(v.c_str()) != 0;
 		else if (k == "frame_rate") c.frame_rate = v == "display" ? 1 : v == "smooth" ? 2 : 0;
 		else if (k == "nickname") c.net_name = netplay::clean_name(v);
 		else if (k == "max_view_width") c.max_wide = v == "16:9" ? 1 : v == "21:9" ? 2 : 0;
@@ -583,7 +585,7 @@ private:
 	void rec_frame(const cabinet_inputs &in);
 	void rec_save(u32 end_hash);
 	// watching one
-	enum class watch { toggle, back, forward, back_far, forward_far, slower, faster, step_back, step_forward, take_over, menu, bar };
+	enum class watch { toggle, back, forward, back_far, forward_far, slower, faster, step_back, step_forward, take_over, menu, bar, inputs };
 	replay_player m_play;
 	bool m_guest = false;              // the game was started from a replay: its NVRAM is not this player's
 	bool m_watch_paused = false, m_watch_quiet = false, m_watch_drift_said = false;
@@ -604,6 +606,7 @@ private:
 	int m_watch_cw = 400, m_watch_ch = 254;            // the canvas the spots are on
 	void take_over();
 	void draw_watch(canvas &cv);
+	void draw_watch_inputs(canvas &cv);
 	ui::watch_state watch_now();
 	bool watch_menu_frame();
 	void show_over_game(ui::screen &scr);
@@ -2273,13 +2276,13 @@ void app::stop_game(bool keep_resume)
 
 void app::draw_overlay(canvas &cv)
 {
-	if (m_play.active()) draw_watch(cv);
+	if (m_play.active()) { draw_watch_inputs(cv); draw_watch(cv); }
 	if (m_show_help && m_play.active())
 	{
 		cv.blend(0, 0, cv.w, cv.h, 0xff000000, 200);
 		int y = 20;
 		for (const char *l : { "WATCHING A REPLAY", "", "Space, pad A      pause and play", "Left, Right       5 seconds back / on", "  with Shift      30 seconds",
-		                       "Up, Down          speed, x1/4 to x8", ", and .  LB, RB   one frame back / on", "T, pad Y          take over and play", "Esc, pad Start    menu", "H, pad Back       hide or show the controls", "F12               screenshot" })
+		                       "Up, Down          speed, x1/4 to x8", ", and .  LB, RB   one frame back / on", "T, pad Y          take over and play", "Esc, pad Start    menu", "H, pad Back       hide or show the controls", "I, pad X          the players' inputs", "F12               screenshot" })
 		{ cv.text(8, y, l, y == 20 ? 0xffffd040 : 0xffffffff); y += 14; }
 	}
 	else if (m_show_help)
@@ -3969,6 +3972,10 @@ void app::do_watch(watch w)
 			open_pause();
 			m_combo_wait = true;               // Start still held is not the shortcut that closes it
 			break;
+		case watch::inputs:
+			m_cfg.replay_inputs = !m_cfg.replay_inputs;
+			save_config(m_cfgpath, m_cfg);
+			break;
 		case watch::bar:
 			m_watch_bar = !m_watch_bar;
 			if (!m_watch_bar)
@@ -3997,6 +4004,7 @@ bool app::watch_key(SDL_Keycode k, Uint16 mod)
 		case SDLK_PERIOD: w = watch::step_forward; break;
 		case SDLK_t: w = watch::take_over; break;
 		case SDLK_h: w = watch::bar; break;
+		case SDLK_i: w = watch::inputs; break;
 		default: return false;
 	}
 	m_watch_cmds.push_back(w);
@@ -4018,6 +4026,7 @@ bool app::watch_button(int button)
 		case SDL_CONTROLLER_BUTTON_Y: w = watch::take_over; break;
 		case SDL_CONTROLLER_BUTTON_START: w = watch::menu; break;
 		case SDL_CONTROLLER_BUTTON_BACK: w = watch::bar; break;
+		case SDL_CONTROLLER_BUTTON_X: w = watch::inputs; break;
 		default: return false;
 	}
 	m_watch_cmds.push_back(w);
@@ -4051,6 +4060,7 @@ void app::watch_touch(float px, float py)
 			case ui::wb_faster: m_watch_cmds.push_back(watch::faster); return;
 			case ui::wb_take_over: m_watch_cmds.push_back(watch::take_over); return;
 			case ui::wb_menu: m_watch_cmds.push_back(watch::menu); return;
+			case ui::wb_inputs: m_watch_cmds.push_back(watch::inputs); return;
 			case ui::wb_hide: m_watch_cmds.push_back(watch::bar); return;
 			default: break;
 		}
@@ -4124,6 +4134,33 @@ void app::take_over()
 	message("You are playing now", 2500);
 }
 
+// What each person in the game pressed, on the side of his team. The game itself knows who is a
+// person and who the computer plays (PSTATUS, a bit a seat: 1 and 2 are the left team, 3 and 4
+// the right), so nothing is shown in attract mode or for a computer player.
+void app::draw_watch_inputs(canvas &cv)
+{
+	if (!m_cfg.replay_inputs) return;
+	const auto &sy = m_mods.symbols();
+	const auto who = sy.find("PSTATUS"), kit = sy.find("TWOPLAYERS");
+	if (who == sy.end()) return;
+	const unsigned people = m_mach->peek16(who->second);
+	// set up as a two-player cabinet, controllers 1 and 2 have the seats 2 and 3: one a team
+	const bool two = kit != sy.end() && m_mach->peek16(kit->second) != 0;
+	std::vector<ui::input_list> all;
+	for (int seat = 0; seat < 4; seat++)
+	{
+		const int pad = two ? seat - 1 : seat;
+		if (!(people >> seat & 1) || pad < 0 || (two && pad > 1)) continue;
+		ui::input_list l;
+		l.name = "P" + std::to_string(pad + 1);
+		l.right = seat >= 2;
+		for (const replay::held &h : m_play.recording().history(pad, m_play.pos(), size_t(ui::kInputRows)))
+			l.rows.push_back({ int(std::min(h.frames, 999u)), h.x, h.y, h.shoot, h.pass, h.turbo });
+		all.push_back(std::move(l));
+	}
+	ui::draw_inputs(cv, all);
+}
+
 // The bar under the picture: the timeline and the controls. With the controls hidden, the
 // timeline still shows when something was just pressed, while paused and on its way
 void app::draw_watch(canvas &cv)
@@ -4140,6 +4177,7 @@ void app::draw_watch(canvas &cv)
 	b.state = m_play.seeking() ? "..." : m_play.at_end() ? "END" : m_watch_paused ? "PAUSED" : ui::watch_speeds()[size_t(m_watch_speed)];
 	b.paused = m_watch_paused;
 	b.controls = m_watch_bar;
+	b.inputs = m_cfg.replay_inputs;
 	m_watch_spots = ui::draw_watch_bar(cv, b, m_ui_in.last_device());
 	m_watch_cw = cv.w;
 	m_watch_ch = cv.h;
@@ -4154,6 +4192,7 @@ ui::watch_state app::watch_now()
 	st.length = int(m_play.count() / hz);
 	st.speed = m_watch_speed;
 	st.volume = m_cfg.volume;
+	st.inputs = m_cfg.replay_inputs;
 	return st;
 }
 
@@ -4172,6 +4211,7 @@ bool app::watch_menu_frame()
 		if (r.what == ui::result::changed && it)
 		{
 			if (r.id == ui::wt_volume) m_cfg.volume = std::clamp(std::round(it->value * 10.0f) / 10.0f, 0.0f, 1.0f);
+			if (r.id == ui::wt_inputs) { m_cfg.replay_inputs = it->on; save_config(m_cfgpath, m_cfg); }
 			if (r.id == ui::wt_speed) m_watch_speed = std::clamp(it->choice, 0, int(std::size(kWatchSpeed)) - 1);
 			if (r.id == ui::wt_pos) watch_seek(u32(double(it->value) * m_mach->refresh_hz()));
 		}
