@@ -1,0 +1,76 @@
+# N5.4: replays. The first game in the list is played for a while and left; Replays (just above
+# Quit) lists it. It is watched: pause, one frame on and back, back 5 seconds, faster to the end
+# ("ended at frame N, game state H, as recorded", H being what was saved); then the menu over it,
+# back to the start, Export (into replays/exported/ in a scripted run).
+wait 5000
+expect menu
+tap a
+wait 9000
+expect game
+hold back 200
+tap start
+wait 2000
+hold right+x 1500
+tap a 3
+hold left 1200
+wait 2000
+key f3
+wait 5000
+tap guide
+wait 500
+expect pause
+tap down 7
+tap a
+wait 1500
+expect menu
+tap down 5
+tap down 8
+shot
+tap a
+wait 800
+expect replays
+shot
+tap a
+wait 2500
+expect watch
+shot
+tap a
+wait 300
+tap rb 2
+tap lb 3
+wait 500
+shot
+tap a
+tap right 2
+wait 800
+tap left
+wait 1500
+tap up 3
+wait 9000
+shot
+tap guide
+wait 500
+expect watch_menu
+shot
+tap down
+tap left 4
+wait 700
+shot
+tap down 2
+tap a
+wait 1500
+expect watch
+tap guide
+wait 400
+tap down 5
+tap a
+wait 800
+tap down 3
+tap a
+wait 1000
+expect replays
+shot
+tap b
+wait 500
+expect menu
+quit

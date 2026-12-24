@@ -43,7 +43,7 @@ struct picker_state
 	std::string news_tag, version, roms_dir;
 };
 
-enum picker_id { pk_game0 = 1, pk_online = 50, pk_settings, pk_mods, pk_controls, pk_news, pk_about, pk_romdir, pk_rescan, pk_quit, pk_romtree };
+enum picker_id { pk_game0 = 1, pk_online = 50, pk_settings, pk_mods, pk_controls, pk_news, pk_about, pk_romdir, pk_rescan, pk_quit, pk_romtree, pk_replays };
 
 screen make_picker(const picker_state &st);
 // The game the screen is about: the focused one, or the one last focused while focus is in
@@ -231,6 +231,42 @@ struct news_state
 };
 
 screen make_news(const news_state &st);
+
+// ---------------------------------------------------------------- Replays (N5.4)
+struct replays_state
+{
+	struct row
+	{
+		std::string game, when, length, version, players;
+		std::string when_short;              // for the list: no year
+		std::vector<std::string> mods;       // the Lua mods it was recorded with
+		bool imported = false;
+		std::string why;                     // when it cannot be watched here: what is missing
+	};
+	std::vector<row> rows;
+};
+
+enum replays_id { rp_item0 = 1, rp_import = 900, rp_watch, rp_export, rp_delete };
+
+screen make_replays(const replays_state &st);
+int replays_index(const screen &s, int last);              // the replay the page is about
+void update_replays(screen &s, const replays_state &st, int sel);
+
+// The menu over a replay being watched
+struct watch_state
+{
+	std::string game;
+	int pos = 0, length = 0;             // seconds
+	int speed = 2;                       // index into watch_speeds()
+	float volume = 0.8f;
+};
+
+enum watch_id { wt_resume = 1, wt_pos, wt_speed, wt_restart, wt_take_over, wt_export, wt_volume, wt_shot, wt_quit };
+
+const std::vector<std::string> &watch_speeds();
+std::string clock_text(int seconds);                       // 1:05, 1:02:05
+screen make_watch(const watch_state &st);
+void update_watch(screen &s, const watch_state &st);
 
 // ---------------------------------------------------------------- pause menu (U5)
 // Over the running game. Offline the game is paused while it is open; online it keeps

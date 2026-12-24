@@ -89,6 +89,17 @@ struct mod_script
 	const mod_option *find_option(const std::string &id) const;
 };
 
+// Replays (replay.h): what a script gets from outside the game (nba.date, nba.load, whether an
+// nba.save worked). Recorded in the order the scripts asked; played back, they get the same
+// answers again and nothing is written.
+struct mod_answer { bool ok = false; std::string text; };
+struct mod_outside
+{
+	enum { off, record, play } mode = off;
+	std::vector<mod_answer> list;
+	size_t at = 0;                           // the next one, when played back
+};
+
 // where a script's messages and errors also go (the program's log file); null: only stderr
 inline void (*g_mod_log)(const char *line) = nullptr;
 
@@ -150,10 +161,15 @@ public:
 	// nba.netplay = true.
 	std::string net_description(const std::string &game_id) const;
 	std::vector<std::string> active_names(const std::string &game_id) const;
-	bool net_apply(const std::string &game_id, const std::string &desc, std::string &err);
+	// whose: who the set comes from, in the messages ("the host", "the replay")
+	bool net_apply(const std::string &game_id, const std::string &desc, std::string &err, const char *whose = "the host");
 	void net_restore();
 	static u32 source_hash(const std::string &path, const std::string &dir);
 	void set_netplay(bool on) { m_netplay = on; }
+	// Replays: the seed of the scripts' math.random in an offline game (an online one has its
+	// own), and the answers from outside. Both are set before start().
+	void set_seed(u32 seed) { m_seed = seed; }
+	mod_outside &outside() { return m_outside; }
 	// where nba.save writes: <mods folder>/../stats unless set (headless tests)
 	void set_save_dir(const std::string &d) { m_save_dir = d; }
 	const std::string &save_dir() const { return m_save_dir; }
@@ -187,6 +203,8 @@ private:
 	size_t m_gfx_end = 0;                     // end of the pictures added by nba.gfx_add this session     // loaded by nba.other_game, until stop()
 	u32 m_frame = 0;
 	bool m_netplay = false;
+	u32 m_seed = 0x4e42414a;
+	mod_outside m_outside;
 	std::vector<std::string> m_log;
 	struct press { int player; u32 buttons; int frames; };
 	std::vector<press> m_press;

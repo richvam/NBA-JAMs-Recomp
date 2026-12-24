@@ -134,6 +134,50 @@ The keyboard also has shortcuts for what is in those menus:
 | - and + | volume |
 | 9 | service credit |
 
+## Replays
+
+Every game longer than ten seconds is recorded, from its start until you quit to the game
+list, and kept in `replays/<game>` (the newest 20 of each game; imported ones are never
+removed). **Replays** in the main menu lists them: **Watch**, **Export**, **Delete**, and
+**Import a replay**.
+
+A replay is not a video. It holds every button press and how the cabinet was set up, and the
+game is played again from them, so ten minutes is a few kilobytes.
+
+**Sharing.** Export asks where to save the `.njr` file; on Android it opens the share sheet.
+To open one from somebody else, use Import a replay or drop the file on the window. To watch
+it you need:
+
+* the same ROMs (for Maximum Hangtime the right version, 1.3 or 1.03, is chosen for you if you
+  have it)
+* the same Lua mods it was recorded with. They are not in the file, only their names and
+  options; you don't have to switch them on, and yours are left as they were
+
+A replay made by another version of the program usually plays. The recording is checked as it
+goes, and if it stops matching you are told from which moment.
+
+**What the file contains.** The game's saved memory from when the game started, which includes
+its high scores and the initials entered on it, and what the mods read from their own saved
+files. Keep that in mind before you post one.
+
+**While watching:**
+
+| | Keyboard | Controller | Touch or mouse |
+|---|---|---|---|
+| Pause | Space | A | middle |
+| 5 seconds back or on | Left, Right (30 with Shift) | left, right | left or right side |
+| Speed, x1/4 to x8 | Up, Down | up, down | menu |
+| One frame back or on | `,` and `.` | LB, RB | |
+| Take over | T | Y | menu |
+| Menu, with a timeline | Esc | Guide, or hold Start | Back on Android |
+
+**Take over** ends the replay and puts you in the game at that moment, offline. What you play
+is saved as a new replay, with everything that led up to it.
+
+Loading a save state made in the same game keeps the recording going from that point. Loading
+one from another day ends it, because there is no way back to how that game started. Sound is
+only on at normal speed.
+
 ## Touch and two screens
 
 **Touch controls** (Android, or any touch screen): a stick and Shoot, Pass, Turbo, Start and

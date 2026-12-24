@@ -27,10 +27,10 @@ screen make_picker(const picker_state &st)
 	// R7.2: the system file picker brings ROMs in (files, or a whole folder)
 	menu.items = { button(pk_online, "Online game"), button(pk_settings, "Settings"), button(pk_mods, "Lua mods"), button(pk_controls, "Controls"),
 	               button(pk_news, "News"), button(pk_about, "About"), button(pk_romdir, "Add ROMs"), button(pk_romtree, "Add a ROM folder"),
-	               button(pk_rescan, "Look for ROMs again"), button(pk_quit, "Quit") };
+	               button(pk_rescan, "Look for ROMs again"), button(pk_replays, "Replays"), button(pk_quit, "Quit") };
 #else
 	menu.items = { button(pk_online, "Online game"), button(pk_settings, "Settings"), button(pk_mods, "Lua mods"), button(pk_controls, "Controls"),
-	               button(pk_news, "News"), button(pk_about, "About"), button(pk_romdir, "Open my ROM folder"), button(pk_rescan, "Look for ROMs again"), button(pk_quit, "Quit") };
+	               button(pk_news, "News"), button(pk_about, "About"), button(pk_romdir, "Open my ROM folder"), button(pk_rescan, "Look for ROMs again"), button(pk_replays, "Replays"), button(pk_quit, "Quit") };
 #endif
 	panel info;
 	info.r = { 0.52f, 0.0f, 0.48f, 1.0f };
@@ -782,6 +782,120 @@ screen make_news(const news_state &st)
 
 namespace ui
 {
+
+// ---------------------------------------------------------------- Replays (N5.4)
+screen make_replays(const replays_state &st)
+{
+	screen s;
+	s.title = "REPLAYS";
+	tab t;
+	t.name = "Recorded games";
+	panel list;
+	list.title = "Newest first";
+	list.r = { 0.0f, 0.0f, 0.56f, 0.86f };
+	for (size_t i = 0; i < st.rows.size(); i++) list.items.push_back(button(int(rp_item0 + i), st.rows[i].game, st.rows[i].when_short));
+	if (st.rows.empty()) add_text(list.items, "No replays yet. Every game you play for more than ten seconds is kept here when you quit it.", int(screen::kW * 0.56f) - 46);
+	panel tools;
+	tools.r = { 0.0f, 0.89f, 0.56f, 0.11f };
+	tools.items = { button(rp_import, "Import a replay") };
+	panel page;
+	page.r = { 0.58f, 0.0f, 0.42f, 1.0f };
+	t.panels = { list, tools, page };
+	s.tabs = { t };
+	s.fix_focus();
+	update_replays(s, st, 0);
+	return s;
+}
+
+int replays_index(const screen &s, int last)
+{
+	const item *f = s.focused();
+	return s.cur_panel == 0 && f && f->id >= rp_item0 && f->id < rp_import ? f->id - rp_item0 : last;
+}
+
+void update_replays(screen &s, const replays_state &st, int sel)
+{
+	if (s.tabs.empty() || s.tabs[0].panels.size() < 3) return;
+	for (size_t i = 0; i < st.rows.size(); i++)
+		if (item *it = s.find(int(rp_item0 + i))) it->dim = !st.rows[i].why.empty();
+	panel &page = s.tabs[0].panels[2];
+	page.items.clear();
+	if (st.rows.empty()) { s.fix_focus(); return; }
+	const replays_state::row &r = st.rows[size_t(std::clamp(sel, 0, int(st.rows.size()) - 1))];
+	const int px = int(s.panel_rect(2).w) - 30;
+	page.title = r.imported ? "Imported replay" : "Your game";
+	page.items = { button(rp_watch, "Watch"), button(rp_export, "Export"), button(rp_delete, "Delete"), header("") };
+	page.items[0].disabled = !r.why.empty();
+	add_text(page.items, r.game, px, 2);
+	add_text(page.items, r.when, px, 1);
+	add_text(page.items, "Length " + r.length, px, 1);
+	if (!r.players.empty()) add_text(page.items, r.players, px, 1);
+	add_text(page.items, "Version " + r.version, px, 2);
+	if (!r.why.empty()) { page.items.push_back(header("CANNOT BE WATCHED")); add_text(page.items, r.why, px, 5); }
+	if (!r.mods.empty())
+	{
+		page.items.push_back(header("LUA MODS"));
+		for (const std::string &m : r.mods) add_text(page.items, m, px, 1);
+	}
+	s.fix_focus();
+}
+
+const std::vector<std::string> &watch_speeds()
+{
+	static const std::vector<std::string> n = { "x1/4", "x1/2", "x1", "x2", "x4", "x8" };
+	return n;
+}
+
+std::string clock_text(int s)
+{
+	char b[32];
+	s = std::max(0, s);
+	if (s >= 3600) snprintf(b, sizeof b, "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60);
+	else snprintf(b, sizeof b, "%d:%02d", s / 60, s % 60);
+	return b;
+}
+
+screen make_watch(const watch_state &st)
+{
+	screen s;
+	s.title = "REPLAY";
+	tab t;
+	t.name = st.game;
+	panel p;
+	p.title = "Watching";
+	p.r = { 0.0f, 0.0f, 0.56f, 1.0f };
+	const int len = std::max(1, st.length);
+	p.items = { button(wt_resume, "Resume"), slider(wt_pos, "At", 0, 0, float(len), float(std::max(1, len / 60))), picker(wt_speed, "Speed", watch_speeds(), st.speed),
+	            button(wt_restart, "From the start"), button(wt_take_over, "Take over: play from here"), header(""),
+	            button(wt_export, "Export this replay"), slider(wt_volume, "Volume", st.volume, 0, 1, 0.1f), button(wt_shot, "Screenshot"),
+	            header(""), button(wt_quit, "Back to the replays") };
+	panel help;
+	help.title = "While watching";
+	help.r = { 0.58f, 0.0f, 0.42f, 1.0f };
+	const int px = int(screen::kW * 0.42f) - 40;
+	auto say = [&](const std::string &head, const std::vector<std::string> &lines) {
+		help.items.push_back(header(head));
+		for (const std::string &l : lines) add_text(help.items, l, px, 2);
+	};
+#ifdef __ANDROID__
+	say("TOUCH", { "Middle: pause", "Sides: 5 s back or on" });
+#else
+	say("KEYBOARD", { "Space: pause", "Left/Right: 5 s", "with Shift: 30 s", "Up/Down: speed", ", and . : 1 frame", "T: take over" });
+#endif
+	say("CONTROLLER", { "A: pause", "Left/Right: 5 s", "Up/Down: speed", "LB/RB: 1 frame", "Y: take over" });
+	t.panels = { p, help };
+	s.tabs = { t };
+	s.fix_focus();
+	update_watch(s, st);
+	return s;
+}
+
+void update_watch(screen &s, const watch_state &st)
+{
+	if (item *i = s.find(wt_pos)) { i->label = clock_text(st.pos) + " / " + clock_text(st.length); i->value = float(std::min(st.pos, st.length)); }
+	if (item *i = s.find(wt_speed)) i->choice = st.speed;
+	if (item *i = s.find(wt_volume)) i->value = st.volume;
+}
 
 // ---------------------------------------------------------------- pause menu (U5)
 screen make_pause(const pause_state &st)

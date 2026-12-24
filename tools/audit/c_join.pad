@@ -8,24 +8,28 @@ tap down
 tap a
 wait 300
 expect typing
+tap down 3
 tap a
 tap right
 tap a
-tap down 2
-tap left
+tap right 5
+tap a
+tap up
 tap a
 tap down
+tap right 3
 tap a
-tap right
+tap up
+tap left 3
 tap a
-tap left
+tap down
+tap right 3
 tap a
-tap right
+tap up
+tap left 3
 tap a
-tap left
-tap a
-tap up 3
-tap left
+tap down
+tap left 6
 tap a
 shot
 tap rb

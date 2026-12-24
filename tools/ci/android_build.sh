@@ -66,6 +66,11 @@ ed(m, '</application>', '''    <activity android:name="io.github.richvam.nbajam.
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- N5.4: gives an exported replay to the app chosen in the share sheet -->
+        <provider android:name="io.github.richvam.nbajam.NBAJamActivity$ReplayProvider"
+            android:authorities="${applicationId}.replays"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>''')
 # the app is a game: Android lists it under Games, and the launcher and settings treat it as one
 # (isGame is the old flag, appCategory the one from Android 8); the icon is the JAM ball

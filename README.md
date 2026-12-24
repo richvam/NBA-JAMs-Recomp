@@ -17,6 +17,8 @@ by Pocket_lucho, made with Claude (Anthropic).
 * Remappable controllers and keyboard, touch controls, full controller-only menus
 * Lua mods: house rules, every cabinet code as a switch, hidden players, handicaps, a fantasy
   draft, box-score export and more
+* Replays: every game is recorded; rewind, slow motion, play on from any moment, and export or
+  import the small files
 * Save states, a pause menu, screenshots
 
 ## Games

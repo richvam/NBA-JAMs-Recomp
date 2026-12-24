@@ -32,11 +32,12 @@ import java.io.InputStream;
 import java.io.OutputStream;
 
 public class NBAJamActivity extends SDLActivity {
-    private static final int PICK_FILES = 0x4e41, PICK_FOLDER = 0x4e42;
+    private static final int PICK_FILES = 0x4e41, PICK_FOLDER = 0x4e42, PICK_REPLAY = 0x4e43;
     private static String sRomsDir;
     private int mCopied, mFailed;
 
     public static native void nativeRomsImported(int copied, int failed);
+    public static native void nativeReplayPicked(String path);
     // D2: the panel's surface (null when it goes) and its touches; kind 0 down, 1 move, 2 up
     public static native void nativePanelSurface(android.view.Surface s, int w, int h);
     public static native void nativePanelTouch(int kind, int id, float x, float y);
@@ -192,6 +193,7 @@ public class NBAJamActivity extends SDLActivity {
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == PICK_REPLAY && result == RESULT_OK && data != null && data.getData() != null) importReplay(data.getData());
         if (request != PICK_FILES && request != PICK_FOLDER) return;
         if (result != RESULT_OK || data == null || sRomsDir == null) return;   // cancelled
         final ContentResolver cr = getContentResolver();
@@ -213,6 +215,115 @@ public class NBAJamActivity extends SDLActivity {
             }
             nativeRomsImported(mCopied, mFailed);
         }).start();
+    }
+
+    // ------------------------------------------------------------------ N5.4: replays
+    // Import: the system file picker; the file goes into the app's cache, and from there the
+    // native side checks it and keeps it (as a file dropped on the window). The two strings
+    // are not used (android_call in main.cpp passes two).
+    public static void pickReplay(String a, String b) {
+        final SDLActivity act = mSingleton;
+        if (act == null) return;
+        act.runOnUiThread(() -> {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("*/*");
+            try {
+                act.startActivityForResult(i, PICK_REPLAY);
+            } catch (Exception e) {
+                android.widget.Toast.makeText(act, "This device has no file picker", android.widget.Toast.LENGTH_LONG).show();
+            }
+        });
+    }
+
+    private void importReplay(final Uri u) {
+        final ContentResolver cr = getContentResolver();
+        new Thread(() -> {
+            File dir = new File(getCacheDir(), "import");
+            dir.mkdirs();
+            String name = safe(displayName(cr, u));
+            if (!name.toLowerCase(java.util.Locale.ROOT).endsWith(".njr")) name += ".njr";
+            File to = new File(dir, name);
+            try (InputStream in = cr.openInputStream(u); OutputStream out = new FileOutputStream(to)) {
+                if (in == null) throw new java.io.IOException("no stream");
+                byte[] buf = new byte[1 << 16];
+                long left = 65L << 20;                    // a little over the largest replay the program takes
+                for (int n; left > 0 && (n = in.read(buf)) > 0; left -= n) out.write(buf, 0, n);
+            } catch (Exception e) {
+                to.delete();                              // the native side then says it cannot be read
+            }
+            nativeReplayPicked(to.getPath());
+        }).start();
+    }
+
+    // Export: the system share sheet, with a copy of the file under a readable name
+    public static void shareReplay(String path, String name) {
+        final SDLActivity act = mSingleton;
+        if (act == null) return;
+        new Thread(() -> {
+            File dir = new File(act.getCacheDir(), ReplayProvider.DIR);
+            dir.mkdirs();
+            File to = new File(dir, safe(name));
+            try (InputStream in = new java.io.FileInputStream(path); OutputStream out = new FileOutputStream(to)) {
+                byte[] buf = new byte[1 << 16];
+                for (int n; (n = in.read(buf)) > 0;) out.write(buf, 0, n);
+            } catch (Exception e) {
+                return;
+            }
+            final Uri u = new Uri.Builder().scheme("content").authority(act.getPackageName() + ".replays").appendPath(to.getName()).build();
+            act.runOnUiThread(() -> {
+                Intent i = new Intent(Intent.ACTION_SEND);
+                i.setType("application/octet-stream");
+                i.putExtra(Intent.EXTRA_STREAM, u);
+                i.setClipData(android.content.ClipData.newRawUri(to.getName(), u));
+                i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                Intent c = Intent.createChooser(i, "Export the replay");
+                c.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                try {
+                    act.startActivity(c);
+                } catch (Exception e) {
+                    android.widget.Toast.makeText(act, "Nothing on this device can take the file", android.widget.Toast.LENGTH_LONG).show();
+                }
+            });
+        }).start();
+    }
+
+    // Hands the shared copy to the app chosen in the share sheet: read only, and only files
+    // of the one folder. Not exported; the share grants access to that file alone.
+    public static final class ReplayProvider extends android.content.ContentProvider {
+        static final String DIR = "share";
+
+        private File file(Uri u) throws java.io.FileNotFoundException {
+            String n = u.getLastPathSegment();
+            Context c = getContext();
+            if (c == null || n == null || !n.equals(safe(n))) throw new java.io.FileNotFoundException();
+            File f = new File(new File(c.getCacheDir(), DIR), n);
+            if (!f.isFile()) throw new java.io.FileNotFoundException();
+            return f;
+        }
+
+        @Override public boolean onCreate() { return true; }
+        @Override public String getType(Uri u) { return "application/octet-stream"; }
+
+        @Override public android.os.ParcelFileDescriptor openFile(Uri u, String mode) throws java.io.FileNotFoundException {
+            if (!"r".equals(mode)) throw new java.io.FileNotFoundException("read only");
+            return android.os.ParcelFileDescriptor.open(file(u), android.os.ParcelFileDescriptor.MODE_READ_ONLY);
+        }
+
+        @Override public Cursor query(Uri u, String[] cols, String sel, String[] args, String order) {
+            android.database.MatrixCursor c = new android.database.MatrixCursor(new String[] { OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE });
+            try {
+                File f = file(u);
+                c.addRow(new Object[] { f.getName(), f.length() });
+            } catch (java.io.FileNotFoundException e) {
+                // no row
+            }
+            return c;
+        }
+
+        @Override public Uri insert(Uri u, android.content.ContentValues v) { return null; }
+        @Override public int delete(Uri u, String s, String[] a) { return 0; }
+        @Override public int update(Uri u, android.content.ContentValues v, String s, String[] a) { return 0; }
     }
 
     private static String displayName(ContentResolver cr, Uri u) {
