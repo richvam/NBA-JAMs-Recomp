@@ -30,6 +30,7 @@ README.txt d235b1eff0dae831
 README.txt e092bc6c372739c8
 README.txt e137279fa1c3f4de
 README.txt f8caea32cd02ed9a
+README.txt 6a3fb0c926c401be
 alley_oop.lua 0c5f7e35bcfdf9da
 alley_oop.lua 1ecb74c98fe4a6c2
 alley_oop.lua 679bcddd0631d64c
@@ -58,6 +59,7 @@ handicap.lua 148807c8cbd81c3f
 handicap.lua 76324281182e6010
 handicap.lua 8a80ee40043f9a4d
 hitboxes.lua 71e3470a1f779aa5
+hitboxes_hangtime.lua 06df02a067e5f0b4
 hot_spots.lua 401f03a8b5d04c6d
 hot_spots.lua cb6ae877b52f919e
 lib/aoop.lua 1d545b8b8d790241

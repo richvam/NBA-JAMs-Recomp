@@ -252,6 +252,11 @@ public:
 		u32 v = u32(c);
 		return v <= 0xffffff ? (0xff000000u | v) : v;   // 0xRRGGBB is opaque
 	}
+	static float depth_arg(lua_State *L, int i)
+	{
+		const lua_Number d = luaL_optnumber(L, i, 0);
+		return d > -16 && d < 16 ? float(d) : 0.0f;
+	}
 	static int text(lua_State *L)
 	{
 		mod_draw d;
@@ -261,6 +266,7 @@ public:
 		d.color = color_arg(L, 4);
 		d.scale = int(luaL_optinteger(L, 5, 1));
 		if (d.scale < 1 || d.scale > 4) return luaL_error(L, "nba.text: scale is 1 to 4");
+		d.depth = depth_arg(L, 6);
 		push_draw(L, d);
 		return 0;
 	}
@@ -271,6 +277,7 @@ public:
 		d.x = int(luaL_checkinteger(L, 1)); d.y = int(luaL_checkinteger(L, 2));
 		d.x2 = int(luaL_checkinteger(L, 3)); d.y2 = int(luaL_checkinteger(L, 4));
 		d.color = color_arg(L, 5);
+		d.depth = depth_arg(L, 7);
 		push_draw(L, d);
 		return 0;
 	}
@@ -281,7 +288,18 @@ public:
 		d.x = int(luaL_checkinteger(L, 1)); d.y = int(luaL_checkinteger(L, 2));
 		d.x2 = int(luaL_checkinteger(L, 3)); d.y2 = int(luaL_checkinteger(L, 4));
 		d.color = color_arg(L, 5);
+		d.depth = depth_arg(L, 6);
+		d.depth2 = lua_isnoneornil(L, 7) ? d.depth : depth_arg(L, 7);
 		push_draw(L, d);
+		return 0;
+	}
+	// nba.picture([age]): the drawings after it are only for a picture `age` frames old. It answers
+	// nothing: what a player's window looks like must not reach a script (replays, online games)
+	static int picture(lua_State *L)
+	{
+		const lua_Integer n = luaL_optinteger(L, 1, 0);
+		if (n < 0 || n > 8) return luaL_error(L, "nba.picture: the age is 0 to 8 frames");
+		mgr(L)->m_draw_age = int(n);
 		return 0;
 	}
 	// D5: nba.panel(label, value [, color]): a row on the second screen's Info page
@@ -345,6 +363,7 @@ public:
 		mod_manager *m = mgr(L);
 		if (m->m_draw.size() >= 4096) luaL_error(L, "too many drawings in one frame (4096)");
 		m->m_draw.push_back(d);
+		m->m_draw.back().age = m->m_draw_age;
 	}
 	// nba.include("lib/name.lua"): a shared file from mods/lib/, run once per script; returns
 	// what the file returns (true when it returns nothing), as require does
@@ -787,7 +806,7 @@ lua_State *mod_manager::new_state(mod_script *mod, bool with_game, bool as_view)
 		{ "gfx_rom_size", mod_api::gfx_rom_size }, { "gfx_capacity", mod_api::gfx_capacity }, { "gfx_end", mod_api::gfx_end }, { "gfx_add", mod_api::gfx_add },
 		{ "read8", mod_api::read8 }, { "write8", mod_api::write8 }, { "read16", mod_api::read16 }, { "write16", mod_api::write16 },
 		{ "read32", mod_api::read32 }, { "write32", mod_api::write32 },
-		{ "press", mod_api::press }, { "input", mod_api::input }, { "hold", mod_api::hold }, { "text", mod_api::text }, { "rect", mod_api::rect }, { "line", mod_api::line }, { "panel", mod_api::panel }, { "panel_box", mod_api::panel_box },
+		{ "press", mod_api::press }, { "input", mod_api::input }, { "hold", mod_api::hold }, { "text", mod_api::text }, { "rect", mod_api::rect }, { "line", mod_api::line }, { "picture", mod_api::picture }, { "panel", mod_api::panel }, { "panel_box", mod_api::panel_box },
 		{ nullptr, nullptr },
 	};
 	luaL_newlib(L, api);
@@ -1414,6 +1433,7 @@ bool mod_manager::run_view(size_t i)
 	const size_t from = m_draw.size();
 	v.draws.clear();
 	if (!v.r.has_frame) return true;
+	m_draw_age = 0;
 	lua_getglobal(v.r.L, "on_frame");
 	lua_pushinteger(v.r.L, m_frame);
 	std::string err;
@@ -1519,6 +1539,7 @@ void mod_manager::frame()
 		running &r = m_running[i];
 		if (r.has_frame)
 		{
+			m_draw_age = 0;
 			lua_getglobal(r.L, "on_frame");
 			lua_pushinteger(r.L, m_frame);
 			std::string err;

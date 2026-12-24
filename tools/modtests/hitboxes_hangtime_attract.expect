@@ -1,0 +1,7 @@
+# hitboxes_hangtime.lua draws nothing outside play (attract mode).
+script dist/NBAJamRecomp/mods/hitboxes_hangtime.lua
+game nbahangt nbahangt:nbahangt13 nbamht nbamht:nbamht103
+frames 301
+env SHOT=300:/dev/null
+once picture with 0 draws
+nolog not available

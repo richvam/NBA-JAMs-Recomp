@@ -65,6 +65,10 @@ public:
 	int render_centre() const { return m_done_rc; }
 	int game_centre() const { return m_done_gc; }
 	long frames() const { return m_frames; }
+	// the game does not draw in every frame: clock counts the frames run, and done_at is its count
+	// when the picture was finished, so the caller knows how old it is
+	void set_clock(std::function<u32()> clock) { m_clock = std::move(clock); }
+	u32 done_at() const { return m_done_at; }
 	// 3D objects in the last frame that the wide view drew whole itself because the game left
 	// them out or cut them at its own screen edge
 	int own_objects() const { return m_done_own; }
@@ -123,5 +127,7 @@ private:
 	size_t m_next = 0;
 	int m_base = 0;               // the game's 400 columns in the middle of the view
 	long m_frames = 0;
+	std::function<u32()> m_clock;
+	u32 m_done_at = 0;
 	int m_steady = 0;              // finished frames in play in a row
 };

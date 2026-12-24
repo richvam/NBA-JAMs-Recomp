@@ -31,6 +31,7 @@ nothing in an online game (it says so in the log); all the others run online too
   full_game.lua      all five                a started game is paid through all four quarters.
   handicap.lua       all five                a head start in points for a side.
   hitboxes.lua       T.E., SE                the game's collision boxes on the overlay.
+  hitboxes_hangtime.lua Hangtime, Max. Hangtime  the same boxes for the two Hangtime games.
   hot_spots.lua      Max. Hangtime 1.03      each player's hidden hot spot on the court.
   no_select_timer.lua all five                no countdown on team select (and initials).
   operator_settings.lua T.E., SE                the service menu adjustments, as options.
@@ -131,9 +132,9 @@ Buttons and drawing
                                for the next `frames` frames (default 1); nba.input still
                                does. Call it every frame to keep the game from seeing them,
                                for example while a script's own menu is open.
-  nba.text(x, y, str [, color [, scale]])
-  nba.rect(x, y, w, h [, color [, filled]])
-  nba.line(x1, y1, x2, y2 [, color])
+  nba.text(x, y, str [, color [, scale [, depth]]])
+  nba.rect(x, y, w, h [, color [, filled [, depth]]])
+  nba.line(x1, y1, x2, y2 [, color [, depth1 [, depth2]]])
                                draw over the game picture, in the game's own pixels
                                (0,0 is the top left of the game picture, 400 x 254 on
                                T.E., SE and Maximum Hangtime). Colors are 0xRRGGBB (opaque, white
@@ -141,6 +142,19 @@ Buttons and drawing
                                drawing is on the program's overlay, never in the game's
                                memory, and screenshots (F12) leave it out. Draw again in every
                                on_frame: the drawings are cleared before each one.
+                               depth is for drawings on something in the arena (a player, a
+                               rim): how many pixels it moves on the screen when the camera
+                               moves one. In widescreen the camera stops earlier at the ends
+                               of the court, and the drawing is moved by it. Without a depth
+                               it stays where it is on the screen. A line has one for each
+                               end (depth2 is depth1 when left out).
+  nba.picture([age])           the picture is older than the memory on_frame reads: 2 frames,
+                               or 1 in widescreen. The drawings after nba.picture(1) are
+                               shown only on a picture 1 frame old, those after
+                               nba.picture(2) only on one 2 frames old; nba.picture() ends
+                               it. To follow fast players, draw the last frame's boxes after
+                               nba.picture(1) and those of the frame before after
+                               nba.picture(2), as hitboxes_hangtime.lua does.
   nba.panel(label [, value [, color]])
                                a row on the Info page of a second screen (dual-screen
                                handhelds such as the AYN Thor, or --panel-window on a
