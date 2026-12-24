@@ -73,6 +73,7 @@ struct mod_script
 	// found when the script is scanned (the 0.3 netplay guard used them; 1.7 replaced it)
 	bool has_frame = false;              // defines on_frame
 	bool writes_ram = false;             // mentions nba.write8 / write16 / write32
+	bool only_shows = false;             // draws over the game, and mentions nothing a view may not use (set_view)
 	// user settings
 	bool enabled = false;
 	bool all_games = true;
@@ -164,6 +165,21 @@ public:
 	// whose: who the set comes from, in the messages ("the host", "the replay")
 	bool net_apply(const std::string &game_id, const std::string &desc, std::string &err, const char *whose = "the host");
 	void net_restore();
+	// What a description lists, compared with the scripts here: for the list of replays
+	struct recorded
+	{
+		enum { same, missing, differs, broken } state = same;
+		std::string file, name;              // name: the file's when the script is not here
+		std::vector<std::string> options;    // "label: value", those away from their default
+	};
+	std::vector<recorded> recorded_mods(const std::string &desc) const;
+	// Views: scripts that only show something (hitboxes, on-screen numbers), added while a
+	// replay is watched although it was recorded without them. A view cannot change the game or
+	// take an answer meant for a recorded script: every function that could is refused, whatever
+	// its text says. Views are no part of a save state; after load_state they start afresh.
+	std::vector<const mod_script *> view_mods(const std::string &game_id) const;
+	bool set_view(const std::string &file, bool on);             // false: there is no such view, or it failed (logged)
+	bool view_on(const std::string &file) const;
 	static u32 source_hash(const std::string &path, const std::string &dir);
 	void set_netplay(bool on) { m_netplay = on; }
 	// Replays: the seed of the scripts' math.random in an offline game (an online one has its
@@ -191,6 +207,10 @@ private:
 	};
 	std::vector<mod_script> m_mods;
 	std::vector<running> m_running;
+	struct view { running r; std::vector<mod_draw> draws; };
+	std::vector<view> m_views;
+	size_t m_own_draws = 0;                    // in m_draw, before those of the views
+	mutable std::map<std::string, u32> m_hashes;   // recorded_mods: source_hash by file, until the next scan
 	std::string m_ini, m_dir;
 	std::string m_save_dir;
 	std::map<std::string, u32> m_syms;
@@ -216,7 +236,9 @@ private:
 	struct saved { bool enabled, all_games; std::vector<std::string> games; std::map<std::string, int> opt; };
 	std::vector<saved> m_saved;      // a player's own settings during an online game
 
-	lua_State *new_state(mod_script *mod, bool with_game);
+	lua_State *new_state(mod_script *mod, bool with_game, bool as_view = false);
+	bool open_script(mod_script &m, bool as_view, running &out);
+	bool run_view(size_t i);
 	bool load_meta(mod_script &m);
 	void load_settings();
 	void report(const mod_script &m, const std::string &s);

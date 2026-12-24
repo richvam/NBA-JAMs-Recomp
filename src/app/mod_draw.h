@@ -1,11 +1,12 @@
 // mod_draw.h - draws the Lua mods' overlay (nba.text, nba.rect, nba.line; roadmap 1.6) on the
-// frontend overlay canvas, which has the game's own size, so game-screen pixels map 1:1.
+// frontend overlay canvas, which has the game's own size, so game-screen pixels map 1:1. The
+// scripts count from the left edge of the 4:3 picture; left: where that is in a wider one.
 #pragma once
 #include "mods.h"
 #include "ui/canvas.h"
 #include <cstdlib>
 
-inline void draw_mod_overlay(canvas &cv, const std::vector<mod_draw> &list)
+inline void draw_mod_overlay(canvas &cv, const std::vector<mod_draw> &list, int left = 0)
 {
 	auto plot = [&](int x, int y, u32 c) {
 		if (x < 0 || y < 0 || x >= cv.w || y >= cv.h) return;
@@ -13,8 +14,10 @@ inline void draw_mod_overlay(canvas &cv, const std::vector<mod_draw> &list)
 		if (a >= 255) cv.px[size_t(y) * size_t(cv.w) + size_t(x)] = c;
 		else if (a > 0) cv.blend(x, y, 1, 1, c | 0xff000000u, a);
 	};
-	for (const auto &d : list)
+	for (mod_draw d : list)
 	{
+		d.x += left;
+		if (d.type == mod_draw::line) d.x2 += left;
 		int a = int(d.color >> 24);
 		switch (d.type)
 		{

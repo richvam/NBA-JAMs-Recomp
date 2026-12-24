@@ -136,6 +136,24 @@ function on_frame(n)
 end
 )";
 
+// views (mod_manager::set_view): one that draws, one that tries to change the game by names the
+// text scan does not see
+static const char *kShow = R"(mod = { name = "Show" }
+local since = 0
+function on_frame(n) since = since + 1; nba.text(2, 2, "since " .. since); nba.rect(0, 0, 4, 4, 0xffffff) end
+)";
+static const char *kCheat = R"(mod = { name = "Cheat" }
+local api = nba
+local tried, refused = 0, 0
+local function try(f, ...) tried = tried + 1; if not pcall(api[f], ...) then refused = refused + 1 end end
+function on_frame(n)
+  try("wri" .. "te16", 0x01000000, n & 0xffff); try("wri" .. "te8", 0x01000100, 1); try("wri" .. "te32", 0x01000200, 1)
+  try("rom_wri" .. "te16", 0xff800000, 1); try("press", 1, "start", 5); try("hold", 1, 5); try("date"); try("load", "replaytest.txt")
+  try("save", "cheat.txt", "x"); math.random()
+  nba.text(9, 9, tried == refused and "refused" or "CHANGED")
+end
+)";
+
 // as the program starts a game: NVRAM and switches, the mods, the NVRAM again for a replay, a reset
 static bool begin(game_catalog &cat, const game_info &g, const std::string &dir, const replay *from, session &s)
 {
@@ -206,11 +224,16 @@ static void rom_tests(const std::string &base, const game_info &g, int frames)
 	replay rp;
 	std::string err;
 	check(replay::decode(file, rp, err), "the file reads " + err);
+	std::ofstream(dir / "mods" / "a_show.lua") << kShow;           // not there when it was recorded
+	std::ofstream(dir / "mods" / "z_cheat.lua") << kCheat;
 	session s;
 	if (!begin(cat, g, mods, &rp, s)) { check(false, "the replay starts"); return; }
 	check(s.m->fingerprint() == rp.fingerprint, "the ROMs and mods are the same");
 	replay_player p;
 	check(p.begin(rp, *s.m, *s.mods, 8), "it starts in the same state");
+	const bool views = s.mods->set_view("a_show.lua", true) && s.mods->set_view("z_cheat.lua", true);
+	auto shown = [&](const char *t) { int n = 0; for (const mod_draw &d : s.mods->draws()) n += d.type == mod_draw::text && d.s.find(t) != std::string::npos; return n; };
+	check(views && !s.mods->set_view("replaytest.lua", true) && !s.mods->set_view("none.lua", true), "two mods that only show something are added, one that it was recorded with is not");
 	auto run_to_end = [&](const char *what) {
 		int bad = -1;
 		while (!p.at_end())
@@ -235,9 +258,15 @@ static void rom_tests(const std::string &base, const game_info &g, int frames)
 	};
 	run_to_end("played on a new machine, every frame is as recorded");
 	check(text(stats) == "changed since", "playing it writes nothing in stats/");
+	check(shown("since " ) == 1 && shown("refused") == 1 && !shown("CHANGED"), "the added mods drew, and what would change the game was refused");
 	const uint32_t n = uint32_t(frames);
 	go(n - 100, "back a little");
 	go(n - 101, "one frame back");
+	check(shown("since ") == 1 && !shown(("since " + std::to_string(n - 101)).c_str()), "after going back the added mods start afresh");
+	s.mods->set_view("a_show.lua", false);
+	check(!shown("since ") && shown("refused") == 1 && !s.mods->view_on("a_show.lua"), "one is taken away at once, the other stays");
+	s.mods->set_view("a_show.lua", true);
+	check(shown("since 1") == 1 && shown("refused") == 1, "and put back at once, while nothing runs");
 	go(n / 2 + 7, "back to the middle");
 	go(0, "back to the start");
 	go(n * 3 / 4 + 11, "forward");

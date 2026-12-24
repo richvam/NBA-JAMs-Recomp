@@ -759,7 +759,11 @@ static bool call(lua_State *L, int nargs, int budget, std::string &err)
 	return false;
 }
 
-lua_State *mod_manager::new_state(mod_script *mod, bool with_game)
+// what a view (set_view) may not use: all that changes the game, and all that a replay answers
+static const char *const kNotForViews[] = { "write8", "write16", "write32", "rom_write16", "rom_write32", "gfx_add", "press", "hold", "save", "load", "date", "other_game" };
+static int refused_to_view(lua_State *L) { return luaL_error(L, "a script that is only shown over a replay cannot use this function"); }
+
+lua_State *mod_manager::new_state(mod_script *mod, bool with_game, bool as_view)
 {
 	lua_State *L = luaL_newstate();
 	if (!L) return nullptr;
@@ -787,6 +791,7 @@ lua_State *mod_manager::new_state(mod_script *mod, bool with_game)
 		{ nullptr, nullptr },
 	};
 	luaL_newlib(L, api);
+	if (as_view) for (const char *f : kNotForViews) { lua_pushcfunction(L, refused_to_view); lua_setfield(L, -2, f); }
 	lua_pushinteger(L, kRomBase);
 	lua_setfield(L, -2, "ROM_BASE");
 	if (with_game) lua_pushstring(L, m_game.c_str()); else lua_pushnil(L);
@@ -845,6 +850,41 @@ static bool source_writes_ram(const std::string &path, const std::string &dir, s
 		if (source_writes_ram(dir + "/" + rel, dir, seen)) return true;
 	}
 	return false;
+}
+
+// A script that only shows something: by its text and its libraries', as above. It is only for
+// the list of what can be added to a replay; a view is held to it when it runs.
+static void whole_source(const std::string &path, const std::string &dir, std::vector<std::string> &seen, std::string &out)
+{
+	std::ifstream f(P(path), std::ios::binary);
+	const std::string s((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+	out += s;
+	for (size_t p = s.find("lib/"); p != std::string::npos; p = s.find("lib/", p + 1))
+	{
+		const size_t e = s.find(".lua", p);
+		if (e == std::string::npos) break;
+		const std::string rel = s.substr(p, e + 4 - p);
+		if (!mod_manager::lib_path_ok(rel) || std::find(seen.begin(), seen.end(), rel) != seen.end()) continue;
+		seen.push_back(rel);
+		whole_source(dir + "/" + rel, dir, seen, out);
+	}
+}
+
+static bool source_only_shows(const std::string &path, const std::string &dir)
+{
+	std::vector<std::string> seen;
+	std::string s;
+	whole_source(path, dir, seen, s);
+	auto uses = [&](const std::string &f) {
+		for (size_t p = s.find("nba." + f); p != std::string::npos; p = s.find("nba." + f, p + 1))
+		{
+			const size_t e = p + 4 + f.size();
+			if (e >= s.size() || (!isalnum(static_cast<unsigned char>(s[e])) && s[e] != '_')) return true;
+		}
+		return false;
+	};
+	for (const char *f : kNotForViews) if (uses(f)) return false;
+	return uses("text") || uses("rect") || uses("line");       // not the panel alone: few have a second screen
 }
 
 bool mod_manager::load_meta(mod_script &m)
@@ -945,6 +985,7 @@ bool mod_manager::load_meta(mod_script &m)
 	lua_close(L);
 	std::vector<std::string> seen;
 	m.writes_ram = source_writes_ram(m.path, m_dir, seen);
+	m.only_shows = m.has_frame && !m.writes_ram && source_only_shows(m.path, m_dir);
 	return true;
 }
 
@@ -1158,6 +1199,42 @@ bool mod_manager::net_apply(const std::string &game_id, const std::string &desc,
 	return true;
 }
 
+std::vector<mod_manager::recorded> mod_manager::recorded_mods(const std::string &desc) const
+{
+	std::vector<recorded> out;
+	std::stringstream ss(desc);
+	for (std::string line; std::getline(ss, line);)
+	{
+		const size_t t1 = line.find('\t'), t2 = t1 == std::string::npos ? t1 : line.find('\t', t1 + 1);
+		if (t2 == std::string::npos) continue;
+		recorded r;
+		r.file = r.name = line.substr(0, t1);
+		const mod_script *m = nullptr;
+		for (const auto &x : m_mods) if (x.file == r.file) m = &x;
+		if (!m) { r.state = recorded::missing; out.push_back(r); continue; }
+		if (!m->name.empty()) r.name = m->name;
+		auto h = m_hashes.find(r.file);
+		if (h == m_hashes.end()) h = m_hashes.emplace(r.file, source_hash(m->path, m_dir)).first;
+		char hx[16];
+		snprintf(hx, sizeof hx, "%08x", h->second);
+		if (line.substr(t1 + 1, t2 - t1 - 1) != hx) r.state = recorded::differs;
+		else if (!m->error.empty()) r.state = recorded::broken;
+		else
+		{
+			std::stringstream os(line.substr(t2 + 1));
+			for (std::string kv; std::getline(os, kv, ',');)
+			{
+				const size_t eq = kv.find('=');
+				const mod_option *o = eq == std::string::npos ? nullptr : m->find_option(kv.substr(0, eq));
+				const int i = o ? atoi(kv.c_str() + eq + 1) : 0;
+				if (o && i != o->def) r.options.push_back(o->label + ": " + o->value_text(i));
+			}
+		}
+		out.push_back(r);
+	}
+	return out;
+}
+
 void mod_manager::net_restore()
 {
 	if (m_saved.size() != m_mods.size()) { m_saved.clear(); return; }
@@ -1175,6 +1252,7 @@ void mod_manager::scan(const std::string &dir, const std::string &ini)
 {
 	stop();
 	m_mods.clear();
+	m_hashes.clear();
 	m_ini = ini;
 	m_dir = dir;
 	m_save_dir = u8s(P(dir).parent_path() / "stats");
@@ -1288,6 +1366,95 @@ std::vector<std::string> mod_manager::take_log()
 	return r;
 }
 
+// loads a script for the running game and runs its on_load; false (reported) when it fails
+bool mod_manager::open_script(mod_script &m, bool as_view, running &out)
+{
+	lua_State *L = new_state(&m, true, as_view);
+	if (!L) return false;
+	std::string err;
+	bool ok = load_script(L, m.path, m.file) == LUA_OK;
+	if (!ok) { err = lua_tostring(L, -1); }
+	else ok = call(L, 0, kLoadBudget, err);
+	if (ok)
+	{
+		lua_getglobal(L, "on_load");
+		if (lua_isfunction(L, -1)) ok = call(L, 0, kLoadBudget, err);
+		else lua_pop(L, 1);
+	}
+	if (!ok)
+	{
+		report(m, "error: " + err);
+		lua_close(L);
+		return false;
+	}
+	lua_getglobal(L, "on_frame");
+	const bool hf = lua_isfunction(L, -1);
+	lua_pop(L, 1);
+	out = { &m, L, hf };
+	return true;
+}
+
+std::vector<const mod_script *> mod_manager::view_mods(const std::string &game_id) const
+{
+	std::vector<const mod_script *> v;
+	for (const auto &m : m_mods) if (m.only_shows && m.error.empty() && m.supports(game_id)) v.push_back(&m);
+	return v;
+}
+
+bool mod_manager::view_on(const std::string &file) const
+{
+	for (const view &v : m_views) if (v.r.mod->file == file) return true;
+	return false;
+}
+
+// one view's on_frame; its drawings go after those already there. False: it failed and is gone
+bool mod_manager::run_view(size_t i)
+{
+	view &v = m_views[i];
+	const size_t from = m_draw.size();
+	v.draws.clear();
+	if (!v.r.has_frame) return true;
+	lua_getglobal(v.r.L, "on_frame");
+	lua_pushinteger(v.r.L, m_frame);
+	std::string err;
+	if (!call(v.r.L, 1, kFrameBudget, err))
+	{
+		report(*v.r.mod, "error, mod stopped: " + err);
+		lua_close(v.r.L);
+		m_draw.resize(from);
+		m_views.erase(m_views.begin() + long(i));
+		return false;
+	}
+	v.draws.assign(m_draw.begin() + long(from), m_draw.end());
+	return true;
+}
+
+bool mod_manager::set_view(const std::string &file, bool on)
+{
+	if (!m_mach) return false;
+	for (size_t i = 0; i < m_views.size(); i++)
+	{
+		if (m_views[i].r.mod->file != file) continue;
+		if (on) return true;
+		lua_close(m_views[i].r.L);
+		m_views.erase(m_views.begin() + long(i));
+		m_draw.resize(std::min(m_own_draws, m_draw.size()));         // at once, also while paused
+		for (const view &v : m_views) m_draw.insert(m_draw.end(), v.draws.begin(), v.draws.end());
+		return true;
+	}
+	if (!on) return true;
+	for (auto &m : m_mods)
+	{
+		if (m.file != file) continue;
+		if (!m.only_shows || !m.error.empty() || !m.supports(m_game) || is_running(m)) return false;
+		view v;
+		if (!open_script(m, true, v.r)) return false;
+		m_views.push_back(std::move(v));
+		return run_view(m_views.size() - 1);
+	}
+	return false;
+}
+
 void mod_manager::start(const std::string &game_id, arcade_machine &mach)
 {
 	stop();
@@ -1295,31 +1462,12 @@ void mod_manager::start(const std::string &game_id, arcade_machine &mach)
 	m_mach = &mach;
 	m_frame = 0;
 	m_syms_loaded = false;
+	symbols();               // now: their file is found by the ROM as it is before a script patches it
 	for (auto &m : m_mods)
 	{
 		if (!m.applies_to(game_id)) continue;
-		lua_State *L = new_state(&m, true);
-		if (!L) continue;
-		std::string err;
-		bool ok = load_script(L, m.path, m.file) == LUA_OK;
-		if (!ok) { err = lua_tostring(L, -1); }
-		else ok = call(L, 0, kLoadBudget, err);
-		if (ok)
-		{
-			lua_getglobal(L, "on_load");
-			if (lua_isfunction(L, -1)) ok = call(L, 0, kLoadBudget, err);
-			else lua_pop(L, 1);
-		}
-		if (!ok)
-		{
-			report(m, "error: " + err);
-			lua_close(L);
-			continue;
-		}
-		lua_getglobal(L, "on_frame");
-		bool hf = lua_isfunction(L, -1);
-		lua_pop(L, 1);
-		m_running.push_back({ &m, L, hf });
+		running one;
+		if (open_script(m, false, one)) m_running.push_back(one);
 	}
 	// another game's ROMs are for on_load only (taking pictures from them): freed here, which
 	// matters on the phones (Hangtime's graphics are tens of MB)
@@ -1384,6 +1532,8 @@ void mod_manager::frame()
 		}
 		i++;
 	}
+	m_own_draws = m_draw.size();
+	for (size_t i = 0; i < m_views.size();) if (run_view(i)) i++;
 }
 
 std::map<std::string, int> mod_manager::used_values(const mod_script &m)
@@ -1430,6 +1580,9 @@ void mod_manager::stop()
 {
 	for (auto &r : m_running) lua_close(r.L);
 	m_running.clear();
+	for (auto &v : m_views) lua_close(v.r.L);
+	m_views.clear();
+	m_own_draws = 0;
 	m_other.clear();
 	m_other_closed = false;
 	m_gfx_end = 0;
@@ -1511,5 +1664,10 @@ bool mod_manager::load_state(const std::vector<u8> &in, std::string &err, const 
 	m_draw.clear();
 	m_panel.clear();
 	m_box = panel_box{};
+	m_own_draws = 0;
+	std::vector<std::string> views;
+	for (auto &v : m_views) { views.push_back(v.r.mod->file); lua_close(v.r.L); }
+	m_views.clear();
+	for (const std::string &v : views) set_view(v, true);
 	return true;
 }

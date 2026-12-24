@@ -51,6 +51,9 @@ tap back
 tap x
 wait 200
 tap x
+tap b 2
+wait 200
+shot
 hold start 1500
 wait 300
 expect watch_menu
@@ -77,7 +80,7 @@ wait 400
 tap down 5
 tap a
 wait 800
-tap down 4
+tap down 5
 tap a
 wait 1000
 expect replays

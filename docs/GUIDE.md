@@ -175,13 +175,24 @@ go back or on.
 | Take over | T | Y | bar |
 | Menu | Esc | Start or Guide | bar, or Back on Android |
 | Players' inputs on or off | I | X | bar |
+| Inputs as letters, Xbox or PlayStation buttons | B | B | bar |
 | Hide or show the controls | H | Back | |
 
 **The players' inputs** run down the sides of the picture: the left team's on the left, the right
 team's on the right. The newest is at the top. Each row is the number of frames it was held (99
 at most), the stick (a ring is the middle) and the buttons: **S** shoot, **P** pass, **T** turbo.
+**Buttons** on the bar shows them as Xbox or PlayStation buttons instead. A replay does not know
+what kind of controller was used, so these are the buttons in that player's control profile on
+your computer (A, B and X unless you changed them).
 Only people are shown, never a computer player, so there is nothing in attract mode. Two people on
 one team share their side.
+
+**Lua mods.** The Replays screen lists the mods a replay was recorded with. It always plays with
+exactly those and their options. If one is missing or is another version, it says so and the
+replay cannot be watched, because the game would go another way. Under **Also show** are mods
+that only draw, such as Hitboxes (Tournament Edition and Special Edition only): switch them on
+there, or in the menu while watching, even if they were off in the game. They cannot change
+the replay. They start afresh when you go back.
 
 **Take over** ends the replay and puts you in the game at that moment, offline. What you play
 is saved as a new replay, with everything that led up to it.
