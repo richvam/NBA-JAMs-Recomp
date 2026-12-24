@@ -1337,6 +1337,45 @@ int main(int argc, char **argv)
 			const float was = m.find(wt_pos)->value;
 			result sk = m.handle(ev(act::right));
 			CHECK(m.find(wt_pos)->label == "1:05 / 1:02:05" && sk.what == result::changed && sk.id == wt_pos && m.find(wt_pos)->value > was, "Replay menu: the timeline moves with left and right and says the time");
+			// the bar under a replay: every control on the picture, on every device, pressed where it is drawn
+			{
+				bool fits = true, all = true;
+				const std::vector<int> want = { wb_line, wb_toggle, wb_back, wb_forward, wb_step_back, wb_step_forward, wb_slower, wb_faster, wb_take_over, wb_menu };
+				canvas sheet(400, 5 * 60 + 60);
+				int row = 0;
+				int least = 400;                 // the room between controls at 4:3
+				for (device d : { device::keyboard, device::xbox, device::playstation, device::nintendo, device::touch })
+				{
+					for (int wide : { 400, 536, 904 })
+						for (bool paused : { false, true })
+						{
+							canvas p(wide, 254);
+							watch_bar b;
+							if (wide == 400) least = std::min(least, watch_bar_gap(d, wide, paused));
+							b.at = 0.3; b.to = 0.35; b.pos = 3700; b.length = 7500; b.state = "PAUSED"; b.paused = paused;
+							std::vector<bar_spot> sp = draw_watch_bar(p, b, d);
+							for (int id : want) all = all && std::count_if(sp.begin(), sp.end(), [&](const bar_spot &s) { return s.id == id; }) == 1;
+							all = all && (d == device::touch) == std::none_of(sp.begin(), sp.end(), [](const bar_spot &s) { return s.id == wb_hide; });
+							for (size_t i = 0; i < sp.size(); i++)
+							{
+								const rectf &r = sp[i].r;
+								fits = fits && r.x >= 0 && r.x + r.w <= float(wide) + 0.5f && r.y + r.h <= 254 && r.w >= 9 && r.h >= 9;
+								for (size_t k = 0; k < i; k++) fits = fits && (sp[k].r.x + sp[k].r.w <= r.x + 0.01f || r.x + r.w <= sp[k].r.x + 0.01f || sp[k].r.y + sp[k].r.h <= r.y + 0.01f || r.y + r.h <= sp[k].r.y + 0.01f);
+							}
+							if (wide == 400 && !paused) for (int y = 0; y < 60; y++) for (int x = 0; x < 400; x++) sheet.px[size_t(row * 60 + y) * 400 + size_t(x)] = p.px[size_t(194 + y) * 400 + size_t(x)];
+						}
+					row++;
+				}
+				canvas p(400, 60);
+				watch_bar b; b.controls = false; b.state = "x1";
+				const std::vector<bar_spot> only = draw_watch_bar(p, b, device::xbox);
+				for (int y = 0; y < 60; y++) for (int x = 0; x < 400; x++) sheet.px[size_t(300 + y) * 400 + size_t(x)] = p.px[size_t(y) * 400 + size_t(x)];
+				CHECK(all, "Replay bar: the timeline and every control are there on every device");
+				CHECK(least >= 5, "Replay bar: at 4:3 there is still room between the controls");
+				CHECK(fits, "Replay bar: at 4:3 and wider, no control leaves the picture or covers another");
+				CHECK(only.size() == 1 && only[0].id == wb_line, "Replay bar: with the controls hidden only the timeline is left");
+				write_png(out, "replays_3_bar.png", sheet);
+			}
 			theme rt;
 			canvas c1(screen::kW, screen::kH), c2(screen::kW, screen::kH);
 			l.draw(c1, rt, device::xbox, 0); m.draw(c2, rt, device::keyboard, 0);

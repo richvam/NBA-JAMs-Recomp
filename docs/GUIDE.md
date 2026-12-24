@@ -160,16 +160,20 @@ goes, and if it stops matching you are told from which moment.
 its high scores and the initials entered on it, and what the mods read from their own saved
 files. Keep that in mind before you post one.
 
-**While watching:**
+**While watching,** a bar along the bottom has the timeline and every control with the button
+that does it, drawn for the keyboard or the controller you used last. Click or tap any of it:
+a control, or a place on the timeline. On the picture itself, the middle pauses and the sides
+go back or on.
 
 | | Keyboard | Controller | Touch or mouse |
 |---|---|---|---|
-| Pause | Space | A | middle |
-| 5 seconds back or on | Left, Right (30 with Shift) | left, right | left or right side |
-| Speed, x1/4 to x8 | Up, Down | up, down | menu |
-| One frame back or on | `,` and `.` | LB, RB | |
-| Take over | T | Y | menu |
-| Menu, with a timeline | Esc | Guide, or hold Start | Back on Android |
+| Pause | Space | A | bar, or the middle |
+| 5 seconds back or on | Left, Right (30 with Shift) | left, right | bar, or left / right side |
+| Speed, x1/4 to x8 | Up, Down | up, down | bar |
+| One frame back or on | `,` and `.` | LB, RB | bar |
+| Take over | T | Y | bar |
+| Menu | Esc | Start or Guide | bar, or Back on Android |
+| Hide or show the controls | H | Back | |
 
 **Take over** ends the replay and puts you in the game at that moment, offline. What you play
 is saved as a new replay, with everything that led up to it.

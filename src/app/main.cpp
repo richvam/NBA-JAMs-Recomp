@@ -583,7 +583,7 @@ private:
 	void rec_frame(const cabinet_inputs &in);
 	void rec_save(u32 end_hash);
 	// watching one
-	enum class watch { toggle, back, forward, back_far, forward_far, slower, faster, step_back, step_forward, take_over };
+	enum class watch { toggle, back, forward, back_far, forward_far, slower, faster, step_back, step_forward, take_over, menu, bar };
 	replay_player m_play;
 	bool m_guest = false;              // the game was started from a replay: its NVRAM is not this player's
 	bool m_watch_paused = false, m_watch_quiet = false, m_watch_drift_said = false;
@@ -598,7 +598,10 @@ private:
 	bool watch_step();
 	bool watch_key(SDL_Keycode k, Uint16 mod);
 	bool watch_button(int button);
-	void watch_touch(float x);
+	void watch_touch(float px, float py);              // a click or tap, in window units
+	bool m_watch_bar = true;           // the controls are shown under the picture
+	std::vector<ui::bar_spot> m_watch_spots;
+	int m_watch_cw = 400, m_watch_ch = 254;            // the canvas the spots are on
 	void take_over();
 	void draw_watch(canvas &cv);
 	ui::watch_state watch_now();
@@ -1442,6 +1445,14 @@ void app::poll_events()
 			ui::raw_event raw;
 			if (ui::from_sdl(e, m_ui_shown, m_ui_ww, m_ui_wh, raw)) m_ui_in.feed(raw, SDL_GetTicks());
 		}
+		// a replay's bar shows the buttons of the device used last
+		if (m_play.active() && m_screen == screen::game)
+		{
+			if (e.type == SDL_KEYDOWN) m_ui_in.saw(ui::device::keyboard);
+			if (e.type == SDL_CONTROLLERBUTTONDOWN) m_ui_in.saw(ui::pad_family(SDL_GameControllerFromInstanceID(e.cbutton.which)));
+			if (e.type == SDL_FINGERDOWN && SDL_GetTouchDeviceType(e.tfinger.touchId) == SDL_TOUCH_DEVICE_DIRECT) m_ui_in.saw(ui::device::touch);
+			if (e.type == SDL_MOUSEBUTTONDOWN && e.button.which != SDL_TOUCH_MOUSEID) m_ui_in.saw(ui::device::mouse);
+		}
 		switch (e.type)
 		{
 			case SDL_QUIT: m_quit = true; break;
@@ -1472,7 +1483,12 @@ void app::poll_events()
 			case SDL_FINGERMOTION:
 			case SDL_FINGERUP:
 				// (a laptop's touchpad also sends finger events: only a touch screen counts)
-				if (m_play.active() && m_screen == screen::game && e.type == SDL_FINGERDOWN && SDL_GetTouchDeviceType(e.tfinger.touchId) == SDL_TOUCH_DEVICE_DIRECT) watch_touch(e.tfinger.x);
+				if (m_play.active() && m_screen == screen::game && e.type == SDL_FINGERDOWN && SDL_GetTouchDeviceType(e.tfinger.touchId) == SDL_TOUCH_DEVICE_DIRECT)
+				{
+					int ww = 1, wh = 1;
+					SDL_GetWindowSize(m_win, &ww, &wh);
+					watch_touch(e.tfinger.x * float(ww), e.tfinger.y * float(wh));
+				}
 				if ((m_screen == screen::game && touch_shown()) || m_screen == screen::touch_arrange)
 				{
 					int ww = 1, wh = 1;
@@ -1486,9 +1502,7 @@ void app::poll_events()
 			case SDL_MOUSEBUTTONDOWN:
 				if (m_play.active() && m_screen == screen::game && e.button.button == SDL_BUTTON_LEFT && e.button.which != SDL_TOUCH_MOUSEID)
 				{
-					int ww = 1, wh = 1;
-					SDL_GetWindowSize(m_win, &ww, &wh);
-					watch_touch(float(e.button.x) / float(std::max(1, ww)));
+					watch_touch(float(e.button.x), float(e.button.y));
 				}
 				break;
 			case SDL_MOUSEMOTION:
@@ -2265,7 +2279,7 @@ void app::draw_overlay(canvas &cv)
 		cv.blend(0, 0, cv.w, cv.h, 0xff000000, 200);
 		int y = 20;
 		for (const char *l : { "WATCHING A REPLAY", "", "Space, pad A      pause and play", "Left, Right       5 seconds back / on", "  with Shift      30 seconds",
-		                       "Up, Down          speed, x1/4 to x8", ", and .  LB, RB   one frame back / on", "T, pad Y          take over and play", "Esc               menu and timeline", "F12               screenshot" })
+		                       "Up, Down          speed, x1/4 to x8", ", and .  LB, RB   one frame back / on", "T, pad Y          take over and play", "Esc, pad Start    menu", "H, pad Back       hide or show the controls", "F12               screenshot" })
 		{ cv.text(8, y, l, y == 20 ? 0xffffd040 : 0xffffffff); y += 14; }
 	}
 	else if (m_show_help)
@@ -2319,8 +2333,9 @@ void app::draw_overlay(canvas &cv)
 	if (m_paused) { std::string pt = "PAUSED"; cv.text(cv.w / 2 - cv.text_w(pt, 2) / 2, cv.h / 2 - 8, pt, 0xffffff40, 2); }
 	if (!m_message.empty() && SDL_GetTicks() < m_message_until)
 	{
-		cv.blend(0, cv.h - 14, cv.w, 14, 0xff000000, 170);
-		cv.text(4, cv.h - 11, m_message.substr(0, size_t(cv.w / 8)), 0xffffffff);
+		const int up = m_play.active() && !m_watch_spots.empty() ? ui::watch_bar_h(m_watch_bar) + 8 : 0;   // above a replay's bar
+		cv.blend(0, cv.h - 14 - up, cv.w, 14, 0xff000000, 170);
+		cv.text(4, cv.h - 11 - up, m_message.substr(0, size_t(cv.w / 8)), 0xffffffff);
 	}
 }
 
@@ -3671,7 +3686,8 @@ bool app::game_frame(int steps, float blend)
 {
 	// Esc, the Guide button, or the held shortcut: the pause menu (U5.1)
 	if (m_menu_back || pause_shortcut()) { open_pause(); return false; }
-	for (watch w : std::vector<watch>(std::exchange(m_watch_cmds, {}))) if (m_play.active()) do_watch(w);
+	for (watch w : std::vector<watch>(std::exchange(m_watch_cmds, {}))) if (m_play.active() && m_screen == screen::game) do_watch(w);
+	if (m_screen != screen::game) return false;
 	bool ran = false;
 	for (int i = 0; i < steps; i++)
 	{
@@ -3917,11 +3933,6 @@ bool app::start_replay(const std::string &path)
 	m_watch_hud_until = SDL_GetTicks() + 4000;
 	SDL_SetWindowTitle(m_win, (std::string("NBA JAM Recomp - ") + game_list()[size_t(idx)].title + "   [REPLAY]").c_str());
 	SDL_Log("replay: playing %s, %u frames, recorded by %s", path.c_str(), m_play.count(), build.c_str());
-#ifdef __ANDROID__
-	message("Tap: pause. Sides: 5 seconds. Back: menu", 5000);
-#else
-	message("Space or A: pause. Esc: menu. F1: help", 5000);
-#endif
 	return true;
 }
 
@@ -3954,6 +3965,20 @@ void app::do_watch(watch w)
 		case watch::step_back: m_watch_paused = true; if (at > 0) watch_seek(at - 1); break;
 		case watch::step_forward: m_watch_paused = true; watch_seek(at + 1); break;
 		case watch::take_over: take_over(); break;
+		case watch::menu:
+			open_pause();
+			m_combo_wait = true;               // Start still held is not the shortcut that closes it
+			break;
+		case watch::bar:
+			m_watch_bar = !m_watch_bar;
+			if (!m_watch_bar)
+			{
+				m_watch_hud_until = 0;
+				const ui::device d = m_ui_in.last_device();
+				const bool pad = d == ui::device::xbox || d == ui::device::playstation || d == ui::device::nintendo;
+				message(pad ? "Controls hidden. The same button shows them" : "Controls hidden. H shows them", 2500);
+			}
+			break;
 	}
 }
 
@@ -3971,6 +3996,7 @@ bool app::watch_key(SDL_Keycode k, Uint16 mod)
 		case SDLK_COMMA: w = watch::step_back; break;
 		case SDLK_PERIOD: w = watch::step_forward; break;
 		case SDLK_t: w = watch::take_over; break;
+		case SDLK_h: w = watch::bar; break;
 		default: return false;
 	}
 	m_watch_cmds.push_back(w);
@@ -3990,15 +4016,46 @@ bool app::watch_button(int button)
 		case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: w = watch::step_back; break;
 		case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: w = watch::step_forward; break;
 		case SDL_CONTROLLER_BUTTON_Y: w = watch::take_over; break;
+		case SDL_CONTROLLER_BUTTON_START: w = watch::menu; break;
+		case SDL_CONTROLLER_BUTTON_BACK: w = watch::bar; break;
 		default: return false;
 	}
 	m_watch_cmds.push_back(w);
 	return true;
 }
 
-// a tap or a click on the picture: the middle pauses, the sides go back or on
-void app::watch_touch(float x)
+// a tap or a click: what the bar has there, or on the picture: the middle pauses, the sides
+// go back or on
+void app::watch_touch(float px, float py)
 {
+	int ww = 1, wh = 1, dw = 0, dh = 0;
+	SDL_GetWindowSize(m_win, &ww, &wh);
+	if (m_gl.ok()) m_gl.drawable_size(dw, dh); else if (m_ren) SDL_GetRendererOutputSize(m_ren, &dw, &dh);
+	ww = std::max(1, ww);
+	wh = std::max(1, wh);
+	const view_rect v = view_for(dw, dh, m_watch_cw, m_watch_ch, true);
+	const float cx = (px * float(dw) / float(ww) - float(v.x)) * float(m_watch_cw) / float(std::max(1, v.w));
+	const float cy = (py * float(dh) / float(wh) - float(v.y)) * float(m_watch_ch) / float(std::max(1, v.h));
+	for (const ui::bar_spot &s : m_watch_spots)
+	{
+		if (!s.r.has(cx, cy)) continue;
+		switch (s.id)
+		{
+			case ui::wb_line: m_watch_hud_until = SDL_GetTicks() + 2500; watch_seek(u32(std::clamp((cx - s.r.x) / s.r.w, 0.0f, 1.0f) * float(m_play.count()))); return;
+			case ui::wb_toggle: m_watch_cmds.push_back(watch::toggle); return;
+			case ui::wb_back: m_watch_cmds.push_back(watch::back); return;
+			case ui::wb_forward: m_watch_cmds.push_back(watch::forward); return;
+			case ui::wb_step_back: m_watch_cmds.push_back(watch::step_back); return;
+			case ui::wb_step_forward: m_watch_cmds.push_back(watch::step_forward); return;
+			case ui::wb_slower: m_watch_cmds.push_back(watch::slower); return;
+			case ui::wb_faster: m_watch_cmds.push_back(watch::faster); return;
+			case ui::wb_take_over: m_watch_cmds.push_back(watch::take_over); return;
+			case ui::wb_menu: m_watch_cmds.push_back(watch::menu); return;
+			case ui::wb_hide: m_watch_cmds.push_back(watch::bar); return;
+			default: break;
+		}
+	}
+	const float x = px / float(ww);
 	m_watch_cmds.push_back(x < 0.3f ? watch::back : x > 0.7f ? watch::forward : watch::toggle);
 }
 
@@ -4067,21 +4124,25 @@ void app::take_over()
 	message("You are playing now", 2500);
 }
 
-// the timeline: while something was just pressed, and as long as it is paused or on its way
+// The bar under the picture: the timeline and the controls. With the controls hidden, the
+// timeline still shows when something was just pressed, while paused and on its way
 void app::draw_watch(canvas &cv)
 {
+	m_watch_spots.clear();
 	const bool still = m_watch_paused || m_play.seeking();
-	if (!still && SDL_GetTicks() > m_watch_hud_until) return;
-	const double hz = m_mach->refresh_hz();
-	const int y = cv.h - 40, x = 8, w = cv.w - 16;
-	cv.blend(0, y, cv.w, 26, 0xff000000, 170);
-	cv.fill(x, y + 4, w, 4, 0xff505060);
-	const int done = int(double(m_play.pos()) / std::max(1u, m_play.count()) * w), to = int(double(m_play.heading()) / std::max(1u, m_play.count()) * w);
-	cv.fill(x, y + 4, done, 4, 0xffffa020);
-	cv.fill(x + std::min(to, w - 2), y + 2, 2, 8, 0xffffffff);
-	cv.text(x, y + 14, ui::clock_text(int(m_play.heading() / hz)) + " / " + ui::clock_text(int(m_play.count() / hz)), 0xffffffff);
-	const std::string st = m_play.seeking() ? "..." : m_play.at_end() ? "END" : m_watch_paused ? "PAUSED" : ui::watch_speeds()[size_t(m_watch_speed)];
-	cv.text(cv.w - 8 - cv.text_w(st), y + 14, st, 0xffffe080);
+	if (!m_watch_bar && !still && SDL_GetTicks() > m_watch_hud_until) return;
+	const double hz = m_mach->refresh_hz(), n = std::max(1u, m_play.count());
+	ui::watch_bar b;
+	b.at = m_play.pos() / n;
+	b.to = m_play.heading() / n;
+	b.pos = int(m_play.heading() / hz);
+	b.length = int(m_play.count() / hz);
+	b.state = m_play.seeking() ? "..." : m_play.at_end() ? "END" : m_watch_paused ? "PAUSED" : ui::watch_speeds()[size_t(m_watch_speed)];
+	b.paused = m_watch_paused;
+	b.controls = m_watch_bar;
+	m_watch_spots = ui::draw_watch_bar(cv, b, m_ui_in.last_device());
+	m_watch_cw = cv.w;
+	m_watch_ch = cv.h;
 }
 
 ui::watch_state app::watch_now()

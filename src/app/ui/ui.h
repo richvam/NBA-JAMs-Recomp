@@ -71,6 +71,7 @@ public:
 	void tick(unsigned now_ms);              // call every frame: produces the repeats
 	bool next(event &out);
 	device last_device() const { return m_dev; }
+	void saw(device d) { m_dev = d; }        // used outside the menus: only the prompts follow it
 	// first repeat after this long, then faster and faster down to the minimum
 	static constexpr unsigned kRepeatDelay = 400, kRepeatStart = 130, kRepeatMin = 35;
 

@@ -268,6 +268,23 @@ std::string clock_text(int seconds);                       // 1:05, 1:02:05
 screen make_watch(const watch_state &st);
 void update_watch(screen &s, const watch_state &st);
 
+// The bar along the bottom of the picture while watching: the timeline, and every control
+// with the button that does it, drawn as it looks on the device used last. All of it can be
+// clicked or tapped.
+struct watch_bar
+{
+	double at = 0, to = 0;               // 0..1: where it is, and where it is going
+	int pos = 0, length = 0;             // seconds
+	std::string state;                   // at the right: x1, PAUSED, END
+	bool paused = false;
+	bool controls = true;                // false: only the timeline
+};
+enum watch_bar_id { wb_none, wb_line, wb_toggle, wb_back, wb_forward, wb_step_back, wb_step_forward, wb_slower, wb_faster, wb_take_over, wb_menu, wb_hide };
+struct bar_spot { rectf r; int id; };                      // in pixels of the canvas it was drawn on
+std::vector<bar_spot> draw_watch_bar(canvas &cv, const watch_bar &b, device d);
+int watch_bar_gap(device d, int width, bool paused);       // pixels between two controls
+int watch_bar_h(bool controls);                            // rows it takes from the bottom
+
 // ---------------------------------------------------------------- pause menu (U5)
 // Over the running game. Offline the game is paused while it is open; online it keeps
 // running for everybody, and what would change the game is greyed.

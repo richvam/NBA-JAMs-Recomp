@@ -45,6 +45,15 @@ tap right 2
 wait 800
 tap left
 wait 1500
+tap back
+wait 300
+tap back
+hold start 1500
+wait 300
+expect watch_menu
+tap guide
+wait 400
+expect watch
 tap up 3
 wait 9000
 shot
