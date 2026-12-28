@@ -2,7 +2,8 @@
 """make_icons.py: draws the program's icon (a basketball with JAM across it) and writes every
 size the packages need. Standard library only, so it runs anywhere:
 
-  dist/linux/nbajamrecomp.svg                      Linux, macOS (mac_bundle.sh), Flatpak
+  dist/linux/nbajamrecomp.svg                      Linux, Flatpak
+  dist/macos/nbajamrecomp.png                      macOS, 1024 x 1024 (mac_bundle.sh scales it)
   dist/windows/nbajamrecomp.ico                    the Windows program and the installer
   dist/android/res/mipmap-*/ic_launcher*.png       Android launcher (adaptive, round, legacy)
 
@@ -121,6 +122,7 @@ def main():
         ent += struct.pack('<BBBBHHII', s % 256, s % 256, 0, 0, 1, 32, len(d), off+len(body)); body += d
     write('dist/windows/nbajamrecomp.ico', head+ent+body)
     write('dist/windows/nbajamrecomp.png', png(256, render(256, 'full')))
+    write('dist/macos/nbajamrecomp.png', png(1024, render(1024, 'full')))
     # Android: launcher 48 dp, adaptive foreground 108 dp, per density
     for d, k in (('mdpi', 1), ('hdpi', 1.5), ('xhdpi', 2), ('xxhdpi', 3), ('xxxhdpi', 4)):
         base = f'dist/android/res/mipmap-{d}/'
