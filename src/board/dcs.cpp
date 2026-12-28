@@ -1,5 +1,6 @@
 // dcs.cpp - see header (port of the DCS rev1 parts of MAME dcs.cpp)
 #include "dcs.h"
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 
@@ -114,6 +115,10 @@ void dcs_audio::dcs_boot()
 	const u16 *base = &m_bootrom[(m_sounddata_bank * 0x1000) % m_bootrom.size()];
 	u8 buffer[0x1000];
 	for (int i = 0; i < 0x1000; i++) buffer[i] = u8(base[i]);
+	// byte 3 is the page length, (n + 1) * 8 words. A blank ROM (0xff: no sound ROMs) asks for
+	// 2048 words, twice this buffer and m_iprog: the sound CPU then ran whatever was on the
+	// stack, different on every start. A boot page is at most the 1024 words that fit.
+	buffer[3] = std::min<u8>(buffer[3], 0x7f);
 	m_cpu.load_boot_data(buffer, m_iprog);
 }
 

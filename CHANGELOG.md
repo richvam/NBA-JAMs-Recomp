@@ -204,6 +204,7 @@ Sections, in this order: **Added**, **Changed**, **Fixed**, **Online**, **Known 
 - The README files describe the menus and the pause menu first; the F-keys are shortcuts.
 
 ### Fixed
+- Maximum Hangtime 1.3 from a pre-built program.bin and gfx.bin, without the sound ROMs (no nbahangt.zip in roms/), did not start the same way every time: the sound board ran leftover memory as its program. An online game could go out of sync and a replay could stop matching. Now every start is the same. With the sound ROMs nothing changes.
 - What Lua mods draw (Hitboxes, on-screen numbers) was too far left in the widescreen view.
 - With "Quarter length" or "No select timer" on, other Lua mods could say "not available on this game", and widescreen could be missing: the game was no longer recognised once its program was patched.
 - Sound options (T.E., SE): with the announcer off, the game no longer says "To Maxwell" in place of every announcer line. The mod now uses the games' own silence code.

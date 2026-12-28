@@ -5,6 +5,7 @@
 // (nba.include, roadmap 1.1) and symbols (nba.sym, roadmap 1.2).
 // usage: luatest        (exit code 0 = all passed)
 #include "tunit.h"
+#include "wunit.h"
 #include "mods.h"
 #include "mod_draw.h"
 #include "romload.h"
@@ -30,6 +31,28 @@ static std::unique_ptr<tunit_machine> make_machine(u16 planted_at_word, const u1
 	r.gfx.assign(0xc00000, 0);
 	r.snd_u3.assign(0x20000, 0xff); r.snd_u12.assign(0x80000, 0xff); r.snd_u13.assign(0x80000, 0xff);
 	return std::make_unique<tunit_machine>(std::move(r), tunit_protection::nbajamte);
+}
+
+// a Wolf-unit board without sound ROMs, started with <junk> left on the stack: its state
+#if defined(__GNUC__)
+__attribute__((noinline))
+#endif
+static void dirty_stack(u8 junk)
+{
+	volatile u8 b[0x10000];
+	for (size_t i = 0; i < sizeof b; i++) b[i] = junk;
+}
+
+static std::vector<u8> silent_wunit_state(u8 junk)
+{
+	wunit_roms r;
+	r.program.assign(0x100000, 0);
+	r.gfx.assign(0x800000, 0);
+	r.dcs.assign(0x400000, 0xff);
+	dirty_stack(junk);
+	wunit_machine m(std::move(r));
+	for (int f = 0; f < 5; f++) { dirty_stack(junk); m.run_frame(); }
+	return m.save_state();
 }
 
 static mod_script *find(mod_manager &mm, const std::string &file)
@@ -783,6 +806,11 @@ end
 		for (auto *m : rm.view_mods("nbajamte")) te += m->file + " ";
 		for (auto *m : rm.view_mods("nbajam")) jam += m->file + " ";
 		CHECK(te == "b.lua " && jam.empty(), "views: only a script that draws and neither writes nor saves, for the games it is for");
+	}
+	{
+		// online games and replays need every start to be the same, also without sound ROMs
+		auto a = silent_wunit_state(0x00), b = silent_wunit_state(0x5a);
+		CHECK(!a.empty() && a == b, "Wolf-unit without sound ROMs: every start is the same");
 	}
 	fs::remove_all(dir);
 	printf("\n%d checks, %d failed\n", g_run, g_fail);
