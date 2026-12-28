@@ -19,7 +19,7 @@
 #include "touch_pad.h"
 #include "panel.h"
 #include "netplay.h"
-#include "rollback.h"
+#include "rollback_machine.h"
 #include "nat.h"
 #include "mods.h"
 #include "state_file.h"
@@ -601,6 +601,7 @@ private:
 	std::string m_rec_path;
 	struct rec_slot { bool ok = false, reset = false; u32 hash = 0; replay rec; } m_rec_slot[3];   // the recording as it was when each slot was saved
 	void reset_game();
+	void rec_begin();
 	void rec_frame(const cabinet_inputs &in);
 	void rec_save(u32 end_hash);
 	// watching one
@@ -826,23 +827,7 @@ private:
 	void kbd_open(ui::layout l, const std::string &title, const std::string &start, size_t max_len);
 	int kbd_step();                    // 0 still typing, 1 OK, 2 cancelled
 	bool m_net_game = false;           // current game runs under netplay
-	// N9.2: rollback. The machine as rollback_sync sees it: frames run again drop their sound.
-	struct rb_machine : rollback_game
-	{
-		arcade_machine *m = nullptr;
-		std::vector<float> dropped;
-		bool save(std::vector<u8> &out) override { return m->save_state_to(out); }
-		bool load(const std::vector<u8> &in) override { return m->load_state(in); }
-		void advance(u64 in, bool resim) override
-		{
-			cabinet_inputs ci{};
-			for (int s = 0; s < 4; s++) net_unpack_input(u16(in >> (16 * s)), ci.p[s]);
-			m->set_inputs(ci);
-			m->run_frame();
-			if (resim) m->take_audio(dropped);
-		}
-		u32 hash() override { return m->state_hash(); }
-	} m_rb_game;
+	rollback_machine m_rb_game;        // N9.2: rollback, the machine and the Lua mods as rollback_sync sees them
 	rollback_sync m_rb;
 	bool m_rb_on = false;              // m_rb started for the current online game
 	u32 m_rb_tick = 0;
@@ -2225,6 +2210,7 @@ bool app::start_game(int index, bool net_client, const replay *from)
 	}
 	// Lua mods patch the ROM / hook frames; they also count in the netplay fingerprint
 	m_mods.set_netplay(from ? from->online : m_net_game);
+	m_mods.set_rollback(!from && m_net_game && (net_client ? m_net.code() == netplay::netcode::rollback : m_cfg.net_rollback));
 	m_rec = replay();
 	m_rec.seed = from ? from->seed : u32(std::random_device{}());
 	m_mods.set_seed(m_rec.seed);
@@ -2283,7 +2269,8 @@ bool app::start_game(int index, bool net_client, const replay *from)
 
 void app::stop_game(bool keep_resume)
 {
-	if (m_mach) rec_save(m_mach->state_hash());
+	if (m_mach) rec_save(m_rb_on ? m_rb_game.final_hash() : m_mach->state_hash());   // rollback: only its final frames are recorded
+	m_rb_on = false;
 	m_rec_on = false;
 	m_rec = replay();
 	for (rec_slot &r : m_rec_slot) r = rec_slot();
@@ -3584,9 +3571,10 @@ void app::net_lobby_frame()
 		m_net_game = true;
 		m_rb_on = false;
 		if (!start_game(m_sel)) { m_net_game = false; m_net.stop(); m_screen = screen::net_menu; return; }
-		// rollback runs frames again, which Lua mods are not written for: with mods on, lockstep
-		const std::string mods = m_mods.net_description(g.id);
-		const netplay::netcode code = m_cfg.net_rollback && mods.empty() ? netplay::netcode::rollback : netplay::netcode::lockstep;
+		// the host's Lua mods run on every computer, under both netcodes
+		const netplay::netcode code = m_cfg.net_rollback ? netplay::netcode::rollback : netplay::netcode::lockstep;
+		std::string mods = m_mods.net_description(g.id);
+		if (m_cfg.net_rollback) mods = mod_manager::rollback_description(mods);
 		m_net.host_start(g.id, m_mach->fingerprint(), m_cfg.dips, m_mach->nvram(), m_cfg.net_delay, mods, code);
 		message("Online game: " + std::to_string(m_net.players()) + " players", 3000);
 		SDL_Log("online: game started, %d players, delay %d, %s, connection %s", m_net.players(), m_cfg.net_delay, netplay::netcode_name(code), netplay::conn_name(m_net.connection(false)));
@@ -3643,9 +3631,10 @@ bool app::step_rollback(const cabinet_inputs &local)
 {
 	if (m_net.stage() != netplay::phase::running) return false;   // a player waits for the host's first frames
 	const int n = m_net.players(), me = m_net.local_slot(), delay = m_net.delay();
-	m_rb_game.m = m_mach.get();
 	if (!m_rb_on)
 	{
+		rec_begin();
+		m_rb_game.start(*m_mach, m_mods);
 		m_rb.start(n, me, rollback_sync::MAX_PREDICT, 0);
 		for (int s = 0; s < n; s++) for (int f = 0; f < delay; f++) m_rb.set_input(s, u32(f), 0);
 		m_rb_on = true;
@@ -3659,6 +3648,7 @@ bool app::step_rollback(const cabinet_inputs &local)
 	const int half = int(std::lround(m_net.rtt_ms() / 2.0 * m_mach->refresh_hz() / 1000.0));
 	const bool wait = m_rb.frame_advantage(half) >= 2 && (++m_rb_tick & 1);
 	bool ran = false;
+	const u32 before = m_rb.stats().rollbacks;
 	if (wait) m_rb.correct(m_rb_game);
 	else
 	{
@@ -3670,6 +3660,16 @@ bool app::step_rollback(const cabinet_inputs &local)
 		}
 		ran = m_rb.advance(m_rb_game);
 	}
+	if (m_rb.failed())
+	{
+		SDL_Log("online: rollback stopped: %s", m_rb_game.why().c_str());
+		m_net.stop("a player's game could not be corrected");
+		stop_game();
+		message("The online game had to stop: " + m_rb_game.why(), 6000);
+		return false;
+	}
+	if (m_rb.stats().rollbacks != before) m_join.jump();      // the sound goes on from the corrected game: no click
+	m_rb_game.confirm(m_rb, m_rec_on ? &m_rec : nullptr);     // final frames: recorded (N5.4), the scripts' files written
 	m_net.flush();
 	while (m_net.frame() < m_rb.confirmed() && m_net.can_run())
 	{
@@ -3691,7 +3691,10 @@ bool app::step_game(bool menu_open)
 		m_net.poll();
 		if (!m_net.active()) { stop_game(); return false; }
 		if (m_net.code() == netplay::netcode::rollback)
+		{
 			ran = step_rollback(menu_open ? menu_inputs() : gather_inputs());
+			if (!m_mach) return false;
+		}
 		else if (m_net.can_run())
 		{
 			cabinet_inputs local = menu_open ? menu_inputs() : gather_inputs();
@@ -3948,10 +3951,10 @@ void app::reset_game()
 }
 
 // before each frame, with the inputs it gets (before a mod holds any of them back)
-void app::rec_frame(const cabinet_inputs &in)
+// what the recorded game starts with, noted just before its first frame
+void app::rec_begin()
 {
-	if (!m_rec_on) return;
-	if (m_rec_new)
+	if (m_rec_on && m_rec_new)
 	{
 		m_rec_new = false;
 		m_rec.game = game_list()[size_t(m_cur_game)].id;
@@ -3963,6 +3966,12 @@ void app::rec_frame(const cabinet_inputs &in)
 		m_rec.nvram = m_mach->nvram();
 		m_rec.fingerprint = m_mach->fingerprint();
 	}
+}
+
+void app::rec_frame(const cabinet_inputs &in)
+{
+	if (!m_rec_on) return;
+	rec_begin();
 	m_rec.record(in, m_rec_reset, *m_mach);
 	m_rec_reset = false;
 }

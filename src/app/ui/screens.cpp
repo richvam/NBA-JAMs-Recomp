@@ -589,7 +589,7 @@ void update_lobby(screen &s, const lobby_state &st)
 		i.push_back(header("GAME"));
 		add_text(i, st.game, px, 2);
 		add_text(i, "Lua mods: " + (st.mods.empty() ? std::string("none") : st.mods), px, 3);
-		add_text(i, st.rollback ? (st.mods.empty() ? "Netcode: rollback (the delay is the input lag; the rest is hidden)" : "Netcode: lockstep (rollback needs Lua mods off)") : "Netcode: lockstep", px, 3);
+		add_text(i, st.rollback ? "Netcode: rollback (the delay is the input lag; the rest is hidden)" : "Netcode: lockstep", px, 3);
 		i.push_back(header("TELL THE OTHERS"));
 		i.push_back(label("Code: " + (st.code.empty() ? std::string("none") : st.code)));
 		add_text(i, st.code_note, px, 3);

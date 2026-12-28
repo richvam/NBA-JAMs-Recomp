@@ -10,11 +10,14 @@
 // game's refresh rate as the app is; LAG=<ms> and JITTER=<ms> hold this peer's sends that
 // long (plus up to JITTER, random). The hashes printed are those of confirmed frames, the
 // same in both netcodes for the same script.
+// REPLAY=1 (rollback): the final frames are recorded as the app does, and the recording is
+// then played on a new machine; exit code 4 when it does not run as the game did.
 // usage: nettest <base> <game> host <port> <frames> <delay> [loss]
 //        nettest <base> <game> client <ip> <port> <frames> [loss]
 #include "games.h"
 #include "netplay.h"
-#include "rollback.h"
+#include "replay.h"
+#include "rollback_machine.h"
 #include "mods.h"
 #include "romload.h"
 #include "wide_view.h"
@@ -86,6 +89,7 @@ int main(int argc, char **argv)
 	}
 	netplay np;
 	std::string err;
+	const bool want_rb = getenv("NETCODE") && std::string(getenv("NETCODE")) == "rollback";
 	int frames, delay = 4;
 	double loss = 0;
 	if (host)
@@ -121,10 +125,11 @@ int main(int argc, char **argv)
 		if (!m) { fprintf(stderr, "%s\n", err.c_str()); return 1; }
 		dip_settings d;
 		m->set_dips(d);
+		mods.set_rollback(want_rb);
 		mods.start(id, *m);
 		m->reset();
-		np.host_start(id, m->fingerprint(), d, m->nvram(), delay, mods.net_description(id),
-			getenv("NETCODE") && std::string(getenv("NETCODE")) == "rollback" ? netplay::netcode::rollback : netplay::netcode::lockstep);
+		const std::string ds = mods.net_description(id);
+		np.host_start(id, m->fingerprint(), d, m->nvram(), delay, want_rb ? mod_manager::rollback_description(ds) : ds, want_rb ? netplay::netcode::rollback : netplay::netcode::lockstep);
 	}
 	else
 	{
@@ -140,6 +145,7 @@ int main(int argc, char **argv)
 		std::string names;
 		for (auto &n : mods.active_names(id)) names += (names.empty() ? "" : ", ") + n;
 		fprintf(stderr, "client: running the host's Lua mods: %s\n", names.empty() ? "none" : names.c_str());
+		mods.set_rollback(np.code() == netplay::netcode::rollback);
 		mods.start(id, *m);
 		if (m->fingerprint() != np.start_fingerprint()) { np.client_ready(false, "different ROMs"); np.poll(); fprintf(stderr, "fingerprint mismatch\n"); return 1; }
 		m->set_nvram(np.start_nvram());
@@ -171,21 +177,17 @@ int main(int argc, char **argv)
 	if (np.code() == netplay::netcode::rollback)
 	{
 		// as app::step_rollback, one display frame per tick of the game's clock
-		struct game : rollback_game
-		{
-			arcade_machine *m;
-			std::vector<float> a;
-			bool save(std::vector<u8> &o) override { return m->save_state_to(o); }
-			bool load(const std::vector<u8> &i) override { return m->load_state(i); }
-			void advance(u64 in, bool) override
-			{
-				cabinet_inputs ci{};
-				for (int s = 0; s < 4; s++) net_unpack_input(u16(in >> (16 * s)), ci.p[s]);
-				m->set_inputs(ci); m->run_frame(); m->take_audio(a);
-			}
-			u32 hash() override { return m->state_hash(); }
-		} g;
-		g.m = m.get();
+		replay rec;
+		rec.game = id; rec.online = true; rec.players = u8(np.players());
+		rec.mods = mods.net_description(id);
+		if (!host) rec.dips = np.start_dips();
+		rec.nvram = m->nvram();
+		rec.fingerprint = m->fingerprint();
+		mods.outside() = { mod_outside::record, mods.outside().list, 0 };
+		rollback_machine g;
+		g.start(*m, mods);
+		std::vector<float> sound;
+		double worst = 0, busy = 0;
 		const int n = np.players(), me = np.local_slot(), dl = np.delay();
 		rollback_sync rb;
 		rb.start(n, me);
@@ -204,6 +206,7 @@ int main(int argc, char **argv)
 			u16 v;
 			for (u32 f = rb.confirmed(); f < rb.confirmed() + u32(rollback_sync::RING) - 4; f++)
 				for (int s = 0; s < n; s++) if (!rb.has_input(s, f) && np.slot_input(s, f, v)) rb.set_input(s, f, v);
+			const auto w0 = std::chrono::steady_clock::now();
 			const int half = int(np.rtt_ms() / 2.0 / tick + 0.5);
 			if (rb.frame_advantage(half) >= 2 && (ticks & 1)) { waits++; rb.correct(g); }
 			else
@@ -212,7 +215,12 @@ int main(int argc, char **argv)
 				cabinet_inputs::player local = script(me, tf - u32(dl));   // lockstep samples script(frame) for frame + delay
 				if (!rb.has_input(me, tf)) { np.set_local_input(tf, local); rb.set_input(me, tf, net_pack_input(local)); }
 				if (!rb.advance(g)) stalls++;
+				else { sound.clear(); m->take_audio(sound); }
 			}
+			if (rb.failed()) { fprintf(stderr, "%s: rollback failed: %s\n", role.c_str(), g.why().c_str()); return 1; }
+			g.confirm(rb, &rec);
+			const double w = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - w0).count();
+			worst = std::max(worst, w); busy += w;
 			np.flush();
 			while (np.frame() < rb.confirmed() && np.frame() < u32(frames) && np.can_run())
 			{
@@ -227,8 +235,36 @@ int main(int argc, char **argv)
 		const auto &st = rb.stats();
 		fprintf(stderr, "%s: rollback: done %d frames in %u ms, %u rollbacks (max %u deep), %u frames run again, %u stalls, %u time-sync waits, %u frames merged differently, desync=%d ping=%d\n",
 			role.c_str(), frames, net_now_ms() - tstart, st.rollbacks, st.max_depth, st.resim_frames, stalls, waits, wrong, np.desynced(), np.ping_ms());
+		fprintf(stderr, "%s: a tick took %.2f ms on average, %.2f at worst\n", role.c_str(), busy / ticks, worst);
 		np.stop();
-		return np.desynced() || wrong ? 2 : 0;
+		if (np.desynced() || wrong) return 2;
+		if (getenv("REPLAY"))
+		{
+			// as app::watch_replay: from the file, on a new machine with the scripts started again
+			rec.end_hash = g.final_hash();
+			rec.answers = mods.outside().list;
+			replay rp;
+			if (!replay::decode(rec.encode(), rp, err)) { fprintf(stderr, "%s: replay: %s\n", role.c_str(), err.c_str()); return 4; }
+			mods.stop();
+			mod_manager pm;
+			if (getenv("MODS")) pm.scan(getenv("MODS"), "");
+			if (!pm.net_apply(id, rp.mods, err, "the replay")) { fprintf(stderr, "%s: replay: %s\n", role.c_str(), err.c_str()); return 4; }
+			auto m2 = cat.create(*gi, err);
+			if (!m2) { fprintf(stderr, "%s\n", err.c_str()); return 4; }
+			m2->set_nvram(rp.nvram); m2->set_dips(rp.dips);
+			pm.set_netplay(true);
+			pm.outside() = { mod_outside::play, rp.answers, 0 };
+			pm.start(id, *m2);
+			m2->set_nvram(rp.nvram);
+			m2->reset();
+			replay_player pl;
+			const u32 fc = rp.count();
+			const bool same = pl.begin(std::move(rp), *m2, pm, 4);
+			while (pl.step()) { sound.clear(); m2->take_audio(sound); }
+			fprintf(stderr, "%s: replay: %u frames, start %s, drift %lld, end %08x (game %08x)\n", role.c_str(), fc, same ? "same" : "DIFFERENT", (long long)pl.drift(), m2->state_hash(), rec.end_hash);
+			if (!same || pl.drift() >= 0) return 4;
+		}
+		return 0;
 	}
 	while (np.frame() < u32(frames))
 	{

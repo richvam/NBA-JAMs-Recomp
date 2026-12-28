@@ -809,6 +809,92 @@ end
 		auto err = om.take_log(true);
 		CHECK(quiet.empty() && err.size() == 1 && err[0].find("broken") != std::string::npos, "log: errors only leaves out what a script reports, not that it stopped");
 	}
+	// ---- rollback (N9.2): the scripts' whole state saved every frame and put back ----
+	{
+		fs::path rd = dir / "rb" / "mods";
+		fs::create_directories(rd);
+		// what lua_state.ipp cannot save: functions made during the game; and what
+		// must not happen twice: files, messages, presses, an error that a wrong guess caused
+		write_file(rd / "busy.lua", R"(
+mod = { name = "Busy" }
+local made, list, sum = {}, {}, 0
+function on_frame(n)
+  local i = nba.input(1)
+  if i.shoot then local k = n; made[#made + 1] = function(x) sum = sum + k; return x + k end end
+  for _, f in ipairs(made) do sum = f(sum) % 1000003 end
+  sum = sum + math.random(100)
+  list[#list + 1] = ("%d:%s"):format(n, i.shoot and "s" or "-")
+  if #list > 300 then list = {} end
+  if n % 40 == 0 then nba.save("rb.csv", n .. "," .. sum .. "\n", { append = true, header = "n,sum\n" }); nba.log("at", n, sum) end
+  if i.pass then nba.press(2, "turbo", 5) end
+  if i.turbo and n > 100 then nba.hold(1, 3) end
+  nba.write16(0x01000000, sum & 0xffff)
+  nba.write16(0x01000010, #table.concat(list) & 0xffff)
+end
+)");
+		write_file(rd / "fragile.lua", "mod = { name = 'Fragile' }\nlocal c = 0\nfunction on_frame(n) c = c + 1; if nba.input(3).start then error('stop at ' .. n) end; nba.write16(0x01000020, c & 0xffff) end\n");
+		write_file(rd / "once.lua", "mod = { name = 'Once' }\nfunction on_load() nba.log('loaded') end\n");
+		auto truth = [](u32 f) { cabinet_inputs in{}; const u32 h = (f / 5) * 2654435761u; in.p[0].shoot = (h >> 28) == 3; in.p[0].pass = (h >> 24 & 15) == 5; in.p[0].turbo = (h >> 20 & 7) == 1; in.p[2].start = f == 700; return in; };
+		struct outcome { std::string file; std::vector<std::string> log; u32 ram = 0, buttons = 0; int active = 0; size_t bytes = 0; };
+		auto play = [&](bool rollback) {
+			outcome o;
+			auto m = make_machine(0, nullptr, 0);
+			mod_manager mm;
+			mm.scan(rd.string(), "");
+			mm.set_save_dir((dir / "rb" / (rollback ? "again" : "straight")).string());
+			for (auto &s : mm.mods()) s.enabled = true;
+			mm.set_netplay(true);
+			mm.set_rollback(rollback);
+			mm.start("nbajamte", *m);
+			auto one = [&](cabinet_inputs in) {
+				mm.apply_presses(in);
+				u32 b = in.p[1].turbo;
+				mm.take_inputs(in);
+				b |= in.p[0].turbo << 1 | in.p[0].shoot << 2;
+				mm.frame();
+				return b;
+			};
+			std::vector<u8> ring[9];
+			u32 bits[9] = {};
+			for (u32 f = 0; f < 900; f++)
+			{
+				if (rollback)
+				{
+					mm.rb_save(ring[f % 9]);
+					o.bytes = std::max(o.bytes, ring[f % 9].size());
+					cabinet_inputs wrong = truth(f);
+					wrong.p[0].shoot = !wrong.p[0].shoot; wrong.p[0].pass = f % 3 == 0; wrong.p[2].start = f % 50 == 7;   // a guess that even stops a script
+					one(wrong);
+					// corrected at once or up to 8 frames late
+					const u32 depth = f % 9;
+					if (depth != 8 && f != 899) continue;
+					const u32 from = f - depth;
+					if (!mm.rb_load(ring[from % 9])) { o.log.push_back("LOAD FAILED"); return o; }
+					for (u32 g = from; g <= f; g++) { mm.rb_save(ring[g % 9]); bits[g % 9] = one(truth(g)); o.buttons = o.buttons * 31 + bits[g % 9]; }
+					mm.rb_confirm(f + 1);
+				}
+				else o.buttons = o.buttons * 31 + one(truth(f));
+			}
+			o.active = mm.active_count();
+			o.log = mm.take_log();
+			o.ram = m->peek16(0x01000000) | u32(m->peek16(0x01000010)) << 16;
+			o.ram ^= u32(m->peek16(0x01000020)) << 8;
+			std::ifstream f(fs::path(mm.save_dir()) / "rb.csv", std::ios::binary);
+			std::stringstream b; b << f.rdbuf(); o.file = b.str();
+			return o;
+		};
+		const outcome a = play(false), b = play(true);
+		CHECK(a.ram == b.ram && a.buttons == b.buttons && a.ram, "rollback: after every frame was run again with other buttons, the scripts end as if it never happened (functions made in the game too)");
+		CHECK(a.file == b.file && a.file.size() > 100, "rollback: nba.save writes each final frame's file once, and nothing that was only guessed");
+		CHECK(a.log == b.log && a.log.size() > 20, "rollback: messages come once, in order, for final frames only");
+		CHECK(a.active == 2 && b.active == 2, "rollback: a script stopped by an error in a wrong guess runs on; stopped in a final frame, it stays stopped");
+		printf("      (state of the scripts: up to %d KB a frame)\n", int(b.bytes / 1024));
+		mod_manager other;
+		other.scan(rd.string(), "");
+		for (auto &s : other.mods()) s.enabled = s.file == "busy.lua";
+		std::string err, d = other.net_description("nbajamte");
+		CHECK(other.net_apply("nbajamte", mod_manager::rollback_description(d), err) && other.net_description("nbajamte") == d && mod_manager::rollback_description("").empty(), "rollback: the line for older versions is no script");
+	}
 	fs::remove_all(dir);
 	printf("\n%d checks, %d failed\n", g_run, g_fail);
 	return g_fail ? 1 : 0;

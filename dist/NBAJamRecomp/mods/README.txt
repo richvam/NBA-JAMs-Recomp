@@ -176,7 +176,7 @@ Example:
     nba.text(12, 11, "FRAME " .. f, 0xffff00)
   end
 Online, a press counts only for this computer's own player, and is sent to the others like
-the pad.
+the pad. With Rollback on, it counts for every player, as offline: all computers press it.
 
 Saving files
 ------------
@@ -297,5 +297,8 @@ host sends the list with the game start, and each player runs exactly that set f
 Every player needs the same files: each script, and every library it names, is compared by
 a hash (line ends do not matter). When a file is missing or differs, that player does not
 start, and the message names the file. Mods may write RAM and use on_frame online.
+With Rollback on, a frame can run more than once (the others' buttons were guessed wrong).
+The program puts back everything a script holds before that, and files and messages wait
+until the frame is final, so a script needs nothing special for it.
   nba.netplay                  true in an online game: a script that should not run online
                                can check it in on_load and do nothing.

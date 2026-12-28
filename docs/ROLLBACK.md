@@ -27,9 +27,30 @@ frames are compared every 30 frames, so a desync is caught the same way in both.
 | Table choice, carried in the game start (an older player reads up to the byte before and plays lockstep with the same delay, which still agrees with the host) | `netplay::host_start(..., netcode)`, `netplay::code()` |
 | Inputs for the rollback: `set_local_input`, `slot_input` (merged by the host, or sent straight to us by another player), `merged_input`, `flush` (send now, not at the next poll) | `src/app/netplay.h` |
 | The frame loop: feed inputs, time sync, run or correct, send, confirm with the hash of the frame's last run | `app::step_rollback` in `src/app/main.cpp` |
-| Sound: frames run again drop their sound (it was already played when the frame first ran) | `app::rb_machine::advance` |
+| Sound: frames run again drop their sound (it was already played when the frame first ran); after a correction the new sound fades in from the last sample played (2 ms), so there is no step | `rollback_machine::advance`, `audio_join` |
+| A save or load that fails: the online game stops with the reason, it never goes on from a wrong state | `rollback_sync::failed` |
+| Replays: only final frames are recorded, with their final inputs and state hashes | `rollback_machine::confirm` |
 | Time sync (GGPO): a computer ahead of the slowest player, by its own and the others' newest inputs plus half the round trip, lets every other frame pass until it is no longer ahead | `rollback_sync::frame_advantage`, `netplay::rtt_ms` |
-| Lua mods | Not rollback-safe yet: a script's own state (Lua variables) would need saving and loading every frame. A table with Lua mods plays lockstep, and the lobby says so. |
+| Lua mods | The host's scripts run on every computer, as under lockstep (each player needs the same files). See below. |
+
+### Lua mods
+
+* **State.** Under rollback each script's interpreter gets all its memory from a
+  `lua_arena` (`src/app/lua_arena.h`). Saving a script copies those blocks and loading
+  copies them back to the same addresses, so everything a script holds is kept, including
+  functions made during the game, which save states (`lua_state.ipp`) cannot keep. Scripts
+  without `on_frame` cannot change after `on_load` and are not copied. ROM changes made
+  during play are part of the machine's state already.
+* **What leaves the game.** `nba.save` and messages wait until their frame is final, so
+  nothing is written twice or for a frame that was only guessed. Online, `nba.save`
+  therefore always answers true; a file that could not be written is reported in the log.
+* **Errors.** A script that stops with an error in a wrongly guessed frame runs on once the
+  frame is corrected.
+* **Buttons.** `nba.press` is applied on every computer when the frame runs, as offline,
+  since all run the same scripts on the same state. (Under lockstep each computer sends its
+  own player's presses, which arrive `delay` frames later.)
+* **Older versions.** They would play lockstep without those presses, so a rollback table
+  with mods sends one line that they take for a script they do not have, and are refused.
 
 ## Is it feasible? (N9.1: go)
 
@@ -206,7 +227,11 @@ per frame, it never happens.
 
 ## Not done yet, and not verified
 
-* Lua mods under rollback: a table with mods plays lockstep (above).
+* Lua mods under rollback were run on the development PC only: nearly all shipped scripts
+  together on all five games (100 ms round trip, 5 % loss, 2 700 frames), equal to lockstep
+  with the same scripts, plus one four-player game. A tick took 2.1 to 3.3 ms on average and
+  17.6 ms at worst (Hangtime). Phones and slow laptops were not measured.
+* The fade after a correction was not judged by ear.
 * The study is a model: the access and distance figures are typical, not measurements
   from players' homes. The real-socket runs use this computer's loopback with added lag,
   not two homes. A real online test between two homes is still owed.

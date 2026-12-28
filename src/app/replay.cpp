@@ -70,6 +70,12 @@ void replay::record(const cabinet_inputs &in, bool reset, const arcade_machine &
 	add(in, reset);
 }
 
+void replay::record(const cabinet_inputs &in, bool reset, uint32_t hash_before)
+{
+	if (count() % kCheckEvery == 0) checks.push_back(hash_before);
+	add(in, reset);
+}
+
 void replay::add(const cabinet_inputs &in, bool reset)
 {
 	for (const auto &p : in.p) { uint16_t v = pack(p); frames.push_back(uint8_t(v)); frames.push_back(uint8_t(v >> 8)); }

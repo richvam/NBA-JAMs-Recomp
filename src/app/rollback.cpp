@@ -9,6 +9,7 @@ void rollback_sync::start(int nplayers, int local_slot, int max_predict, u32 fir
 	m_max_predict = std::clamp(max_predict, 1, MAX_PREDICT);
 	m_head = m_confirmed = m_first = first;
 	m_dirty = ~0u;
+	m_failed = false;
 	for (auto &row : m_in_frame) std::fill(std::begin(row), std::end(row), ~0u);
 	for (auto &row : m_in) std::fill(std::begin(row), std::end(row), u16(0));
 	std::fill(std::begin(m_latest), std::end(m_latest), first);
@@ -62,7 +63,7 @@ u64 rollback_sync::predict(u32 f) const
 
 void rollback_sync::run(rollback_game &g, u32 f, bool resim)
 {
-	g.save(state_before(f));
+	if (!g.save(state_before(f))) { m_failed = true; return; }
 	u64 in = predict(f);
 	m_used[f % RING] = in;
 	g.advance(in, resim);
@@ -72,6 +73,7 @@ void rollback_sync::run(rollback_game &g, u32 f, bool resim)
 int rollback_sync::correct(rollback_game &g)
 {
 	int ran = 0;
+	if (m_failed) return 0;
 	if (m_dirty < m_head)
 	{
 		u32 from = m_dirty;
@@ -79,8 +81,9 @@ int rollback_sync::correct(rollback_game &g)
 		if (from < m_head)
 		{
 			u32 depth = m_head - from;
-			g.load(state_before(from));
-			for (u32 f = from; f < m_head; f++) run(g, f, true);
+			if (!g.load(state_before(from))) { m_failed = true; return 0; }
+			for (u32 f = from; f < m_head && !m_failed; f++) run(g, f, true);
+			if (m_failed) return 0;
 			ran = int(depth);
 			m_stats.rollbacks++;
 			m_stats.resim_frames += depth;
@@ -102,9 +105,11 @@ int rollback_sync::correct(rollback_game &g)
 bool rollback_sync::advance(rollback_game &g)
 {
 	correct(g);
+	if (m_failed) return false;
 	if (!can_advance()) { m_stats.stalls++; return false; }
 	for (int s = 0; s < m_n; s++) if (s != m_local && !has_input(s, m_head)) m_stats.predicted++;
 	run(g, m_head, false);
+	if (m_failed) return false;
 	m_head++;
 	m_stats.frames++;
 	correct(g);   // only moves the confirmed frontier: nothing is dirty

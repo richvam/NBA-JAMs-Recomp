@@ -22,12 +22,15 @@ using u16 = uint16_t;
 using u32 = uint32_t;
 using u64 = uint64_t;
 
+// one saved frame, in buffers that are kept: the machine, and what else the game has (Lua mods)
+struct rollback_state { std::vector<u8> machine, scripts; };
+
 class rollback_game
 {
 public:
 	virtual ~rollback_game() = default;
-	virtual bool save(std::vector<u8> &out) = 0;          // the whole state, into a buffer kept by the caller
-	virtual bool load(const std::vector<u8> &in) = 0;
+	virtual bool save(rollback_state &out) = 0;            // the whole state; false: it cannot be saved
+	virtual bool load(const rollback_state &in) = 0;
 	// run one frame with these inputs (16 bits per player, player n in bits 16n..16n+15).
 	// resim: a frame being run again after a correction; its sound was already played,
 	// so the caller drops it, and nothing should be shown for it.
@@ -89,6 +92,10 @@ public:
 	int frame_advantage(int half_rtt_frames) const;
 	u32 latest_remote() const;
 
+	// a save or load failed: the state is not to be trusted, no frame runs any more, and the
+	// caller ends the game
+	bool failed() const { return m_failed; }
+
 	const stats_t &stats() const { return m_stats; }
 
 private:
@@ -100,8 +107,9 @@ private:
 	u32 m_latest[4] = {};                    // newest frame known per player, +1 (0: none)
 	u64 m_used[RING] = {};
 	u32 m_hash[RING] = {};
-	std::vector<u8> m_state[MAX_PREDICT + 2];
+	rollback_state m_state[MAX_PREDICT + 2];
+	bool m_failed = false;
 	stats_t m_stats;
 	void run(rollback_game &g, u32 f, bool resim);
-	std::vector<u8> &state_before(u32 f) { return m_state[f % u32(m_max_predict + 2)]; }
+	rollback_state &state_before(u32 f) { return m_state[f % u32(m_max_predict + 2)]; }
 };

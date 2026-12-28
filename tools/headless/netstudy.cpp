@@ -90,8 +90,9 @@ struct toy_game : rollback_game
 {
 	u64 st = 0x1234;
 	u32 runs = 0, resims = 0, loads = 0, saves = 0;
-	bool save(std::vector<u8> &out) override { out.resize(8); std::memcpy(out.data(), &st, 8); saves++; return true; }
-	bool load(const std::vector<u8> &in) override { std::memcpy(&st, in.data(), 8); loads++; return true; }
+	u32 fail_save = ~0u, fail_load = ~0u;              // the save or load (counted from 0) that fails
+	bool save(rollback_state &out) override { if (saves == fail_save) return false; out.machine.resize(8); std::memcpy(out.machine.data(), &st, 8); saves++; return true; }
+	bool load(const rollback_state &in) override { if (loads == fail_load) return false; std::memcpy(&st, in.machine.data(), 8); loads++; return true; }
 	void advance(u64 in, bool resim) override { st = mix(st, in); runs++; if (resim) resims++; }
 	u32 hash() override { return u32(st ^ (st >> 32)); }
 };
@@ -447,6 +448,27 @@ static result simulate(const scenario &sc, netcode nc, int delay, int seconds, u
 	return res;
 }
 
+// a save or load that fails must stop the game, not carry on from a wrong state
+static bool failures_stop()
+{
+	auto play = [](toy_game &g, rollback_sync &rb) {
+		rb.start(2, 0);
+		for (u32 f = 0; f < 60; f++)
+		{
+			rb.set_input(0, f, u16(f));
+			if (f >= 3) rb.set_input(1, f - 3, u16((f - 3) * 7));   // three frames late and always guessed wrong
+			rb.advance(g);
+		}
+	};
+	toy_game ok, s, l;
+	s.fail_save = 40; l.fail_load = 5;
+	rollback_sync a, b, c;
+	play(ok, a); play(s, b); play(l, c);
+	const u32 runs = s.runs, head = b.head();
+	b.advance(s); b.correct(s);
+	return !a.failed() && a.head() == 60 && ok.loads > 10 && b.failed() && s.saves == 40 && s.runs == runs && b.head() == head && c.failed() && l.loads == 5 && c.head() < 60;
+}
+
 static result average(const std::vector<result> &v)
 {
 	result a;
@@ -479,14 +501,15 @@ struct machine_game : rollback_game
 {
 	std::unique_ptr<arcade_machine> m;
 	std::vector<float> scratch;
-	bool save(std::vector<u8> &out) override { return m->save_state_to(out); }
-	bool load(const std::vector<u8> &in) override { return m->load_state(in); }
+	bool save(rollback_state &out) override { return m->save_state_to(out.machine); }
+	bool load(const rollback_state &in) override { return m->load_state(in.machine); }
 	void advance(u64 in, bool resim) override
 	{
 		cabinet_inputs ci{};
 		for (int s = 0; s < 4; s++) net_unpack_input(u16(in >> (16 * s)), ci.p[s]);
 		m->set_inputs(ci);
 		m->run_frame();
+		scratch.clear();
 		m->take_audio(scratch);   // the app plays it unless resim; here it is dropped either way
 		(void)resim;
 	}
@@ -714,6 +737,9 @@ int main(int argc, char **argv)
 	}
 	if (fc) std::fclose(fc);
 	if (fm) std::fclose(fm);
+	const bool stops = failures_stop();
+	std::printf(stops ? "a save or load that fails stops the game\n" : "A FAILED SAVE OR LOAD WENT UNNOTICED\n");
+	all_sync = all_sync && stops;
 	std::printf(all_sync ? "every player of every run ended in the reference state\n" : "SOME RUNS ENDED OUT OF SYNC\n");
 	return all_sync ? 0 : 1;
 }
