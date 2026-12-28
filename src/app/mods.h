@@ -155,7 +155,7 @@ public:
 	// the scripts' state. On false nothing has changed, and err says why.
 	bool save_state(std::vector<u8> &out, std::string &err) const;
 	bool load_state(const std::vector<u8> &in, std::string &err, const std::function<bool()> &between = {});
-	std::vector<std::string> take_log();                         // messages for the UI
+	std::vector<std::string> take_log(bool errors_only = false);  // messages for the UI since the last call; errors_only: without what scripts log themselves
 	int active_count() const { return int(m_running.size()); }
 
 	// Online games (roadmap 1.7; replaces the 0.3 guard). The host sends net_description()
@@ -230,7 +230,7 @@ private:
 	bool m_netplay = false;
 	u32 m_seed = 0x4e42414a;
 	mod_outside m_outside;
-	std::vector<std::string> m_log;
+	std::vector<std::pair<bool, std::string>> m_log;             // error or not, the line
 	struct press { int player; u32 buttons; int frames; };
 	std::vector<press> m_press;
 	u32 m_seen[4] = {};      // each player's buttons this frame (nba.input)
@@ -247,6 +247,6 @@ private:
 	bool run_view(size_t i);
 	bool load_meta(mod_script &m);
 	void load_settings();
-	void report(const mod_script &m, const std::string &s);
+	void report(const mod_script &m, const std::string &s, bool error = false);
 	friend struct mod_api;
 };

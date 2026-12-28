@@ -1,4 +1,4 @@
--- shootaround_play_probe.lua - loaded next to shootaround.lua by shootaround_play.expect. It plays
+-- practice_play_probe.lua - loaded next to practice.lua by practice_play.expect. It plays
 -- P1 with nba.press: runs to a loose ball, and with the ball pushes the stick for 39 frames
 -- (towards mid-court), then holds shoot for 40 frames (a short tap is a head fake) and
 -- lets go. After every basket (scores change) each push with the ball is measured:
@@ -12,17 +12,26 @@
 -- (before the fix the handed-over ball came with plyr_dribmode -1 and P1 could not run).
 -- "slow return after a basket" when P1 gets the ball more than 15 seconds after it (Hangtime
 -- used to wait 20 seconds: the inbound's end was read from the wrong plyr_autoctrl offset).
-mod = { name = "Shootaround play probe" }
+mod = { name = "Practice play probe" }
 local gs, pnum, objs, procs, sc, bobj, last, hold, hx, hz, after, bf, lost
+local ht, fire, lit
 local function s16(v) return v >= 0x8000 and v - 0x10000 or v end
 local function xz(o) return s16(nba.read16(o + 0x90)), s16(nba.read16(o + 0xd0)) end
 function on_load()
   gs, pnum, objs, procs = nba.sym("GAMSTATE"), nba.sym("ballpnum"), nba.sym("plyrobj_t"), nba.sym("plyrproc_t")
   sc, bobj = nba.sym("scores"), nba.sym("ballobj_p")
   hold, after = 0, false
+  -- who is on fire: a player number or -1 (T.E., SE; 1993 has it at the same distance before the
+  -- count of baskets in a row, without a name), or a bit for each player (Hangtime)
+  ht = nba.sym("plyr_onfire")
+  fire = ht or nba.sym("plyrnumonfire") or nba.sym("ballnumscored") - 0x80
 end
 function on_frame(f)
   if nba.read16(gs) ~= 3 then return end
+  local v = nba.read16(fire)
+  local on = ht and v ~= 0 or not ht and v <= 3
+  if on and not lit then nba.log("caught fire (" .. v .. ") at " .. f) end
+  lit = on
   local s = nba.read32(sc)
   if last and s ~= last then
     if lost then nba.log("moved after a basket (scored again at " .. f .. ")"); lost = nil end

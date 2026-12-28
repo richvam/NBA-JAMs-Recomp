@@ -65,6 +65,21 @@ int main()
 		CHECK(get(user / "mods" / "lib" / "jam.lua") == "lib v2", "the same for a library in lib/");
 		CHECK(get(user / "mods" / "quarter_length.lua") == "edited by the user", "an edited script still stays");
 		CHECK(!fs::exists(user / "mods" / "shipped_history.lst"), "the history list itself is not copied");
+		// a script that is no longer shipped goes away unless it was edited, also in a portable copy
+		put(root / "v1.lua", "-- old shootaround\n");
+		put(exe / "mods" / "shipped_history.lst", "shootaround.lua " + hex(shipped_hash((root / "v1.lua").string())) + "\n");
+		put(user / "mods" / "shootaround.lua", "-- old shootaround\r\n");
+		seed_data_dir(p);
+		CHECK(!fs::exists(user / "mods" / "shootaround.lua"), "an unedited retired script is removed");
+		put(user / "mods" / "shootaround.lua", "-- my shootaround\n");
+		seed_data_dir(p);
+		CHECK(fs::exists(user / "mods" / "shootaround.lua"), "an edited retired script stays");
+		fs::remove(user / "mods" / "shootaround.lua");
+		app_paths port = p;
+		port.portable = true; port.data_dir = port.exe_dir;
+		put(exe / "mods" / "shootaround.lua", "-- old shootaround\n");
+		seed_data_dir(port);
+		CHECK(!fs::exists(exe / "mods" / "shootaround.lua"), "an unedited retired script is removed from a portable copy");
 		fs::remove(exe / "mods" / "panel_info.lua"); fs::remove_all(exe / "mods" / "lib"); fs::remove(exe / "mods" / "shipped_history.lst");
 	}
 	fs::remove_all(user);

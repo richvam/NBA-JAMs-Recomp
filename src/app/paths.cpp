@@ -163,8 +163,25 @@ static std::string hex16(uint64_t h)
 	return b;
 }
 
+// Scripts that later versions no longer ship. One that nobody edited (its hash is on the list) is
+// removed, also from a portable copy that was updated by unpacking over it; an edited one stays.
+static void remove_retired_scripts(const app_paths &p)
+{
+	static const char *const kRetired[] = { "shootaround.lua" };   // part of practice.lua
+	std::error_code ec;
+	const fs::path shipped = P(p.exe_dir) / "mods", mods = P(p.data_dir) / "mods";
+	std::set<std::string> history;
+	for (const char *n : kRetired)
+	{
+		if (!fs::is_regular_file(mods / n, ec)) continue;
+		if (history.empty()) history = shipped_history(shipped);
+		if (history.count(std::string(n) + " " + hex16(shipped_hash(S(mods / n))))) fs::remove(mods / n, ec);
+	}
+}
+
 void seed_data_dir(const app_paths &p)
 {
+	remove_retired_scripts(p);
 	if (p.portable) return;
 	std::error_code ec;
 	fs::path from = P(p.exe_dir), to = P(p.data_dir);
