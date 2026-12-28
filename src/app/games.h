@@ -35,10 +35,13 @@ public:
 	bool uses_data_dir(const game_info &g) const;        // data/<id>/ holds an own build
 	void rescan() { m_pool = rom_pool(); m_pool_scanned = false; }
 	std::string base() const { return m_base; }
+	// Maximum Hangtime when both are in roms/: 0 = 1.3 (the source build), 1 = 1.03 (MAME nbamht)
+	void set_mht_version(int v) { m_mht_version = v; }
 private:
 	std::string m_base;
 	rom_pool m_pool;
 	bool m_pool_scanned = false;
+	int m_mht_version = 0;
 	rom_pool &pool();
 	bool from_roms(const game_info &g, std::string &why);   // everything found in roms/
 };

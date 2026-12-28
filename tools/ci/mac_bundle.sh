@@ -2,7 +2,8 @@
 # mac_bundle.sh <universal executable> <version> <out_dir> - roadmap R6.2: NBA JAM Recomp.app
 #   Contents/MacOS/NBAJamRecomp      the program (arm64 + x86_64)
 #   Contents/Info.plist              dist/macos/Info.plist with the version
-#   Contents/Resources/NBAJamRecomp.icns   from dist/linux/nbajamrecomp.svg (rsvg-convert, iconutil)
+#   Contents/Resources/NBAJamRecomp.icns   from dist/macos/nbajamrecomp.png (sips and iconutil, both
+#     part of macOS: Homebrew has no ready-made librsvg for Intel Macs any more)
 #   Contents/Resources/{mods,overlays,roms,README.txt}   what the other packages ship next to
 #     the program; SDL gives Contents/Resources as the program's folder, and the first start
 #     copies the mods from there to ~/Library/Application Support/NBAJamRecomp
@@ -22,11 +23,12 @@ cp "$root/dist/NBAJamRecomp/README.txt" "$res/"
 cp -r "$root/dist/NBAJamRecomp/mods" "$res/mods"
 cp -r "$root/dist/NBAJamRecomp/overlays" "$res/overlays"
 mkdir -p "$res/roms"; cp "$root/dist/NBAJamRecomp/roms/README.txt" "$res/roms/"
-# the icon: every size macOS asks for, from the SVG
+# the icon: every size macOS asks for, from the 1024 x 1024 picture (tools/icons/make_icons.py)
+pic="$root/dist/macos/nbajamrecomp.png"
 iconset=$(mktemp -d)/NBAJamRecomp.iconset; mkdir -p "$iconset"
 for s in 16 32 128 256 512; do
-  rsvg-convert -w $s -h $s "$root/dist/linux/nbajamrecomp.svg" -o "$iconset/icon_${s}x${s}.png"
-  rsvg-convert -w $((s * 2)) -h $((s * 2)) "$root/dist/linux/nbajamrecomp.svg" -o "$iconset/icon_${s}x${s}@2x.png"
+  sips -z $s $s "$pic" --out "$iconset/icon_${s}x${s}.png" >/dev/null
+  sips -z $((s * 2)) $((s * 2)) "$pic" --out "$iconset/icon_${s}x${s}@2x.png" >/dev/null
 done
 iconutil -c icns "$iconset" -o "$res/NBAJamRecomp.icns"
 # the same checks as package.sh: every shipped script, nothing that looks like game data

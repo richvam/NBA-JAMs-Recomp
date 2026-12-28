@@ -43,7 +43,7 @@ struct picker_state
 	std::string news_tag, version, roms_dir;
 };
 
-enum picker_id { pk_game0 = 1, pk_online = 50, pk_settings, pk_mods, pk_controls, pk_news, pk_about, pk_romdir, pk_rescan, pk_quit, pk_romtree };
+enum picker_id { pk_game0 = 1, pk_online = 50, pk_settings, pk_mods, pk_controls, pk_news, pk_about, pk_romdir, pk_rescan, pk_quit, pk_romtree, pk_replays };
 
 screen make_picker(const picker_state &st);
 // The game the screen is about: the focused one, or the one last focused while focus is in
@@ -71,12 +71,14 @@ struct settings_state
 	bool tv_margins = false;              // the menus kept inside the safe area of a TV (U7.2)
 	bool frame_log = false;               // frame_times.log in the data folder (W5.3, R7.6)
 	bool perf_hud = false;                // frame rate and frame times drawn over the game (F10)
+	bool mod_messages = false;            // what Lua mods report, at the bottom of the game
 	int frame_rate = 0;                  // 0 original, 1 match the display, 2 smooth (blended)
 	float volume = 0.8f;
 	bool free_play = true, four_players = true, video_clips = true;
 	int country = 0;
 	bool news = true;
 	bool save_states = true;             // N1.4: Save and Load in the pause menu of an offline game
+	int mht_version = 0;                 // Maximum Hangtime when both are there: 0 = 1.3, 1 = 1.03
 	int quick_pad = 1;                   // controller shortcut for quick save / load: index into quick_pad_names()
 	int pause_buttons = 0;               // what is held on a controller for the pause menu: index into pause_button_names()
 	bool menu_music = true, menu_sounds = true;   // in the menus, from the highlighted game's sound board (U6)
@@ -87,7 +89,7 @@ struct settings_state
 	std::string dual_status;             // what the activity found, e.g. "Second screen: 1240 x 1080, in use"
 };
 
-enum settings_id { st_shape = 1, st_scaling, st_shader, st_scanlines, st_sides, st_fullscreen, st_volume, st_free_play, st_players, st_country, st_clips, st_news, st_pause, st_menu_music, st_menu_sounds, st_menu_volume, st_tv, st_save_states, st_quick_pad, st_max_wide, st_touch, st_touch_size, st_touch_opacity, st_touch_arrange, st_touch_reset, st_frame_log, st_perf_hud, st_dual_screen, st_frame_rate };
+enum settings_id { st_shape = 1, st_scaling, st_shader, st_scanlines, st_sides, st_fullscreen, st_volume, st_free_play, st_players, st_country, st_clips, st_news, st_pause, st_menu_music, st_menu_sounds, st_menu_volume, st_tv, st_save_states, st_quick_pad, st_max_wide, st_touch, st_touch_size, st_touch_opacity, st_touch_arrange, st_touch_reset, st_frame_log, st_perf_hud, st_dual_screen, st_frame_rate, st_mht_version, st_mod_messages };
 
 // The controller buttons held for half a second to open the pause menu (U5.1). There is no
 // "none": Esc and the Guide button always open it as well, so it can never be unbound.
@@ -231,6 +233,82 @@ struct news_state
 };
 
 screen make_news(const news_state &st);
+
+// ---------------------------------------------------------------- Replays (N5.4)
+struct replays_state
+{
+	struct row
+	{
+		std::string game, when, length, version, players;
+		std::string when_short;              // for the list: no year
+		struct mod { std::string name, state; std::vector<std::string> options; };   // state: "" as here, or what is wrong
+		std::vector<mod> mods;               // the Lua mods it was recorded with, and plays with
+		struct view { std::string file, name; bool on = false; };
+		std::vector<view> views;             // mods that only show something, to add to it
+		bool imported = false;
+		std::string why;                     // when it cannot be watched here: what is missing
+	};
+	std::vector<row> rows;
+};
+
+enum replays_id { rp_item0 = 1, rp_import = 900, rp_watch, rp_export, rp_delete, rp_view0 = 920 };
+
+screen make_replays(const replays_state &st);
+int replays_index(const screen &s, int last);              // the replay the page is about
+void update_replays(screen &s, const replays_state &st, int sel);
+
+// The menu over a replay being watched
+struct watch_state
+{
+	std::string game;
+	int pos = 0, length = 0;             // seconds
+	int speed = 2;                       // index into watch_speeds()
+	float volume = 0.8f;
+	bool inputs = true;
+	int style = 0;                       // a button_style
+	std::vector<replays_state::row::view> views;               // mods that can be shown over it
+};
+
+enum watch_id { wt_resume = 1, wt_pos, wt_speed, wt_restart, wt_take_over, wt_export, wt_volume, wt_inputs, wt_style, wt_shot, wt_quit, wt_view0 = 50 };
+
+const std::vector<std::string> &watch_speeds();
+std::string clock_text(int seconds);                       // 1:05, 1:02:05
+screen make_watch(const watch_state &st);
+void update_watch(screen &s, const watch_state &st);
+
+// How Shoot, Pass and Turbo are drawn for a player: S P T, or the buttons of a controller. Which
+// button each one is on comes from the player's control profile, by SDL's names for them ("a",
+// "leftshoulder", "+righttrigger"); one that has no picture is drawn as its letter.
+enum class button_style { letters, xbox, playstation };
+constexpr int kButtonStyles = 3;
+struct pad_names { std::string of[3] = { "a", "b", "x" }; };
+
+// The bar along the bottom of the picture while watching: the timeline, and every control
+// with the button that does it, drawn as it looks on the device used last. All of it can be
+// clicked or tapped.
+struct watch_bar
+{
+	double at = 0, to = 0;               // 0..1: where it is, and where it is going
+	int pos = 0, length = 0;             // seconds
+	std::string state;                   // at the right: x1, PAUSED, END
+	bool paused = false;
+	bool controls = true;                // false: only the timeline
+	bool inputs = true;                  // the players' inputs are shown (its switch is lit)
+	button_style style = button_style::letters;                // how they are drawn (its switch shows it)
+	pad_names names;
+};
+enum watch_bar_id { wb_none, wb_line, wb_toggle, wb_back, wb_forward, wb_step_back, wb_step_forward, wb_slower, wb_faster, wb_take_over, wb_menu, wb_hide, wb_inputs, wb_style };
+struct bar_spot { rectf r; int id; };                      // in pixels of the canvas it was drawn on
+std::vector<bar_spot> draw_watch_bar(canvas &cv, const watch_bar &b, device d);
+int watch_bar_gap(device d, int width, bool paused);       // pixels between two controls
+int watch_bar_h(bool controls);                            // rows it takes from the bottom
+
+// What the players press, down the sides of the picture: the newest at the top, each row with
+// how many frames it was held. A player is on the side his team is on; two on one side share it.
+struct input_row { int frames = 0, x = 0, y = 0; bool shoot = false, pass = false, turbo = false; };
+struct input_list { std::string name; bool right = false; std::vector<input_row> rows; pad_names names; };
+constexpr int kInputRows = 13;                             // the most that fit
+void draw_inputs(canvas &cv, const std::vector<input_list> &players, button_style style = button_style::letters);
 
 // ---------------------------------------------------------------- pause menu (U5)
 // Over the running game. Offline the game is paused while it is open; online it keeps

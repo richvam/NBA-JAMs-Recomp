@@ -422,6 +422,19 @@ end
 		CHECK(ok, ("sym: the file is chosen by the program's CRC-32; plain and pattern-checked entries; a pattern not in the ROM is left out " + why).c_str());
 		CHECK(sm2.symbols_file().find("nbajamte_" + std::string(crc)) != std::string::npos, "sym: the file name is <game>_<CRC-32 of the program>.lua");
 		sm2.stop();
+		// a script before the others that patches the ROM without asking for a symbol
+		write_file(sd / "apatch.lua", "mod = { name = 'APatch' }\nfunction on_load() nba.rom_write16(nba.ROM_BASE, 0x7777) end\n");
+		{
+			auto pm = make_machine(200, code, 4);
+			mod_manager sm4;
+			sm4.scan(sd.string(), "");
+			for (auto &s : sm4.mods()) s.enabled = true;
+			sm4.start("nbajamte", *pm);
+			bool after = false;
+			for (auto &x : sm4.take_log()) after = after || x.find("symbols ok") != std::string::npos;
+			CHECK(after && sm4.symbols().count("scores") == 1, "sym: still there for the scripts and the program after a script has patched the ROM");
+			sm4.stop();
+		}
 		// another revision (other CRC): no file, so no symbols, and no error
 		const u16 other[1] = { 0x4242 };
 		auto om = make_machine(10, other, 1);
@@ -582,6 +595,26 @@ end
 		canvas cv(64, 48);
 		cv.fill(0, 0, 64, 48, 0xff000000u);
 		draw_mod_overlay(cv, dl);
+		{
+			canvas narrow(400, 60), wide(534, 60);
+			const std::vector<mod_draw> two = { { mod_draw::rect, 10, 10, 20, 20, 1, 0xffffffff, "" }, { mod_draw::line, 40, 5, 80, 30, 1, 0xffff0000, "" }, { mod_draw::text, 100, 20, 0, 0, 1, 0xff00ff00, "AB" } };
+			draw_mod_overlay(narrow, two);
+			draw_mod_overlay(wide, two, 67);
+			bool same = true;
+			for (int y = 0; y < 60; y++) for (int x = 0; x < 400; x++) same = same && narrow.px[size_t(y * 400 + x)] == wide.px[size_t(y * 534 + x + 67)];
+			CHECK(same, "draw: in a wider picture all of it moves with the 4:3 picture in its middle");
+			std::vector<mod_draw> world(2);
+			world[0].type = world[1].type = mod_draw::line;
+			world[0].x = world[0].x2 = 200; world[0].y2 = 10; world[0].depth = 1.0f; world[0].depth2 = 1.5f; world[0].age = 1;
+			world[1].x = world[1].x2 = 300; world[1].y2 = 10; world[1].age = 2;
+			canvas a1(534, 20), a2(534, 20);
+			a1.fill(0, 0, 534, 20, 0xff000000u); a2.fill(0, 0, 534, 20, 0xff000000u);
+			draw_mod_overlay(a1, world, 67, 1, -40);
+			draw_mod_overlay(a2, world, 67, 2, -40);
+			auto lit = [](const canvas &c, int x, int y) { return c.px[size_t(y) * 534 + size_t(x)] == 0xffffffffu; };
+			CHECK(lit(a1, 307, 0) && lit(a1, 327, 10) && !lit(a1, 267, 0) && !lit(a1, 367, 0), "draw: with a depth, each end moves with the wide view's camera");
+			CHECK(lit(a2, 367, 0) && lit(a2, 367, 10) && !lit(a2, 307, 0), "draw: nba.picture: a drawing is only on a picture of its age; without a depth it stays");
+		}
 		auto at = [&](int x, int y) { return cv.px[size_t(y) * 64 + size_t(x)]; };
 		bool pix = at(1, 2) == 0xff00ff00u && at(30, 41) == 0xff00ff00u && at(5, 5) != 0xff000000u && at(5, 5) != 0xff00ff00u && at(9, 4) == 0xffffffffu && at(0, 0) == 0xffffffffu;
 		CHECK(pix, "draw: the outline, the blended box and both ends of the line land on the overlay canvas");
@@ -721,6 +754,61 @@ end
 		fs::remove_all(sd);
 	}
 
+	{
+		// what a replay's list says of the mods it was recorded with, and which scripts can be shown over it
+		fs::path rd = dir / "rec" / "mods";
+		fs::create_directories(rd / "lib");
+		write_file(rd / "a.lua", "mod = { name = 'Minutes', options = { { id = 'm', label = 'Minutes', values = { 1, 2, 5 }, default = 5, format = '%d min' }, { id = 'n', values = { 0, 1 } } } }\n");
+		write_file(rd / "b.lua", "mod = { name = 'Boxes', games = { 'nbajamte' } }\nlocal l = nba.include('lib/d.lua')\nfunction on_frame() l.draw() end\n");
+		write_file(rd / "lib" / "d.lua", "local M = {}\nfunction M.draw() nba.rect(1, 1, 5, 5, 0xff00ff) end\nreturn M\n");
+		write_file(rd / "c.lua", "mod = { name = 'Saver' }\nfunction on_frame() nba.text(1, 1, 'x'); nba.save('x.txt', 'x') end\n");
+		write_file(rd / "e.lua", "mod = { name = 'Writer' }\nlocal w = nba.write16\nfunction on_frame() nba.text(1, 1, 'x'); w(0x01000000, 1) end\n");
+		write_file(rd / "f.lua", "mod = { name = 'Quiet' }\nfunction on_frame() end\n");
+		mod_manager rm;
+		rm.scan(rd.string(), "");
+		for (auto &s : rm.mods()) s.enabled = s.file == "a.lua" || s.file == "c.lua" || s.file == "e.lua";
+		for (auto &s : rm.mods()) if (s.file == "a.lua") s.opt["m"] = 0;
+		const std::string desc = rm.net_description("nbajam");
+		auto same = rm.recorded_mods(desc);
+		CHECK(same.size() == 3 && same[0].name == "Minutes" && same[0].state == mod_manager::recorded::same && same[0].options == std::vector<std::string>{ "Minutes: 1 min" } && same[1].options.empty(), "recorded mods: the names, and the options away from their default");
+		CHECK(rm.recorded_mods("").empty(), "recorded mods: none");
+		write_file(rd / "c.lua", "mod = { name = 'Saver' }\n-- changed\n");
+		write_file(rd / "e.lua", "mod = { name = \n");
+		fs::remove(rd / "a.lua");
+		mod_manager r2;
+		r2.scan(rd.string(), "");
+		auto now = r2.recorded_mods(desc);
+		CHECK(now.size() == 3 && now[0].state == mod_manager::recorded::missing && now[0].name == "a.lua" && now[1].state == mod_manager::recorded::differs && now[2].state == mod_manager::recorded::differs, "recorded mods: one that is missing and those that are not the same are told apart");
+		std::string te, jam;
+		for (auto *m : rm.view_mods("nbajamte")) te += m->file + " ";
+		for (auto *m : rm.view_mods("nbajam")) jam += m->file + " ";
+		CHECK(te == "b.lua " && jam.empty(), "views: only a script that draws and neither writes nor saves, for the games it is for");
+	}
+	// ---- scripts that are on by default, and the log without what scripts report ----
+	{
+		fs::path od = dir / "ondef";
+		fs::create_directories(od);
+		std::string oini = (od / "mods.ini").string();
+		write_file(od / "no_select_timer.lua", "mod = { name = 'Timer' }\n");
+		write_file(od / "other.lua", "mod = { name = 'Other' }\nfunction on_load() nba.log('hello') end\nfunction on_frame() error('broken') end\n");
+		auto on = [&](const char *file) { mod_manager om; om.scan(od.string(), oini); for (auto &s : om.mods()) if (s.file == file) return s.enabled; return false; };
+		CHECK(on("no_select_timer.lua") && !on("other.lua"), "on by default: without a mods.ini only the scripts on the list");
+		write_file(od / "mods.ini", "[no_select_timer.lua]\nenabled=0\ngames=all\n[other.lua]\nenabled=0\ngames=all\n");
+		CHECK(on("no_select_timer.lua") && !on("other.lua"), "on by default: a mods.ini from before switches it on once");
+		{ mod_manager om; om.scan(od.string(), oini); for (auto &s : om.mods()) s.enabled = s.file == "other.lua"; om.save(); }
+		CHECK(!on("no_select_timer.lua") && on("other.lua"), "on by default: switched off by the player, it stays off");
+		tunit_roms r;
+		r.program.assign(0x100000, 0); r.gfx.assign(0xc00000, 0);
+		r.snd_u3.assign(0x20000, 0xff); r.snd_u12.assign(0x80000, 0xff); r.snd_u13.assign(0x80000, 0xff);
+		tunit_machine om_m(std::move(r), tunit_protection::nbajamte);
+		mod_manager om;
+		om.scan(od.string(), oini);
+		om.start("nbajamte", om_m);
+		auto quiet = om.take_log(true);
+		om.frame();
+		auto err = om.take_log(true);
+		CHECK(quiet.empty() && err.size() == 1 && err[0].find("broken") != std::string::npos, "log: errors only leaves out what a script reports, not that it stopped");
+	}
 	fs::remove_all(dir);
 	printf("\n%d checks, %d failed\n", g_run, g_fail);
 	return g_fail ? 1 : 0;

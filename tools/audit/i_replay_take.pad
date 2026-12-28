@@ -1,0 +1,46 @@
+# N5.4: a replay from somewhere else. ${REPLAY} is dropped on the window: it is imported and the
+# list opens on it. It is watched, gone on in, and taken over with Y; what is then played is a
+# game of its own ("replay: taken over at frame N"), saved in slot 1 (F9), loaded (Shift+F9) and
+# kept as a new replay when left. That one is watched to its end, as recorded.
+wait 5000
+expect menu
+drop ${REPLAY}
+wait 1000
+expect replays
+shot
+tap a
+wait 2500
+expect watch
+tap right
+wait 1500
+tap y
+wait 500
+expect game
+hold left+x 1500
+key f9
+hold right 1500
+key shift+f9
+wait 500
+hold up+x 1200
+tap a 2
+wait 2000
+shot
+tap guide
+wait 500
+expect pause
+tap down 7
+tap a
+wait 1500
+expect menu
+tap down 5
+tap down 8
+tap a
+wait 800
+expect replays
+tap a
+wait 2500
+expect watch
+tap up 3
+wait 9000
+shot
+quit

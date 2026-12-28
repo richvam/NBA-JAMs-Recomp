@@ -18,6 +18,7 @@ extern "C" {
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <set>
 #include <sstream>
 
 namespace fs = std::filesystem;
@@ -252,6 +253,11 @@ public:
 		u32 v = u32(c);
 		return v <= 0xffffff ? (0xff000000u | v) : v;   // 0xRRGGBB is opaque
 	}
+	static float depth_arg(lua_State *L, int i)
+	{
+		const lua_Number d = luaL_optnumber(L, i, 0);
+		return d > -16 && d < 16 ? float(d) : 0.0f;
+	}
 	static int text(lua_State *L)
 	{
 		mod_draw d;
@@ -261,6 +267,7 @@ public:
 		d.color = color_arg(L, 4);
 		d.scale = int(luaL_optinteger(L, 5, 1));
 		if (d.scale < 1 || d.scale > 4) return luaL_error(L, "nba.text: scale is 1 to 4");
+		d.depth = depth_arg(L, 6);
 		push_draw(L, d);
 		return 0;
 	}
@@ -271,6 +278,7 @@ public:
 		d.x = int(luaL_checkinteger(L, 1)); d.y = int(luaL_checkinteger(L, 2));
 		d.x2 = int(luaL_checkinteger(L, 3)); d.y2 = int(luaL_checkinteger(L, 4));
 		d.color = color_arg(L, 5);
+		d.depth = depth_arg(L, 7);
 		push_draw(L, d);
 		return 0;
 	}
@@ -281,7 +289,18 @@ public:
 		d.x = int(luaL_checkinteger(L, 1)); d.y = int(luaL_checkinteger(L, 2));
 		d.x2 = int(luaL_checkinteger(L, 3)); d.y2 = int(luaL_checkinteger(L, 4));
 		d.color = color_arg(L, 5);
+		d.depth = depth_arg(L, 6);
+		d.depth2 = lua_isnoneornil(L, 7) ? d.depth : depth_arg(L, 7);
 		push_draw(L, d);
+		return 0;
+	}
+	// nba.picture([age]): the drawings after it are only for a picture `age` frames old. It answers
+	// nothing: what a player's window looks like must not reach a script (replays, online games)
+	static int picture(lua_State *L)
+	{
+		const lua_Integer n = luaL_optinteger(L, 1, 0);
+		if (n < 0 || n > 8) return luaL_error(L, "nba.picture: the age is 0 to 8 frames");
+		mgr(L)->m_draw_age = int(n);
 		return 0;
 	}
 	// D5: nba.panel(label, value [, color]): a row on the second screen's Info page
@@ -345,6 +364,7 @@ public:
 		mod_manager *m = mgr(L);
 		if (m->m_draw.size() >= 4096) luaL_error(L, "too many drawings in one frame (4096)");
 		m->m_draw.push_back(d);
+		m->m_draw.back().age = m->m_draw_age;
 	}
 	// nba.include("lib/name.lua"): a shared file from mods/lib/, run once per script; returns
 	// what the file returns (true when it returns nothing), as require does
@@ -399,8 +419,24 @@ public:
 		if (n >= 16) return luaL_error(L, "nba.save: at most 16 files in 600 frames");
 		lua_pushinteger(L, from); lua_setfield(L, LUA_REGISTRYINDEX, "nba_save_from");
 		lua_pushinteger(L, n + 1); lua_setfield(L, LUA_REGISTRYINDEX, "nba_saves");
+		mod_outside &o = m->m_outside;
+		if (o.mode == mod_outside::play)
+		{
+			// a replay writes nothing
+			const mod_answer a = next_answer(o);
+			if (a.ok) { lua_pushboolean(L, 1); return 1; }
+			lua_pushnil(L); lua_pushstring(L, a.text.c_str());
+			return 2;
+		}
 		std::error_code ec;
 		fs::path dir = P(m->m_save_dir);
+		auto failed = [&] {
+			const std::string why = "cannot write stats/" + name;
+			if (o.mode == mod_outside::record) o.list.push_back({ false, why });
+			lua_pushnil(L); lua_pushstring(L, why.c_str());
+			return 2;
+		};
+		auto saved = [&] { if (o.mode == mod_outside::record) o.list.push_back({ true, "" }); lua_pushboolean(L, 1); return 1; };
 		fs::create_directories(dir, ec);
 		fs::path to = dir / P(name), tmp = dir / P(name + ".tmp");
 		bool ok;
@@ -413,9 +449,7 @@ public:
 			if (had == 0) f.write(header.data(), std::streamsize(header.size()));
 			f.write(text, std::streamsize(len));
 			ok = bool(f);
-			if (!ok) { lua_pushnil(L); lua_pushstring(L, ("cannot write stats/" + name).c_str()); return 2; }
-			lua_pushboolean(L, 1);
-			return 1;
+			return ok ? saved() : failed();
 		}
 		{
 			std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
@@ -423,9 +457,13 @@ public:
 			ok = bool(f);
 		}
 		if (ok) { fs::rename(tmp, to, ec); ok = !ec; }
-		if (!ok) { fs::remove(tmp, ec); lua_pushnil(L); lua_pushstring(L, ("cannot write stats/" + name).c_str()); return 2; }
-		lua_pushboolean(L, 1);
-		return 1;
+		if (!ok) { fs::remove(tmp, ec); return failed(); }
+		return saved();
+	}
+	// a replay's next answer from outside; past the last one (a replay that went another way) nothing
+	static mod_answer next_answer(mod_outside &o)
+	{
+		return o.at < o.list.size() ? o.list[o.at++] : mod_answer{ false, "not in the replay" };
 	}
 	// nba.load(name) -> text, or nil and the reason: a file in stats/ (where nba.save writes), by
 	// the same plain names, at most 1 MB. nil in an online game: the files differ between
@@ -437,23 +475,38 @@ public:
 			return luaL_error(L, "nba.load: the name is a plain file name ending .csv, .json, .jsonl or .txt (letters, digits, _ - .), got \"%s\"", name.c_str());
 		mod_manager *m = mgr(L);
 		if (m->m_netplay) { lua_pushnil(L); lua_pushstring(L, "not in an online game"); return 2; }
+		mod_outside &o = m->m_outside;
+		const mod_answer a = o.mode == mod_outside::play ? next_answer(o) : read_saved(m, name);
+		if (o.mode == mod_outside::record) o.list.push_back(a);
+		if (!a.ok) lua_pushnil(L);
+		lua_pushlstring(L, a.text.data(), a.text.size());
+		return a.ok ? 1 : 2;
+	}
+	static mod_answer read_saved(mod_manager *m, const std::string &name)
+	{
 		std::error_code ec;
 		fs::path from = P(m->m_save_dir) / P(name);
 		std::uintmax_t n = fs::file_size(from, ec);
-		if (ec) { lua_pushnil(L); lua_pushstring(L, ("no stats/" + name).c_str()); return 2; }
-		if (n > (1u << 20)) { lua_pushnil(L); lua_pushstring(L, ("stats/" + name + " is over 1 MB").c_str()); return 2; }
+		if (ec) return { false, "no stats/" + name };
+		if (n > (1u << 20)) return { false, "stats/" + name + " is over 1 MB" };
 		std::ifstream f(from, std::ios::binary);
 		std::string t(size_t(n), '\0');
 		f.read(t.data(), std::streamsize(n));
-		if (!f) { lua_pushnil(L); lua_pushstring(L, ("cannot read stats/" + name).c_str()); return 2; }
-		lua_pushlstring(L, t.data(), t.size());
-		return 1;
+		if (!f) return { false, "cannot read stats/" + name };
+		return { true, std::move(t) };
 	}
 	// nba.date(): the local date and time as "YYYY-MM-DD HH:MM:SS", for saved files; nil in an
 	// online game, so no script can make its game depend on the clock
 	static int date(lua_State *L)
 	{
 		if (mgr(L)->m_netplay) { lua_pushnil(L); return 1; }
+		mod_outside &o = mgr(L)->m_outside;
+		if (o.mode == mod_outside::play)
+		{
+			const mod_answer a = next_answer(o);
+			if (a.ok) lua_pushstring(L, a.text.c_str()); else lua_pushnil(L);
+			return 1;
+		}
 		std::time_t t = std::time(nullptr);
 		std::tm tm{};
 #ifdef _WIN32
@@ -463,6 +516,7 @@ public:
 #endif
 		char b[32];
 		std::strftime(b, sizeof b, "%Y-%m-%d %H:%M:%S", &tm);
+		if (o.mode == mod_outside::record) o.list.push_back({ true, b });
 		lua_pushstring(L, b);
 		return 1;
 	}
@@ -725,7 +779,11 @@ static bool call(lua_State *L, int nargs, int budget, std::string &err)
 	return false;
 }
 
-lua_State *mod_manager::new_state(mod_script *mod, bool with_game)
+// what a view (set_view) may not use: all that changes the game, and all that a replay answers
+static const char *const kNotForViews[] = { "write8", "write16", "write32", "rom_write16", "rom_write32", "gfx_add", "press", "hold", "save", "load", "date", "other_game" };
+static int refused_to_view(lua_State *L) { return luaL_error(L, "a script that is only shown over a replay cannot use this function"); }
+
+lua_State *mod_manager::new_state(mod_script *mod, bool with_game, bool as_view)
 {
 	lua_State *L = luaL_newstate();
 	if (!L) return nullptr;
@@ -749,10 +807,11 @@ lua_State *mod_manager::new_state(mod_script *mod, bool with_game)
 		{ "gfx_rom_size", mod_api::gfx_rom_size }, { "gfx_capacity", mod_api::gfx_capacity }, { "gfx_end", mod_api::gfx_end }, { "gfx_add", mod_api::gfx_add },
 		{ "read8", mod_api::read8 }, { "write8", mod_api::write8 }, { "read16", mod_api::read16 }, { "write16", mod_api::write16 },
 		{ "read32", mod_api::read32 }, { "write32", mod_api::write32 },
-		{ "press", mod_api::press }, { "input", mod_api::input }, { "hold", mod_api::hold }, { "text", mod_api::text }, { "rect", mod_api::rect }, { "line", mod_api::line }, { "panel", mod_api::panel }, { "panel_box", mod_api::panel_box },
+		{ "press", mod_api::press }, { "input", mod_api::input }, { "hold", mod_api::hold }, { "text", mod_api::text }, { "rect", mod_api::rect }, { "line", mod_api::line }, { "picture", mod_api::picture }, { "panel", mod_api::panel }, { "panel_box", mod_api::panel_box },
 		{ nullptr, nullptr },
 	};
 	luaL_newlib(L, api);
+	if (as_view) for (const char *f : kNotForViews) { lua_pushcfunction(L, refused_to_view); lua_setfield(L, -2, f); }
 	lua_pushinteger(L, kRomBase);
 	lua_setfield(L, -2, "ROM_BASE");
 	if (with_game) lua_pushstring(L, m_game.c_str()); else lua_pushnil(L);
@@ -761,12 +820,13 @@ lua_State *mod_manager::new_state(mod_script *mod, bool with_game)
 	lua_setfield(L, -2, "netplay");
 	lua_setglobal(L, "nba");
 	// R5.4: Lua seeds math.random from the clock and a memory address, different on each
-	// computer; in an online game every peer must draw the same numbers, so the seed is fixed
-	if (with_game && m_netplay)
+	// computer; in an online game every peer must draw the same numbers, so the seed is fixed.
+	// Offline it is the one set for this game, which a replay keeps
+	if (with_game)
 	{
 		lua_getglobal(L, LUA_MATHLIBNAME);
 		lua_getfield(L, -1, "randomseed");
-		lua_pushinteger(L, 0x4e42414a);
+		lua_pushinteger(L, m_netplay ? 0x4e42414a : lua_Integer(m_seed));
 		lua_call(L, 1, 0);
 		lua_pop(L, 1);
 	}
@@ -810,6 +870,41 @@ static bool source_writes_ram(const std::string &path, const std::string &dir, s
 		if (source_writes_ram(dir + "/" + rel, dir, seen)) return true;
 	}
 	return false;
+}
+
+// A script that only shows something: by its text and its libraries', as above. It is only for
+// the list of what can be added to a replay; a view is held to it when it runs.
+static void whole_source(const std::string &path, const std::string &dir, std::vector<std::string> &seen, std::string &out)
+{
+	std::ifstream f(P(path), std::ios::binary);
+	const std::string s((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+	out += s;
+	for (size_t p = s.find("lib/"); p != std::string::npos; p = s.find("lib/", p + 1))
+	{
+		const size_t e = s.find(".lua", p);
+		if (e == std::string::npos) break;
+		const std::string rel = s.substr(p, e + 4 - p);
+		if (!mod_manager::lib_path_ok(rel) || std::find(seen.begin(), seen.end(), rel) != seen.end()) continue;
+		seen.push_back(rel);
+		whole_source(dir + "/" + rel, dir, seen, out);
+	}
+}
+
+static bool source_only_shows(const std::string &path, const std::string &dir)
+{
+	std::vector<std::string> seen;
+	std::string s;
+	whole_source(path, dir, seen, s);
+	auto uses = [&](const std::string &f) {
+		for (size_t p = s.find("nba." + f); p != std::string::npos; p = s.find("nba." + f, p + 1))
+		{
+			const size_t e = p + 4 + f.size();
+			if (e >= s.size() || (!isalnum(static_cast<unsigned char>(s[e])) && s[e] != '_')) return true;
+		}
+		return false;
+	};
+	for (const char *f : kNotForViews) if (uses(f)) return false;
+	return uses("text") || uses("rect") || uses("line");       // not the panel alone: few have a second screen
 }
 
 bool mod_manager::load_meta(mod_script &m)
@@ -910,6 +1005,7 @@ bool mod_manager::load_meta(mod_script &m)
 	lua_close(L);
 	std::vector<std::string> seen;
 	m.writes_ram = source_writes_ram(m.path, m_dir, seen);
+	m.only_shows = m.has_frame && !m.writes_ram && source_only_shows(m.path, m_dir);
 	return true;
 }
 
@@ -1085,8 +1181,9 @@ std::vector<std::string> mod_manager::active_names(const std::string &game_id) c
 	return r;
 }
 
-bool mod_manager::net_apply(const std::string &game_id, const std::string &desc, std::string &err)
+bool mod_manager::net_apply(const std::string &game_id, const std::string &desc, std::string &err, const char *whose)
 {
+	const std::string who = whose;
 	net_restore();
 	for (const auto &m : m_mods) m_saved.push_back({ m.enabled, m.all_games, m.games, m.opt });
 	for (auto &m : m_mods) m.enabled = false;
@@ -1096,14 +1193,14 @@ bool mod_manager::net_apply(const std::string &game_id, const std::string &desc,
 	{
 		if (line.empty()) continue;
 		size_t t1 = line.find('\t'), t2 = t1 == std::string::npos ? t1 : line.find('\t', t1 + 1);
-		if (t2 == std::string::npos) { err = "the host sent an unreadable Lua mods list"; net_restore(); return false; }
+		if (t2 == std::string::npos) { err = "the list of Lua mods from " + who + " is unreadable"; net_restore(); return false; }
 		std::string file = line.substr(0, t1), hash = line.substr(t1 + 1, t2 - t1 - 1), opts = line.substr(t2 + 1);
 		mod_script *m = nullptr;
 		for (auto &x : m_mods) if (x.file == file) m = &x;
-		if (!m) { err = "the host's Lua mod " + file + " is not in your mods folder"; net_restore(); return false; }
+		if (!m) { err = who + "'s Lua mod " + file + " is not in your mods folder"; net_restore(); return false; }
 		char hx[16];
 		snprintf(hx, sizeof hx, "%08x", source_hash(m->path, m_dir));
-		if (hash != hx) { err = "your Lua mod " + file + " (or a library it uses) is not the same as the host's"; net_restore(); return false; }
+		if (hash != hx) { err = "your Lua mod " + file + " (or a library it uses) is not the same as " + who + "'s"; net_restore(); return false; }
 		if (!m->error.empty()) { err = "your Lua mod " + file + " does not load: " + m->error; net_restore(); return false; }
 		m->enabled = true;
 		m->all_games = true;
@@ -1120,6 +1217,42 @@ bool mod_manager::net_apply(const std::string &game_id, const std::string &desc,
 	}
 	(void)game_id;
 	return true;
+}
+
+std::vector<mod_manager::recorded> mod_manager::recorded_mods(const std::string &desc) const
+{
+	std::vector<recorded> out;
+	std::stringstream ss(desc);
+	for (std::string line; std::getline(ss, line);)
+	{
+		const size_t t1 = line.find('\t'), t2 = t1 == std::string::npos ? t1 : line.find('\t', t1 + 1);
+		if (t2 == std::string::npos) continue;
+		recorded r;
+		r.file = r.name = line.substr(0, t1);
+		const mod_script *m = nullptr;
+		for (const auto &x : m_mods) if (x.file == r.file) m = &x;
+		if (!m) { r.state = recorded::missing; out.push_back(r); continue; }
+		if (!m->name.empty()) r.name = m->name;
+		auto h = m_hashes.find(r.file);
+		if (h == m_hashes.end()) h = m_hashes.emplace(r.file, source_hash(m->path, m_dir)).first;
+		char hx[16];
+		snprintf(hx, sizeof hx, "%08x", h->second);
+		if (line.substr(t1 + 1, t2 - t1 - 1) != hx) r.state = recorded::differs;
+		else if (!m->error.empty()) r.state = recorded::broken;
+		else
+		{
+			std::stringstream os(line.substr(t2 + 1));
+			for (std::string kv; std::getline(os, kv, ',');)
+			{
+				const size_t eq = kv.find('=');
+				const mod_option *o = eq == std::string::npos ? nullptr : m->find_option(kv.substr(0, eq));
+				const int i = o ? atoi(kv.c_str() + eq + 1) : 0;
+				if (o && i != o->def) r.options.push_back(o->label + ": " + o->value_text(i));
+			}
+		}
+		out.push_back(r);
+	}
+	return out;
 }
 
 void mod_manager::net_restore()
@@ -1139,6 +1272,7 @@ void mod_manager::scan(const std::string &dir, const std::string &ini)
 {
 	stop();
 	m_mods.clear();
+	m_hashes.clear();
 	m_ini = ini;
 	m_dir = dir;
 	m_save_dir = u8s(P(dir).parent_path() / "stats");
@@ -1168,6 +1302,9 @@ void mod_manager::scan(const std::string &dir, const std::string &ini)
 //   enabled=1
 //   games=all            (or a comma separated list of game ids)
 //   minutes=5            (option values, by value)
+// The scripts in kOnByDefault are on until the player switches them off. Their section also has
+// on_by_default=1; a section without it was written before the script was on by default, when
+// enabled=0 was only the default, so the script is switched on that one time.
 // ---------------------------------------------------------------------------
 static std::string trim(std::string s)
 {
@@ -1175,10 +1312,19 @@ static std::string trim(std::string s)
 	return a == std::string::npos ? std::string() : s.substr(a, b - a + 1);
 }
 
+static bool on_by_default(const std::string &file)
+{
+	static const char *const kOnByDefault[] = { "no_select_timer.lua" };
+	for (const char *n : kOnByDefault) if (file == n) return true;
+	return false;
+}
+
 void mod_manager::load_settings()
 {
+	for (auto &m : m_mods) if (on_by_default(m.file)) m.enabled = true;
 	std::ifstream f(P(m_ini));
 	if (!f) return;
+	std::set<std::string> off;               // on by default, but switched off by the player
 	std::string line;
 	mod_script *cur = nullptr;
 	while (std::getline(f, line))
@@ -1196,7 +1342,8 @@ void mod_manager::load_settings()
 		auto eq = line.find('=');
 		if (eq == std::string::npos) continue;
 		std::string k = trim(line.substr(0, eq)), v = trim(line.substr(eq + 1));
-		if (k == "enabled") cur->enabled = atoi(v.c_str()) != 0;
+		if (k == "enabled") { if (!on_by_default(cur->file)) cur->enabled = atoi(v.c_str()) != 0; else if (atoi(v.c_str()) == 0) off.insert(cur->file); }
+		else if (k == "on_by_default") cur->enabled = !off.count(cur->file);    // written after enabled=
 		else if (k == "games")
 		{
 			cur->all_games = v == "all" || v.empty();
@@ -1226,7 +1373,7 @@ void mod_manager::save() const
 	g << "# NBA JAM Recomp - Lua mods (scripts in mods/). games=all or a list: nbajam,nbajamte,nbajamse,nbahangt,nbamht\n";
 	for (const auto &m : m_mods)
 	{
-		g << "\n[" << m.file << "]\nenabled=" << (m.enabled ? 1 : 0) << "\ngames=";
+		g << "\n[" << m.file << "]\nenabled=" << (m.enabled ? 1 : 0) << (on_by_default(m.file) ? "\non_by_default=1" : "") << "\ngames=";
 		if (m.all_games) g << "all";
 		else for (size_t i = 0; i < m.games.size(); i++) g << (i ? "," : "") << m.games[i];
 		g << "\n";
@@ -1237,19 +1384,110 @@ void mod_manager::save() const
 // ---------------------------------------------------------------------------
 // game session
 // ---------------------------------------------------------------------------
-void mod_manager::report(const mod_script &m, const std::string &s)
+void mod_manager::report(const mod_script &m, const std::string &s, bool error)
 {
 	std::string line = "[" + m.name + "] " + s;
 	if (g_mod_log) g_mod_log(("mod: " + line).c_str());
 	else fprintf(stderr, "mod: %s\n", line.c_str());
-	m_log.push_back(line);
+	m_log.emplace_back(error, line);
 }
 
-std::vector<std::string> mod_manager::take_log()
+std::vector<std::string> mod_manager::take_log(bool errors_only)
 {
 	std::vector<std::string> r;
-	r.swap(m_log);
+	for (auto &l : m_log) if (l.first || !errors_only) r.push_back(std::move(l.second));
+	m_log.clear();
 	return r;
+}
+
+// loads a script for the running game and runs its on_load; false (reported) when it fails
+bool mod_manager::open_script(mod_script &m, bool as_view, running &out)
+{
+	lua_State *L = new_state(&m, true, as_view);
+	if (!L) return false;
+	std::string err;
+	bool ok = load_script(L, m.path, m.file) == LUA_OK;
+	if (!ok) { err = lua_tostring(L, -1); }
+	else ok = call(L, 0, kLoadBudget, err);
+	if (ok)
+	{
+		lua_getglobal(L, "on_load");
+		if (lua_isfunction(L, -1)) ok = call(L, 0, kLoadBudget, err);
+		else lua_pop(L, 1);
+	}
+	if (!ok)
+	{
+		report(m, "error: " + err, true);
+		lua_close(L);
+		return false;
+	}
+	lua_getglobal(L, "on_frame");
+	const bool hf = lua_isfunction(L, -1);
+	lua_pop(L, 1);
+	out = { &m, L, hf };
+	return true;
+}
+
+std::vector<const mod_script *> mod_manager::view_mods(const std::string &game_id) const
+{
+	std::vector<const mod_script *> v;
+	for (const auto &m : m_mods) if (m.only_shows && m.error.empty() && m.supports(game_id)) v.push_back(&m);
+	return v;
+}
+
+bool mod_manager::view_on(const std::string &file) const
+{
+	for (const view &v : m_views) if (v.r.mod->file == file) return true;
+	return false;
+}
+
+// one view's on_frame; its drawings go after those already there. False: it failed and is gone
+bool mod_manager::run_view(size_t i)
+{
+	view &v = m_views[i];
+	const size_t from = m_draw.size();
+	v.draws.clear();
+	if (!v.r.has_frame) return true;
+	m_draw_age = 0;
+	lua_getglobal(v.r.L, "on_frame");
+	lua_pushinteger(v.r.L, m_frame);
+	std::string err;
+	if (!call(v.r.L, 1, kFrameBudget, err))
+	{
+		report(*v.r.mod, "error, mod stopped: " + err, true);
+		lua_close(v.r.L);
+		m_draw.resize(from);
+		m_views.erase(m_views.begin() + long(i));
+		return false;
+	}
+	v.draws.assign(m_draw.begin() + long(from), m_draw.end());
+	return true;
+}
+
+bool mod_manager::set_view(const std::string &file, bool on)
+{
+	if (!m_mach) return false;
+	for (size_t i = 0; i < m_views.size(); i++)
+	{
+		if (m_views[i].r.mod->file != file) continue;
+		if (on) return true;
+		lua_close(m_views[i].r.L);
+		m_views.erase(m_views.begin() + long(i));
+		m_draw.resize(std::min(m_own_draws, m_draw.size()));         // at once, also while paused
+		for (const view &v : m_views) m_draw.insert(m_draw.end(), v.draws.begin(), v.draws.end());
+		return true;
+	}
+	if (!on) return true;
+	for (auto &m : m_mods)
+	{
+		if (m.file != file) continue;
+		if (!m.only_shows || !m.error.empty() || !m.supports(m_game) || is_running(m)) return false;
+		view v;
+		if (!open_script(m, true, v.r)) return false;
+		m_views.push_back(std::move(v));
+		return run_view(m_views.size() - 1);
+	}
+	return false;
 }
 
 void mod_manager::start(const std::string &game_id, arcade_machine &mach)
@@ -1259,31 +1497,12 @@ void mod_manager::start(const std::string &game_id, arcade_machine &mach)
 	m_mach = &mach;
 	m_frame = 0;
 	m_syms_loaded = false;
+	symbols();               // now: their file is found by the ROM as it is before a script patches it
 	for (auto &m : m_mods)
 	{
 		if (!m.applies_to(game_id)) continue;
-		lua_State *L = new_state(&m, true);
-		if (!L) continue;
-		std::string err;
-		bool ok = load_script(L, m.path, m.file) == LUA_OK;
-		if (!ok) { err = lua_tostring(L, -1); }
-		else ok = call(L, 0, kLoadBudget, err);
-		if (ok)
-		{
-			lua_getglobal(L, "on_load");
-			if (lua_isfunction(L, -1)) ok = call(L, 0, kLoadBudget, err);
-			else lua_pop(L, 1);
-		}
-		if (!ok)
-		{
-			report(m, "error: " + err);
-			lua_close(L);
-			continue;
-		}
-		lua_getglobal(L, "on_frame");
-		bool hf = lua_isfunction(L, -1);
-		lua_pop(L, 1);
-		m_running.push_back({ &m, L, hf });
+		running one;
+		if (open_script(m, false, one)) m_running.push_back(one);
 	}
 	// another game's ROMs are for on_load only (taking pictures from them): freed here, which
 	// matters on the phones (Hangtime's graphics are tens of MB)
@@ -1335,12 +1554,13 @@ void mod_manager::frame()
 		running &r = m_running[i];
 		if (r.has_frame)
 		{
+			m_draw_age = 0;
 			lua_getglobal(r.L, "on_frame");
 			lua_pushinteger(r.L, m_frame);
 			std::string err;
 			if (!call(r.L, 1, kFrameBudget, err))
 			{
-				report(*r.mod, "error, mod stopped: " + err);
+				report(*r.mod, "error, mod stopped: " + err, true);
 				lua_close(r.L);
 				m_running.erase(m_running.begin() + long(i));
 				continue;
@@ -1348,6 +1568,8 @@ void mod_manager::frame()
 		}
 		i++;
 	}
+	m_own_draws = m_draw.size();
+	for (size_t i = 0; i < m_views.size();) if (run_view(i)) i++;
 }
 
 std::map<std::string, int> mod_manager::used_values(const mod_script &m)
@@ -1380,7 +1602,7 @@ void mod_manager::options_changed(mod_script &m, const std::map<std::string, int
 			std::string err;
 			if (!call(r.L, 2, kFrameBudget, err))
 			{
-				report(m, "error, mod stopped: " + err);
+				report(m, "error, mod stopped: " + err, true);
 				lua_close(r.L);
 				m_running.erase(m_running.begin() + long(i));
 				return;
@@ -1394,6 +1616,9 @@ void mod_manager::stop()
 {
 	for (auto &r : m_running) lua_close(r.L);
 	m_running.clear();
+	for (auto &v : m_views) lua_close(v.r.L);
+	m_views.clear();
+	m_own_draws = 0;
 	m_other.clear();
 	m_other_closed = false;
 	m_gfx_end = 0;
@@ -1475,5 +1700,10 @@ bool mod_manager::load_state(const std::vector<u8> &in, std::string &err, const 
 	m_draw.clear();
 	m_panel.clear();
 	m_box = panel_box{};
+	m_own_draws = 0;
+	std::vector<std::string> views;
+	for (auto &v : m_views) { views.push_back(v.r.mod->file); lua_close(v.r.L); }
+	m_views.clear();
+	for (const std::string &v : views) set_view(v, true);
 	return true;
 }

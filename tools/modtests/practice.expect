@@ -1,4 +1,4 @@
-# roadmap Phase 6: dist/NBAJamRecomp/mods/practice.lua over a played game (PLAY=1, 16000
+# roadmap Phase 6: dist/NBAJamRecomp/mods/practice.lua with all four players over a played game (PLAY=1, 16000
 # frames). practice_probe.lua logs game_time, the quarter and the score every 2000 frames in
 # play, and "shot clock ran out" if shotimer reaches 0,0 while a shot clock runs. Without the
 # script (measured with the probe alone) the clock runs, the first quarter ends and the shot
@@ -10,6 +10,8 @@ extra practice_probe.lua
 game nbajamte nbajamse nbajam nbamht nbahangt
 frames 16001
 env PLAY=1
+opt mode=4
+opt announcer=1
 once practice: game clock frozen
 once practice: no shot clock
 log clock 03000000 quarter 0

@@ -105,6 +105,7 @@ int main(int argc, char **argv)
 	if (const char *app = getenv("APP"))
 	{
 		game_catalog cat(app);
+		if (const char *mv = getenv("MHT_VERSION")) cat.set_mht_version(!strcmp(mv, "1.03") ? 1 : 0);   // as mht_version in the .ini
 		std::string err;
 		for (const game_info &g : game_list())
 			if (gid == g.id) mp = cat.create(g, err);

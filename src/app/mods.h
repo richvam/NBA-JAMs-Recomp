@@ -61,6 +61,10 @@ struct mod_draw
 	int x = 0, y = 0, x2 = 0, y2 = 0, scale = 1;   // rect/fill: x2, y2 are the width and height
 	u32 color = 0xffffffff;                        // 0xAARRGGBB
 	std::string s;
+	// a drawing on something in the arena (the depth arguments): how many pixels each end moves when
+	// the camera moves one. The wide view's camera is not always the game's (draw_mod_overlay)
+	float depth = 0, depth2 = 0;
+	int age = 0;                                   // nba.picture: only on a picture this many frames old; 0 = any
 };
 
 struct mod_script
@@ -73,6 +77,7 @@ struct mod_script
 	// found when the script is scanned (the 0.3 netplay guard used them; 1.7 replaced it)
 	bool has_frame = false;              // defines on_frame
 	bool writes_ram = false;             // mentions nba.write8 / write16 / write32
+	bool only_shows = false;             // draws over the game, and mentions nothing a view may not use (set_view)
 	// user settings
 	bool enabled = false;
 	bool all_games = true;
@@ -87,6 +92,17 @@ struct mod_script
 	bool option_greyed(const mod_option &o) const;  // a conflicting option is away from its default
 	int option_used(const mod_option &o) const;     // what the script reads: the default while greyed
 	const mod_option *find_option(const std::string &id) const;
+};
+
+// Replays (replay.h): what a script gets from outside the game (nba.date, nba.load, whether an
+// nba.save worked). Recorded in the order the scripts asked; played back, they get the same
+// answers again and nothing is written.
+struct mod_answer { bool ok = false; std::string text; };
+struct mod_outside
+{
+	enum { off, record, play } mode = off;
+	std::vector<mod_answer> list;
+	size_t at = 0;                           // the next one, when played back
 };
 
 // where a script's messages and errors also go (the program's log file); null: only stderr
@@ -123,6 +139,7 @@ public:
 	// those of a player a script holds with nba.hold (roadmap 6.F2), so the game does not see them.
 	void take_inputs(cabinet_inputs &in);
 	const std::vector<mod_draw> &draws() const { return m_draw; }
+	u32 frame_count() const { return m_frame; }                  // on_frame rounds since the start (or the loaded state)
 	// nba.panel(label, value [, color]): a row on the Info page of the second-screen panel
 	// (docs/DUALSCREEN.md, D5), cleared before each frame as the drawings are
 	struct panel_row { std::string label, value; u32 color = 0xffffffff; };
@@ -138,7 +155,7 @@ public:
 	// the scripts' state. On false nothing has changed, and err says why.
 	bool save_state(std::vector<u8> &out, std::string &err) const;
 	bool load_state(const std::vector<u8> &in, std::string &err, const std::function<bool()> &between = {});
-	std::vector<std::string> take_log();                         // messages for the UI
+	std::vector<std::string> take_log(bool errors_only = false);  // messages for the UI since the last call; errors_only: without what scripts log themselves
 	int active_count() const { return int(m_running.size()); }
 
 	// Online games (roadmap 1.7; replaces the 0.3 guard). The host sends net_description()
@@ -150,10 +167,30 @@ public:
 	// nba.netplay = true.
 	std::string net_description(const std::string &game_id) const;
 	std::vector<std::string> active_names(const std::string &game_id) const;
-	bool net_apply(const std::string &game_id, const std::string &desc, std::string &err);
+	// whose: who the set comes from, in the messages ("the host", "the replay")
+	bool net_apply(const std::string &game_id, const std::string &desc, std::string &err, const char *whose = "the host");
 	void net_restore();
+	// What a description lists, compared with the scripts here: for the list of replays
+	struct recorded
+	{
+		enum { same, missing, differs, broken } state = same;
+		std::string file, name;              // name: the file's when the script is not here
+		std::vector<std::string> options;    // "label: value", those away from their default
+	};
+	std::vector<recorded> recorded_mods(const std::string &desc) const;
+	// Views: scripts that only show something (hitboxes, on-screen numbers), added while a
+	// replay is watched although it was recorded without them. A view cannot change the game or
+	// take an answer meant for a recorded script: every function that could is refused, whatever
+	// its text says. Views are no part of a save state; after load_state they start afresh.
+	std::vector<const mod_script *> view_mods(const std::string &game_id) const;
+	bool set_view(const std::string &file, bool on);             // false: there is no such view, or it failed (logged)
+	bool view_on(const std::string &file) const;
 	static u32 source_hash(const std::string &path, const std::string &dir);
 	void set_netplay(bool on) { m_netplay = on; }
+	// Replays: the seed of the scripts' math.random in an offline game (an online one has its
+	// own), and the answers from outside. Both are set before start().
+	void set_seed(u32 seed) { m_seed = seed; }
+	mod_outside &outside() { return m_outside; }
 	// where nba.save writes: <mods folder>/../stats unless set (headless tests)
 	void set_save_dir(const std::string &d) { m_save_dir = d; }
 	const std::string &save_dir() const { return m_save_dir; }
@@ -175,6 +212,10 @@ private:
 	};
 	std::vector<mod_script> m_mods;
 	std::vector<running> m_running;
+	struct view { running r; std::vector<mod_draw> draws; };
+	std::vector<view> m_views;
+	size_t m_own_draws = 0;                    // in m_draw, before those of the views
+	mutable std::map<std::string, u32> m_hashes;   // recorded_mods: source_hash by file, until the next scan
 	std::string m_ini, m_dir;
 	std::string m_save_dir;
 	std::map<std::string, u32> m_syms;
@@ -187,20 +228,25 @@ private:
 	size_t m_gfx_end = 0;                     // end of the pictures added by nba.gfx_add this session     // loaded by nba.other_game, until stop()
 	u32 m_frame = 0;
 	bool m_netplay = false;
-	std::vector<std::string> m_log;
+	u32 m_seed = 0x4e42414a;
+	mod_outside m_outside;
+	std::vector<std::pair<bool, std::string>> m_log;             // error or not, the line
 	struct press { int player; u32 buttons; int frames; };
 	std::vector<press> m_press;
 	u32 m_seen[4] = {};      // each player's buttons this frame (nba.input)
 	int m_hold[4] = {};      // frames each player's buttons are still kept from the game (nba.hold)
 	std::vector<mod_draw> m_draw;
+	int m_draw_age = 0;      // nba.picture, for the drawings that follow; 0 again before each on_frame
 	std::vector<panel_row> m_panel;
 	panel_box m_box;
 	struct saved { bool enabled, all_games; std::vector<std::string> games; std::map<std::string, int> opt; };
 	std::vector<saved> m_saved;      // a player's own settings during an online game
 
-	lua_State *new_state(mod_script *mod, bool with_game);
+	lua_State *new_state(mod_script *mod, bool with_game, bool as_view = false);
+	bool open_script(mod_script &m, bool as_view, running &out);
+	bool run_view(size_t i);
 	bool load_meta(mod_script &m);
 	void load_settings();
-	void report(const mod_script &m, const std::string &s);
+	void report(const mod_script &m, const std::string &s, bool error = false);
 	friend struct mod_api;
 };

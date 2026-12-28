@@ -29,6 +29,8 @@
 #include "shaders.h"
 #include "wide_view.h"
 #include "frame_guard.h"
+#include "replay.h"
+#include "file_dialog.h"
 
 #define SDL_MAIN_HANDLED
 #include <SDL.h>
@@ -42,6 +44,7 @@
 #include <fstream>
 #include <array>
 #include <map>
+#include <random>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -231,6 +234,15 @@ static void install_crash_dumps(const std::string &data_dir)
 static void install_crash_dumps(const std::string &) {}
 #endif
 
+static std::string joined_names(const std::vector<std::string> &v)
+{
+	std::string s;
+	for (const std::string &n : v) s += (s.empty() ? "" : ",") + n;
+	return s;
+}
+
+static const char *const kButtonStyleIds[ui::kButtonStyles] = { "letters", "xbox", "playstation" };
+
 struct config
 {
 	int scale = 0;                // window size in multiples of 400x300; 0 = from the screen size
@@ -249,7 +261,11 @@ struct config
 	view_scaling scaling = view_scaling::fit;     // F5: integer, fit, smooth (view.h)
 	float scan_strength = 0.6f;
 	int frame_rate = 0;           // 0 original (the game's own ~54.7 Hz), 1 match the display (vsync, a game frame a refresh), 2 smooth (vsync, frames blended)
+	bool replay_inputs = true;    // replay_inputs=1: what the players press, at the sides of a replay
+	int replay_buttons = 0;       // replay_buttons=letters, xbox or playstation: how those are drawn (ui::button_style)
+	std::vector<std::string> replay_views;   // replay_views=a.lua,b.lua: Lua mods shown over a replay that was recorded without them
 	bool perf_hud = false;        // perf_hud=1: frame rate and frame times over the game (F10)
+	bool mod_messages = false;    // mod_messages=1: what Lua mods log is shown over the game (script errors always are)
 	bool frame_log = false;       // frame_time_log=1: one line per 120 game frames in frame_times.log (W5.3)
 	int max_wide = 0;             // the widest true widescreen view (W5.2): 0 as wide as the window, 1 16:9, 2 21:9
 	int side_fill = 0;            // F8: around a 4:3 picture on a wider screen: 0 black, 1 blurred picture, 2 an overlay
@@ -260,6 +276,7 @@ struct config
 	float volume = 0.8f;
 	bool news = true;             // ask the Releases feed for the latest version at start (R2.3)
 	bool save_states = true;      // N1.4: Save and Load in the pause menu and on F9, offline only
+	int mht_version = 0;          // Maximum Hangtime when both are in roms/: 0 = 1.3, 1 = 1.03
 	int net_port = 7845;
 	int net_delay = 4;
 	bool net_rollback = false;    // N9.2: host tables with rollback instead of lockstep
@@ -305,10 +322,10 @@ static SDL_Scancode *key_slot(key_map &k, int i)
 static void save_config(const std::string &path, config &c)
 {
 	std::ofstream f(path);
-	f << "# NBA JAM Recomp - configuration\n[general]\n# news=1 asks github.com once at start for the latest release (only to tell you; nothing is downloaded)\nnews=" << c.news << "\n# pause_button: held on a controller for the pause menu (Esc and Guide always work): start (one second; a quick press still goes to the game), start+back or l3+r3 (half a second)\npause_button=" << (c.pause_buttons == 2 ? "l3+r3" : c.pause_buttons == 1 ? "start+back" : "start") << "\n# quick_save_pad: controller shortcut for save and load while playing offline: off, back+l3r3 (hold Back, click the left stick to save, the right stick to load) or back+rstick (hold Back, push the right stick left to save, right to load)\nquick_save_pad=" << (c.quick_pad == 2 ? "back+rstick" : c.quick_pad == 1 ? "back+l3r3" : "off") << "\n# save_states=1 adds Save and Load (three slots per game) to the pause menu of an offline game\nsave_states=" << c.save_states << "\n# the menus play the highlighted game's own music and sounds, from its ROMs\nmenu_music=" << c.menu_music << "\nmenu_sounds=" << c.menu_sounds << "\nmenu_volume=" << c.menu_volume << "\n\n[video]\n# scale: size of the window in multiples of 400x300; 0 = chosen from the screen size\nscale=" << c.scale << "\nfullscreen=" << c.fullscreen << "\n# tv_margins=1 keeps the menus 5% in from each edge, for TVs that cut the edges off\ntv_margins=" << c.tv_margins
+	f << "# NBA JAM Recomp - configuration\n[general]\n# news=1 asks github.com once at start for the latest release (only to tell you; nothing is downloaded)\nnews=" << c.news << "\n# pause_button: held on a controller for the pause menu (Esc and Guide always work): start (one second; a quick press still goes to the game), start+back or l3+r3 (half a second)\npause_button=" << (c.pause_buttons == 2 ? "l3+r3" : c.pause_buttons == 1 ? "start+back" : "start") << "\n# quick_save_pad: controller shortcut for save and load while playing offline: off, back+l3r3 (hold Back, click the left stick to save, the right stick to load) or back+rstick (hold Back, push the right stick left to save, right to load)\nquick_save_pad=" << (c.quick_pad == 2 ? "back+rstick" : c.quick_pad == 1 ? "back+l3r3" : "off") << "\n# save_states=1 adds Save and Load (three slots per game) to the pause menu of an offline game\nsave_states=" << c.save_states << "\n# mht_version: the Maximum Hangtime to play when both are in roms/: 1.3 (built from the source zip) or 1.03 (MAME nbamht.zip, which has the hot spots)\nmht_version=" << (c.mht_version == 1 ? "1.03" : "1.3") << "\n# the menus play the highlighted game's own music and sounds, from its ROMs\nmenu_music=" << c.menu_music << "\nmenu_sounds=" << c.menu_sounds << "\nmenu_volume=" << c.menu_volume << "\n\n[video]\n# scale: size of the window in multiples of 400x300; 0 = chosen from the screen size\nscale=" << c.scale << "\nfullscreen=" << c.fullscreen << "\n# tv_margins=1 keeps the menus 5% in from each edge, for TVs that cut the edges off\ntv_margins=" << c.tv_margins
 	  << "\n# shader: 0 sharp, 1 smooth, 2 scanlines, 3 CRT, 4 curved CRT\nshader=" << c.shader
 	  << "\n# view: original (4:3), widescreen (more of the court in play; all five games) or stretch (fills the window, distorted).\nview=" << view_shape_id(c.shape)
-	  << "\n# scaling: integer (whole multiples of the game's lines), fit (fills the height, crisp pixels), smooth (fills the height, filtered)\nscaling=" << view_scaling_id(c.scaling) << "\n# frame_time_log=1 writes how long each 120 game frames took to draw to frame_times.log in the data folder\nframe_time_log=" << c.frame_log << "\n# frame_rate: original (the game's own rate, about 54.7 frames a second), display (one game frame each screen refresh, with vsync: on a 60 Hz screen the game runs about 10% faster), smooth (with vsync, at the screen's rate, neighbouring game frames blended; same game speed). Online games always use original\nframe_rate=" << (c.frame_rate == 1 ? "display" : c.frame_rate == 2 ? "smooth" : "original") << "\n# perf_hud=1 shows the frame rate and frame times over the game (F10 switches it)\nperf_hud=" << c.perf_hud << "\n# max_view_width: the widest the Widescreen view gets: widest (as wide as the window, up to 1000 columns), 16:9 or 21:9; a wider window gets sides\nmax_view_width=" << (c.max_wide == 1 ? "16:9" : c.max_wide == 2 ? "21:9" : "widest") << "\n# side_fill: around a 4:3 picture on a wider screen: black, blur (the picture, blurred and dimmed), overlay (an image from overlays/ in the data folder)\nside_fill=" << (c.side_fill == 1 ? "blur" : c.side_fill == 2 ? "overlay" : "black") << "\noverlay=" << c.overlay << "\n# overlay_opacity: 0.1 to 1, for overlays with a transparent opening\noverlay_opacity=" << c.overlay_opacity << "\nscanline_strength=" << c.scan_strength
+	  << "\n# scaling: integer (whole multiples of the game's lines), fit (fills the height, crisp pixels), smooth (fills the height, filtered)\nscaling=" << view_scaling_id(c.scaling) << "\n# frame_time_log=1 writes how long each 120 game frames took to draw to frame_times.log in the data folder\nframe_time_log=" << c.frame_log << "\n# frame_rate: original (the game's own rate, about 54.7 frames a second), display (one game frame each screen refresh, with vsync: on a 60 Hz screen the game runs about 10% faster), smooth (with vsync, at the screen's rate, neighbouring game frames blended; same game speed). Online games always use original\nframe_rate=" << (c.frame_rate == 1 ? "display" : c.frame_rate == 2 ? "smooth" : "original") << "\n# perf_hud=1 shows the frame rate and frame times over the game (F10 switches it)\nperf_hud=" << c.perf_hud << "\n# mod_messages=1 shows what Lua mods report (an alley-oop scored...) at the bottom of the game; the log file has it either way, and script errors always show\nmod_messages=" << c.mod_messages << "\n# replay_inputs=1 shows what each player pressed at the sides while a replay plays (I switches it)\nreplay_inputs=" << c.replay_inputs << "\n# replay_buttons: letters (S shoot, P pass, T turbo), xbox or playstation (the buttons they are on in each player's control profile)\nreplay_buttons=" << kButtonStyleIds[c.replay_buttons] << "\n# replay_views: Lua mods that only show something (hitboxes.lua...), shown over every replay of a game they are for\nreplay_views=" << joined_names(c.replay_views) << "\n# max_view_width: the widest the Widescreen view gets: widest (as wide as the window, up to 1000 columns), 16:9 or 21:9; a wider window gets sides\nmax_view_width=" << (c.max_wide == 1 ? "16:9" : c.max_wide == 2 ? "21:9" : "widest") << "\n# side_fill: around a 4:3 picture on a wider screen: black, blur (the picture, blurred and dimmed), overlay (an image from overlays/ in the data folder)\nside_fill=" << (c.side_fill == 1 ? "blur" : c.side_fill == 2 ? "overlay" : "black") << "\noverlay=" << c.overlay << "\n# overlay_opacity: 0.1 to 1, for overlays with a transparent opening\noverlay_opacity=" << c.overlay_opacity << "\nscanline_strength=" << c.scan_strength
 	  << "\n# opengl=0 uses the basic SDL renderer (no shaders)\nopengl=" << c.use_opengl
 	  << "\n\n[touch]\n# touch_controls: auto (on a touch screen while no controller is connected), on or off\ntouch_controls=" << (c.touch_mode == 1 ? "on" : c.touch_mode == 2 ? "off" : "auto")
 	  << "\n\n[screens]\n# dual_screen (Android with two screens): auto (the game on the larger screen), this (the screen the app opens on), other, off (one screen only)\ndual_screen=" << (c.dual_screen == 1 ? "this" : c.dual_screen == 2 ? "other" : c.dual_screen == 3 ? "off" : "auto")
@@ -349,6 +366,7 @@ static void load_config(const std::string &path, config &c)
 		if (k == "language") continue;       // from older versions: the program is English only for now
 		else if (k == "news") c.news = atoi(v.c_str()) != 0;
 		else if (k == "save_states") c.save_states = atoi(v.c_str()) != 0;
+		else if (k == "mht_version") c.mht_version = v == "1.03" ? 1 : 0;
 		else if (k == "quick_save_pad") c.quick_pad = v == "back+rstick" ? 2 : v == "back+l3r3" ? 1 : 0;
 		else if (k == "pause_button") c.pause_buttons = v == "l3+r3" ? 2 : v == "start+back" ? 1 : 0;
 		else if (k == "pause_buttons") c.pause_buttons = v == "l3+r3" ? 2 : 0;   // before: start+back (the default then, which opens a Windows menu) becomes Start
@@ -363,6 +381,10 @@ static void load_config(const std::string &path, config &c)
 		else if (k == "dual_screen") c.dual_screen = v == "this" ? 1 : v == "other" ? 2 : v == "off" ? 3 : 0;
 		else if (k == "frame_time_log") c.frame_log = atoi(v.c_str()) != 0;
 		else if (k == "perf_hud") c.perf_hud = atoi(v.c_str()) != 0;
+		else if (k == "mod_messages") c.mod_messages = atoi(v.c_str()) != 0;
+		else if (k == "replay_inputs") c.replay_inputs = atoi(v.c_str()) != 0;
+		else if (k == "replay_views") { c.replay_views.clear(); std::stringstream vs(v); for (std::string n; std::getline(vs, n, ',');) if (!n.empty()) c.replay_views.push_back(n); }
+		else if (k == "replay_buttons") { for (int i = 0; i < ui::kButtonStyles; i++) if (v == kButtonStyleIds[i]) c.replay_buttons = i; }
 		else if (k == "frame_rate") c.frame_rate = v == "display" ? 1 : v == "smooth" ? 2 : 0;
 		else if (k == "nickname") c.net_name = netplay::clean_name(v);
 		else if (k == "max_view_width") c.max_wide = v == "16:9" ? 1 : v == "21:9" ? 2 : 0;
@@ -472,7 +494,7 @@ private:
 	const char *screen_name() const;
 	void gallery_loop();
 	void rom_art_loop();
-	enum class screen { menu, settings, net_menu, net_lobby, game, about, mods, mod_detail, controls, news, pause, touch_arrange };
+	enum class screen { menu, settings, net_menu, net_lobby, game, about, mods, mod_detail, controls, news, pause, touch_arrange, replays };
 	// on-screen touch controls (R7.3)
 	touch_pad m_touch;
 	// D2: the second-screen panel (docs/DUALSCREEN.md): an Android Presentation, or on a
@@ -561,6 +583,7 @@ private:
 	// the frame rate setting: the game's last two pictures (before any overlay), for blending
 	std::vector<u32> m_pic[2];
 	int m_pic_cur = 0, m_pic_w = 0, m_pic_h = 0;
+	int m_pic_age = 2, m_pic_pan = 0; // the newest: for draw_mod_overlay
 	bool m_pic_pair = false;           // both pictures are there and the same size
 	void keep_picture();
 	int m_vsync = -1;                  // as last set: -1 not yet, 0 off, 1 on
@@ -568,7 +591,63 @@ private:
 	double display_hz() const;
 	double m_audio_ratio = 1.0, m_audio_frac = 0.0;   // game sound squeezed when the game runs at the display's rate
 	double m_acc = 0.0;                // Smooth: game time not yet run, in seconds
-	bool start_game(int index, bool net_client = false);
+	bool start_game(int index, bool net_client = false, const replay *from = nullptr);
+	// N5.4: replays (replay.h). Every game is recorded from power-on and kept in
+	// replays/<game>/ when it ends; replays from others go to replays/imported/.
+	replay m_rec;
+	bool m_rec_on = false;             // this game is being recorded
+	bool m_rec_new = false;            // its first frame has not run: what it starts with is still to be noted
+	bool m_rec_reset = false;          // the game was reset since the last frame
+	std::string m_rec_path;
+	struct rec_slot { bool ok = false, reset = false; u32 hash = 0; replay rec; } m_rec_slot[3];   // the recording as it was when each slot was saved
+	void reset_game();
+	void rec_frame(const cabinet_inputs &in);
+	void rec_save(u32 end_hash);
+	// watching one
+	enum class watch { toggle, back, forward, back_far, forward_far, slower, faster, step_back, step_forward, take_over, menu, bar, inputs, style };
+	replay_player m_play;
+	bool m_guest = false;              // the game was started from a replay: its NVRAM is not this player's
+	bool m_watch_paused = false, m_watch_quiet = false, m_watch_drift_said = false;
+	int m_watch_speed = 2;             // index into ui::watch_speeds()
+	double m_watch_acc = 0.0;
+	unsigned m_watch_hud_until = 0;
+	std::string m_watch_path;
+	std::vector<watch> m_watch_cmds;
+	bool start_replay(const std::string &path);
+	void do_watch(watch w);
+	void watch_seek(u32 frame);
+	bool watch_step();
+	bool watch_key(SDL_Keycode k, Uint16 mod);
+	bool watch_button(int button);
+	void watch_touch(float px, float py);              // a click or tap, in window units
+	bool m_watch_bar = true;           // the controls are shown under the picture
+	std::vector<ui::bar_spot> m_watch_spots;
+	int m_watch_cw = 400, m_watch_ch = 254;            // the canvas the spots are on
+	void take_over();
+	void draw_watch(canvas &cv);
+	void draw_watch_inputs(canvas &cv);
+	ui::pad_names watch_names(int pad);
+	std::vector<ui::replays_state::row::view> watch_views(const std::string &game, const std::string &recorded);
+	void set_watch_view(const std::string &file, bool on);
+	ui::watch_state watch_now();
+	bool watch_menu_frame();
+	void show_over_game(ui::screen &scr);
+	ui::screen m_watch_scr;
+	// the Replays screen
+	ui::screen m_replays_scr;
+	ui::replays_state m_replays;
+	std::vector<std::string> m_replay_files;
+	int m_replay_sel = 0;
+	void open_replays(const std::string &select = "");
+	void replays_frame();
+	bool import_replay(const std::string &path);
+	void export_replay(const std::string &path);
+	void export_to_folder();
+	void open_folder(const std::string &dir);
+	void poll_dialog();
+	file_dialog m_dialog;
+	bool m_dialog_saving = false;
+	std::string m_export_from, m_export_name;
 	void stop_game(bool keep_resume = false);
 	void poll_events();
 	cabinet_inputs gather_inputs();
@@ -853,6 +932,36 @@ extern "C" JNIEXPORT void JNICALL Java_io_github_richvam_nbajam_NBAJamActivity_n
 	e.user.data1 = reinterpret_cast<void *>(intptr_t(failed));
 	SDL_PushEvent(&e);
 }
+// N5.4: a replay chosen in the system file picker, copied into the app's cache by Java (from its
+// own thread): it goes the way of a file dropped on the window
+extern "C" JNIEXPORT void JNICALL Java_io_github_richvam_nbajam_NBAJamActivity_nativeReplayPicked(JNIEnv *env, jclass, jstring path)
+{
+	const char *p = env->GetStringUTFChars(path, nullptr);
+	if (!p) return;
+	SDL_Event e{};
+	e.type = SDL_DROPFILE;
+	e.drop.file = SDL_strdup(p);
+	env->ReleaseStringUTFChars(path, p);
+	SDL_PushEvent(&e);
+}
+// calls a static method of the activity that takes two strings
+static void android_call(const char *method, const std::string &a, const std::string &b)
+{
+	JNIEnv *env = static_cast<JNIEnv *>(SDL_AndroidGetJNIEnv());
+	jobject act = static_cast<jobject>(SDL_AndroidGetActivity());
+	if (!env || !act) return;
+	jclass cls = env->GetObjectClass(act);
+	if (jmethodID m = env->GetStaticMethodID(cls, method, "(Ljava/lang/String;Ljava/lang/String;)V"))
+	{
+		jstring x = env->NewStringUTF(a.c_str()), y = env->NewStringUTF(b.c_str());
+		env->CallStaticVoidMethod(cls, m, x, y);
+		env->DeleteLocalRef(x);
+		env->DeleteLocalRef(y);
+	}
+	if (env->ExceptionCheck()) env->ExceptionClear();
+	env->DeleteLocalRef(cls);
+	env->DeleteLocalRef(act);
+}
 // the router for NAT-PMP and PCP (nat.cpp): Android does not let an app read /proc/net/route
 u32 android_default_gateway()
 {
@@ -899,11 +1008,16 @@ void app::open_rom_folder(bool folder)
 #else
 	(void)folder;
 #endif
+	open_folder(dir);
+}
+
+void app::open_folder(const std::string &dir)
+{
 	if (m_scripted) { SDL_Log("open folder: %s", dir.c_str()); message("Opened " + dir, 3000); return; }   // no file manager in a scripted run
 	std::string url = "file:///";
 	for (char c : dir) url += c == '\\' ? '/' : c;
 	if (SDL_OpenURL(url.c_str()) == 0) message("Opened " + dir, 3000);
-	else message("Could not open " + dir + ": put your ROMs there", 6000);
+	else message("Could not open " + dir, 6000);
 }
 
 void app::refresh_availability()
@@ -1356,7 +1470,7 @@ void app::poll_events()
 	{
 		int req = m_quick_req;
 		m_quick_req = 0;
-		if (m_mach && !m_net_game && m_cfg.save_states && m_screen == screen::game) { if (req == 1) save_slot(m_state_slot); else load_slot(m_state_slot); }
+		if (m_mach && !m_net_game && m_cfg.save_states && m_screen == screen::game && !m_play.active()) { if (req == 1) save_slot(m_state_slot); else load_slot(m_state_slot); }
 	}
 	// each screen change goes to the log (the Android tests follow the menus by it)
 	static screen logged = screen(-1);
@@ -1376,6 +1490,14 @@ void app::poll_events()
 		{
 			ui::raw_event raw;
 			if (ui::from_sdl(e, m_ui_shown, m_ui_ww, m_ui_wh, raw)) m_ui_in.feed(raw, SDL_GetTicks());
+		}
+		// a replay's bar shows the buttons of the device used last
+		if (m_play.active() && m_screen == screen::game)
+		{
+			if (e.type == SDL_KEYDOWN) m_ui_in.saw(ui::device::keyboard);
+			if (e.type == SDL_CONTROLLERBUTTONDOWN) m_ui_in.saw(ui::pad_family(SDL_GameControllerFromInstanceID(e.cbutton.which)));
+			if (e.type == SDL_FINGERDOWN && SDL_GetTouchDeviceType(e.tfinger.touchId) == SDL_TOUCH_DEVICE_DIRECT) m_ui_in.saw(ui::device::touch);
+			if (e.type == SDL_MOUSEBUTTONDOWN && e.button.which != SDL_TOUCH_MOUSEID) m_ui_in.saw(ui::device::mouse);
 		}
 		switch (e.type)
 		{
@@ -1406,6 +1528,13 @@ void app::poll_events()
 			case SDL_FINGERDOWN:
 			case SDL_FINGERMOTION:
 			case SDL_FINGERUP:
+				// (a laptop's touchpad also sends finger events: only a touch screen counts)
+				if (m_play.active() && m_screen == screen::game && e.type == SDL_FINGERDOWN && SDL_GetTouchDeviceType(e.tfinger.touchId) == SDL_TOUCH_DEVICE_DIRECT)
+				{
+					int ww = 1, wh = 1;
+					SDL_GetWindowSize(m_win, &ww, &wh);
+					watch_touch(e.tfinger.x * float(ww), e.tfinger.y * float(wh));
+				}
 				if ((m_screen == screen::game && touch_shown()) || m_screen == screen::touch_arrange)
 				{
 					int ww = 1, wh = 1;
@@ -1415,6 +1544,15 @@ void app::poll_events()
 					else if (e.type == SDL_FINGERMOTION) m_touch.move(id, e.tfinger.x, e.tfinger.y, ww, wh);
 					else m_touch.up(id);
 				}
+				break;
+			case SDL_MOUSEBUTTONDOWN:
+				if (m_play.active() && m_screen == screen::game && e.button.button == SDL_BUTTON_LEFT && e.button.which != SDL_TOUCH_MOUSEID)
+				{
+					watch_touch(float(e.button.x), float(e.button.y));
+				}
+				break;
+			case SDL_MOUSEMOTION:
+				if (m_play.active()) m_watch_hud_until = SDL_GetTicks() + 2500;
 				break;
 			case SDL_DROPBEGIN: m_dropped = 0; m_drop_err.clear(); break;
 #ifdef __ANDROID__
@@ -1450,6 +1588,7 @@ void app::poll_events()
 						if (ok && r.setup) apply_setup(r);
 						message(ok ? "Imported: " + m + (r.setup ? " (setup applied)" : "") : "Import: " + m, 5000);
 					}
+					else if (ext == ".njr") import_replay(f);
 					else if (m_mach) message("Drop ROMs on the game list, not during a game", 4000);
 					else
 					{
@@ -1489,6 +1628,7 @@ void app::poll_events()
 					break;
 				}
 				if (m_editing) break;          // the on-screen keyboard has the controller
+				if (m_play.active() && m_screen == screen::game && watch_button(e.cbutton.button)) break;
 				if (e.cbutton.button == SDL_CONTROLLER_BUTTON_X) m_menu_clear = true;
 				if (e.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_UP) m_menu_up = true;
 				if (e.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_DOWN) m_menu_down = true;
@@ -1528,6 +1668,7 @@ void app::poll_events()
 					if (k == SDLK_ESCAPE || k == SDLK_AC_BACK) m_menu_back = true;
 					break;
 				}
+				if (!fs_key && m_play.active() && m_screen == screen::game && watch_key(k, e.key.keysym.mod)) break;
 				if (k == SDLK_UP) m_menu_up = true;
 				if (k == SDLK_DOWN) m_menu_down = true;
 				if (k == SDLK_LEFT) m_menu_left = true;
@@ -1559,10 +1700,10 @@ void app::poll_events()
 				if (k == SDLK_F6) next_scanlines();
 				if (k == SDLK_MINUS || k == SDLK_KP_MINUS) change_volume(-1);
 				if (k == SDLK_EQUALS || k == SDLK_PLUS || k == SDLK_KP_PLUS) change_volume(1);
-				if (m_mach && !m_net_game)
+				if (m_mach && !m_net_game && !m_play.active())
 				{
 					if (k == SDLK_F2) { m_test = !m_test; message(m_test ? "TEST switch: ON (service menu)" : "TEST switch: OFF", 2000); }
-					if (k == SDLK_F3) { m_mach->reset(); message("Reset", 1500); }
+					if (k == SDLK_F3) reset_game();
 					// quick save and load: F9 saves in the current slot, Shift+F9 loads it, Ctrl+F9 changes the slot
 					if (k == SDLK_F9 && m_cfg.save_states && m_screen == screen::game)
 					{
@@ -1592,7 +1733,7 @@ void app::panel_tick()
 	ps.in_game = m_mach && m_cur_game >= 0 && (m_screen == screen::game || m_screen == screen::pause);
 	ps.paused = m_screen == screen::pause;
 	ps.online = m_net_game;
-	ps.states = ps.in_game && m_cfg.save_states && !m_net_game;
+	ps.states = ps.in_game && m_cfg.save_states && !m_net_game && !m_play.active();
 	if (ps.states && m_panel_slots_for != m_cur_game) { read_slots(); m_panel_slots_for = m_cur_game; }
 	if (!ps.in_game) m_panel_slots_for = -1;
 	ps.slot = m_state_slot;
@@ -1703,6 +1844,7 @@ void app::panel_actions()
 	for (panel_action a : m_panel.take_actions())
 	{
 		const bool game = m_mach && (m_screen == screen::game || m_screen == screen::pause);
+		const bool mine = game && !m_net_game && !m_play.active();   // a game of this player alone
 		switch (a)
 		{
 			case pa_pause: if (m_screen == screen::game && m_mach) open_pause(); break;
@@ -1716,10 +1858,10 @@ void app::panel_actions()
 					save_screenshot(g.px.data(), w, h);
 				}
 				break;
-			case pa_save: if (game && !m_net_game && m_cfg.save_states) save_slot(m_state_slot); break;
-			case pa_load: if (game && !m_net_game && m_cfg.save_states && load_slot(m_state_slot) && m_screen == screen::pause) resume_game(); break;
+			case pa_save: if (mine && m_cfg.save_states) save_slot(m_state_slot); break;
+			case pa_load: if (mine && m_cfg.save_states && load_slot(m_state_slot) && m_screen == screen::pause) resume_game(); break;
 			case pa_slot: m_state_slot = (m_state_slot + 1) % 3; break;
-			case pa_reset: if (game && !m_net_game) { m_mach->reset(); message("Reset", 1500); } break;
+			case pa_reset: if (mine) reset_game(); break;
 			case pa_quit: if (game) stop_game(); break;
 			case pa_look: next_look(); video = true; break;
 			case pa_shape: next_shape(); video = true; break;
@@ -1789,12 +1931,13 @@ const char *app::screen_name() const
 	case screen::settings: return "settings";
 	case screen::net_menu: return "online";
 	case screen::net_lobby: return "lobby";
-	case screen::game: return "game";
+	case screen::game: return m_play.active() ? "watch" : "game";
 	case screen::about: return "about";
 	case screen::mods: case screen::mod_detail: return "mods";
 	case screen::controls: return "controls";
 	case screen::news: return "news";
-	case screen::pause: return "pause";
+	case screen::replays: return "replays";
+	case screen::pause: return m_play.active() ? "watch_menu" : "pause";
 	case screen::touch_arrange: return "touch_arrange";
 	}
 	return "?";
@@ -1948,7 +2091,7 @@ cabinet_inputs app::gather_inputs()
 // and its prompts take over); On and Off as set
 bool app::touch_shown() const
 {
-	if (m_cfg.touch_mode == 2 || m_scripted) return false;
+	if (m_cfg.touch_mode == 2 || m_scripted || m_play.active()) return false;
 	if (m_cfg.touch_mode == 1) return true;
 	return SDL_GetNumTouchDevices() > 0 && m_pads.empty();
 }
@@ -2051,9 +2194,11 @@ void app::update_wide()
 	const wide_game *wg = m_cur_game >= 0 ? wide_game_for(game_list()[size_t(m_cur_game)].id) : nullptr;
 	if (!wg) { m_wide_possible = false; return; }
 	m_wide = std::make_unique<wide_view>(*m_mach, ws, cols, *wg);
+	m_wide->set_clock([this] { return m_mods.frame_count(); });
 }
 
-bool app::start_game(int index, bool net_client)
+// from: a replay to be watched; it gives the game what the recorded one started with
+bool app::start_game(int index, bool net_client, const replay *from)
 {
 	const game_info &g = game_list()[size_t(index)];
 	std::string err;
@@ -2067,14 +2212,28 @@ bool app::start_game(int index, bool net_client)
 		SDL_SetWindowTitle(m_win, "NBA JAM Recomp");
 		return false;
 	}
-	if (!net_client)
+	if (from)
+	{
+		m_mach->set_nvram(from->nvram);
+		m_mach->set_dips(from->dips);
+	}
+	else if (!net_client)
 	{
 		std::vector<u8> nv;
 		if (read_whole_file(nv_path(g), nv)) m_mach->set_nvram(nv);
 		m_mach->set_dips(m_cfg.dips);
 	}
 	// Lua mods patch the ROM / hook frames; they also count in the netplay fingerprint
-	m_mods.set_netplay(m_net_game);
+	m_mods.set_netplay(from ? from->online : m_net_game);
+	m_rec = replay();
+	m_rec.seed = from ? from->seed : u32(std::random_device{}());
+	m_mods.set_seed(m_rec.seed);
+	m_mods.outside() = { from ? mod_outside::play : mod_outside::record, from ? from->answers : std::vector<mod_answer>(), 0 };
+	m_rec_on = m_rec_new = !from;
+	m_rec_reset = false;
+	m_rec_path.clear();
+	for (rec_slot &r : m_rec_slot) r = rec_slot();
+	m_guest = from != nullptr;
 	m_mods.set_other_roms([this](const std::string &id, std::vector<u8> &prog, std::vector<u8> &gfx, bool &wolf, std::string &why) {
 		rom_art::roms r;
 		for (const game_info &o : game_list())
@@ -2084,6 +2243,7 @@ bool app::start_game(int index, bool net_client)
 		return false;
 	});
 	m_mods.start(g.id, *m_mach);
+	if (from) m_mach->set_nvram(from->nvram);   // the recording has it as the mods left it
 	{
 		// true widescreen: the T.E. and Hangtime games (wide_game_for), with their symbol files
 		m_wide.reset();
@@ -2107,7 +2267,7 @@ bool app::start_game(int index, bool net_client)
 #else
 	else if (!m_net_game) message("Press F1 to see the controls", 3000);
 #endif
-	if (m_mods.active_count() > 0)
+	if (m_mods.active_count() > 0 && m_cfg.mod_messages)
 	{
 		std::string log;
 		for (const auto &l : m_mods.take_log()) log += (log.empty() ? "" : "  ") + l;
@@ -2115,7 +2275,7 @@ bool app::start_game(int index, bool net_client)
 	}
 	else
 	{
-		auto log = m_mods.take_log();       // errors of mods that failed to load
+		auto log = m_mods.take_log(true);   // only errors, such as of mods that failed to load
 		if (!log.empty()) message(log.front(), 6000);
 	}
 	return true;
@@ -2123,17 +2283,27 @@ bool app::start_game(int index, bool net_client)
 
 void app::stop_game(bool keep_resume)
 {
+	if (m_mach) rec_save(m_mach->state_hash());
+	m_rec_on = false;
+	m_rec = replay();
+	for (rec_slot &r : m_rec_slot) r = rec_slot();
+	m_play.end();
+	m_watch_cmds.clear();
 	if (!keep_resume) std::remove(resume_path().c_str());
 	m_pic[0].clear(); m_pic[1].clear(); m_pic_pair = false;
 	m_wide.reset();
 	m_wide_possible = false;
 	m_presenting_wide = false;
 	// a netplay client never overwrites its own NVRAM with the host's
-	bool save = !(m_net_game && m_net.role() == netplay::mode::client);
+	// (nor with the one of a replay)
+	bool save = !m_guest && !(m_net_game && m_net.role() == netplay::mode::client);
 	if (m_mach && m_cur_game >= 0 && save)
 		write_whole_file(nv_path(game_list()[size_t(m_cur_game)]), m_mach->nvram());
 	m_mods.stop();
-	m_mods.net_restore();   // a player's own Lua mod settings, after the host's set (1.7)
+	m_mods.net_restore();   // a player's own Lua mod settings, after the host's set (1.7) or a replay's
+	m_mods.outside() = mod_outside();
+	if (m_guest) m_cat->set_mht_version(m_cfg.mht_version);
+	m_guest = false;
 	m_mach.reset();
 	m_cur_game = -1;
 	if (m_net_game)
@@ -2150,7 +2320,16 @@ void app::stop_game(bool keep_resume)
 
 void app::draw_overlay(canvas &cv)
 {
-	if (m_show_help)
+	if (m_play.active()) { draw_watch_inputs(cv); draw_watch(cv); }
+	if (m_show_help && m_play.active())
+	{
+		cv.blend(0, 0, cv.w, cv.h, 0xff000000, 200);
+		int y = 20;
+		for (const char *l : { "WATCHING A REPLAY", "", "Space, pad A      pause and play", "Left, Right       5 seconds back / on", "  with Shift      30 seconds",
+		                       "Up, Down          speed, x1/4 to x8", ", and .  LB, RB   one frame back / on", "T, pad Y          take over and play", "Esc, pad Start    menu", "H, pad Back       hide or show the controls", "I, pad X          the players' inputs", "B, pad B          letters or controller buttons", "F12               screenshot" })
+		{ cv.text(8, y, l, y == 20 ? 0xffffd040 : 0xffffffff); y += 14; }
+	}
+	else if (m_show_help)
 	{
 		cv.blend(0, 0, cv.w, cv.h, 0xff000000, 200);
 		int y = 6;
@@ -2201,8 +2380,9 @@ void app::draw_overlay(canvas &cv)
 	if (m_paused) { std::string pt = "PAUSED"; cv.text(cv.w / 2 - cv.text_w(pt, 2) / 2, cv.h / 2 - 8, pt, 0xffffff40, 2); }
 	if (!m_message.empty() && SDL_GetTicks() < m_message_until)
 	{
-		cv.blend(0, cv.h - 14, cv.w, 14, 0xff000000, 170);
-		cv.text(4, cv.h - 11, m_message.substr(0, size_t(cv.w / 8)), 0xffffffff);
+		const int up = m_play.active() && !m_watch_spots.empty() ? ui::watch_bar_h(m_watch_bar) + 8 : 0;   // above a replay's bar
+		cv.blend(0, cv.h - 14 - up, cv.w, 14, 0xff000000, 170);
+		cv.text(4, cv.h - 11 - up, m_message.substr(0, size_t(cv.w / 8)), 0xffffffff);
 	}
 }
 
@@ -2479,6 +2659,7 @@ void app::menu_frame()
 			}
 			else if (r.id == ui::pk_controls) { m_ctl_scr = ui::screen(); m_screen = screen::controls; return; }
 			else if (r.id == ui::pk_news) { m_news_scr = ui::screen(); m_screen = screen::news; return; }
+			else if (r.id == ui::pk_replays) { open_replays(); return; }
 			else if (r.id == ui::pk_about) { m_about_scr = ui::screen(); m_screen = screen::about; return; }
 			else if (r.id == ui::pk_romdir) open_rom_folder();
 			else if (r.id == ui::pk_romtree) open_rom_folder(true);
@@ -2524,11 +2705,13 @@ ui::settings_state app::settings_now()
 	st.tv_margins = m_cfg.tv_margins;
 	st.frame_log = m_cfg.frame_log;
 	st.perf_hud = m_cfg.perf_hud;
+	st.mod_messages = m_cfg.mod_messages;
 	st.frame_rate = m_cfg.frame_rate;
 	st.volume = m_cfg.volume;
 	st.free_play = m_cfg.dips.free_play; st.four_players = m_cfg.dips.four_players; st.video_clips = m_cfg.dips.video_clips; st.country = m_cfg.dips.country;
 	st.news = m_cfg.news;
 	st.save_states = m_cfg.save_states;
+	st.mht_version = m_cfg.mht_version;
 	st.pause_buttons = m_cfg.pause_buttons;
 	st.quick_pad = m_cfg.quick_pad;
 	st.menu_music = m_cfg.menu_music; st.menu_sounds = m_cfg.menu_sounds; st.menu_volume = m_cfg.menu_volume;
@@ -2555,10 +2738,17 @@ void app::apply_settings(const ui::settings_state &want)
 	m_cfg.pause_buttons = std::clamp(want.pause_buttons, 0, 2);
 	m_cfg.quick_pad = std::clamp(want.quick_pad, 0, 2);
 	m_cfg.save_states = want.save_states;
+	if (want.mht_version != had.mht_version)
+	{
+		m_cfg.mht_version = std::clamp(want.mht_version, 0, 1);
+		m_cat->set_mht_version(m_cfg.mht_version);
+		rescan_roms(0);                    // menus and art from the chosen program
+	}
 	m_cfg.menu_music = want.menu_music; m_cfg.menu_sounds = want.menu_sounds; m_cfg.menu_volume = std::clamp(want.menu_volume, 0.0f, 1.0f);
 	m_cfg.tv_margins = want.tv_margins;
 	m_cfg.frame_log = want.frame_log;
 	m_cfg.perf_hud = want.perf_hud;
+	m_cfg.mod_messages = want.mod_messages;
 	m_cfg.frame_rate = std::clamp(want.frame_rate, 0, 2);
 	m_cfg.touch_mode = std::clamp(want.touch_mode, 0, 2);
 	m_cfg.dual_screen = std::clamp(want.dual_screen, 0, 3);
@@ -3507,6 +3697,7 @@ bool app::step_game(bool menu_open)
 			cabinet_inputs local = menu_open ? menu_inputs() : gather_inputs();
 			if (!menu_open) m_mods.apply_presses(local, m_net.local_slot());   // nba.press (1.6), sent like the pad
 			cabinet_inputs in = m_net.frame_inputs(local.p[0]);
+			rec_frame(in);                                             // N5.4: the same on every computer
 			m_mods.take_inputs(in);                                    // nba.input / nba.hold (6.F2)
 			m_mach->set_inputs(in);
 			m_mach->run_frame();
@@ -3515,23 +3706,26 @@ bool app::step_game(bool menu_open)
 			ran = true;
 		}
 	}
+	else if (m_play.active()) ran = watch_step();                             // N5.4
 	else if (!m_paused && !menu_open)
 	{
 		cabinet_inputs in = gather_inputs();
 		m_mods.apply_presses(in);                                          // nba.press (1.6)
+		rec_frame(in);
 		m_mods.take_inputs(in);                                            // nba.input / nba.hold (6.F2)
 		m_mach->set_inputs(in);
 		m_mach->run_frame();
 		m_mods.frame();
 		ran = true;
 	}
-	for (const auto &l : m_mods.take_log()) message(l, 4000);
+	for (const auto &l : m_mods.take_log(!m_cfg.mod_messages)) if (!m_play.seeking()) message(l, 4000);
 	if (ran)
 	{
 		for (int &c : m_coin_pulse) c = std::max(0, c - 1);
 		m_service_pulse = std::max(0, m_service_pulse - 1);
 		m_abuf.clear();
 		m_mach->take_audio(m_abuf);
+		if (m_play.active() && m_watch_quiet) { m_abuf.clear(); m_join.jump(); }   // sound at normal speed only
 		m_join.apply(m_abuf);
 		if (m_audio_ratio != 1.0 && m_abuf.size() > 1)
 		{
@@ -3578,6 +3772,9 @@ void app::keep_picture()
 	std::vector<u32> &px = m_pic[m_pic_cur];
 	px.assign(size_t(w) * h, 0xff000000u);
 	m_pic_w = w; m_pic_h = h;
+	// the wide picture: 1 frame old, 2 when the game left out drawing in the last one
+	m_pic_age = m_presenting_wide && m_mods.frame_count() - m_wide->done_at() <= 1 ? 1 : 2;
+	m_pic_pan = m_presenting_wide ? m_wide->render_centre() - m_wide->game_centre() : 0;
 	if (m_presenting_wide)
 	{
 		const u32 *pens = m_mach->pens();
@@ -3598,6 +3795,8 @@ bool app::game_frame(int steps, float blend)
 {
 	// Esc, the Guide button, or the held shortcut: the pause menu (U5.1)
 	if (m_menu_back || pause_shortcut()) { open_pause(); return false; }
+	for (watch w : std::vector<watch>(std::exchange(m_watch_cmds, {}))) if (m_play.active() && m_screen == screen::game) do_watch(w);
+	if (m_screen != screen::game) return false;
 	bool ran = false;
 	for (int i = 0; i < steps; i++)
 	{
@@ -3623,7 +3822,7 @@ bool app::game_frame(int steps, float blend)
 	else
 		std::memcpy(cv.px.data(), cur.data(), size_t(w) * h * 4);
 	if (m_shot) save_screenshot(cur.data(), w, h);         // the game picture, without the overlay
-	draw_mod_overlay(cv, m_mods.draws());                  // nba.text / rect / line (1.6)
+	draw_mod_overlay(cv, m_mods.draws(), (cv.w - 400) / 2, m_pic_age, m_pic_pan);   // nba.text / rect / line (1.6)
 	draw_overlay(cv);
 	present(cv.px.data(), w, h, true);
 	return ran;
@@ -3676,6 +3875,8 @@ void app::save_slot(int n)
 	std::string err;
 	u32 hash = 0;
 	if (!write_state(slot_path(n), err, hash)) { message("Could not save: " + err, 4000); return; }
+	m_rec_slot[n] = { m_rec_on, m_rec_reset, hash, m_rec_on ? m_rec : replay() };
+	m_rec_slot[n].rec.answers = m_mods.outside().list;
 	SDL_Log("save state: slot %d saved, game state %08x", n + 1, hash);
 	message("Saved in slot " + std::to_string(n + 1), 2000);
 	read_slots();
@@ -3711,6 +3912,7 @@ bool app::load_slot(int n)
 {
 	std::string err;
 	u32 saved = 0, now = 0;
+	const u32 left_at = m_mach->state_hash();
 	if (!read_state(slot_path(n), err, saved, now))
 	{
 		message(err.empty() ? "Slot " + std::to_string(n + 1) + " is empty" : "Could not load: " + err, err.empty() ? 2000 : 4000);
@@ -3718,7 +3920,688 @@ bool app::load_slot(int n)
 	}
 	SDL_Log("save state: slot %d loaded, game state %08x%s", n + 1, now, now == saved ? ", as saved" : ", NOT as saved");
 	message("Loaded slot " + std::to_string(n + 1), 2000);
+	// the recording goes back to where the slot was saved. A slot of another session has no
+	// way from power-on to it: what was recorded so far is kept, and the rest is not recorded
+	if (m_rec_slot[n].ok && m_rec_slot[n].hash == saved && now == saved)
+	{
+		m_rec = m_rec_slot[n].rec;
+		m_rec_reset = m_rec_slot[n].reset;
+		m_mods.outside().list = m_rec.answers;
+		m_rec_on = true;
+	}
+	else if (m_rec_on)
+	{
+		rec_save(left_at);
+		m_rec_on = false;
+		SDL_Log("replay: recording ends here, the loaded state is from another session");
+		message("Loaded slot " + std::to_string(n + 1) + ". No replay from here", 3500);
+	}
 	return true;
+}
+
+// ---------------------------------------------------------------- replays: recording (N5.4)
+void app::reset_game()
+{
+	m_mach->reset();
+	m_rec_reset = true;                  // it happened before the next frame
+	message("Reset", 1500);
+}
+
+// before each frame, with the inputs it gets (before a mod holds any of them back)
+void app::rec_frame(const cabinet_inputs &in)
+{
+	if (!m_rec_on) return;
+	if (m_rec_new)
+	{
+		m_rec_new = false;
+		m_rec.game = game_list()[size_t(m_cur_game)].id;
+		m_rec.mods = m_mods.net_description(m_rec.game);
+		m_rec.started_at = int64_t(std::time(nullptr));
+		m_rec.online = m_net_game;
+		m_rec.players = u8(m_net_game ? m_net.players() : 1);
+		m_rec.dips = m_net_game && m_net.role() == netplay::mode::client ? m_net.start_dips() : m_cfg.dips;
+		m_rec.nvram = m_mach->nvram();
+		m_rec.fingerprint = m_mach->fingerprint();
+	}
+	m_rec.record(in, m_rec_reset, *m_mach);
+	m_rec_reset = false;
+}
+
+static std::string utf8_of(const std::filesystem::path &p) { auto u = p.u8string(); return std::string(u.begin(), u.end()); }
+
+// into replays/<game>/<date>.njr, the 20 newest of each game; the same file when called again
+void app::rec_save(u32 end_hash)
+{
+	if (!m_rec_on || m_cur_game < 0 || m_rec.count() < 600) return;
+	m_rec.end_hash = end_hash;
+	m_rec.build = app_version();
+	m_rec.answers = m_mods.outside().list;
+	const std::string dir = path_join(path_join(m_base, "replays"), m_rec.game);
+	if (m_rec_path.empty())
+	{
+		std::time_t t = std::time_t(m_rec.started_at);
+		char name[40];
+		std::strftime(name, sizeof name, "%Y%m%d-%H%M%S.njr", std::localtime(&t));
+		m_rec_path = path_join(dir, name);
+	}
+	const std::vector<u8> file = m_rec.encode();
+	if (file.empty() || !write_whole_file(m_rec_path, file)) { SDL_Log("replay: could not write %s", m_rec_path.c_str()); return; }
+	SDL_Log("replay: %u frames saved as %s (%d bytes), game state %08x", m_rec.count(), m_rec_path.c_str(), int(file.size()), end_hash);
+	std::vector<std::string> all;
+	std::error_code ec;
+	for (auto &e : std::filesystem::directory_iterator(std::filesystem::u8path(dir), ec))
+		if (e.path().extension() == ".njr") all.push_back(utf8_of(e.path()));
+	std::sort(all.begin(), all.end());
+	for (size_t i = 0; i + 20 < all.size(); i++) std::filesystem::remove(std::filesystem::u8path(all[i]), ec);
+}
+
+// ---------------------------------------------------------------- replays: watching
+static constexpr double kWatchSpeed[] = { 0.25, 0.5, 1, 2, 4, 8 };
+
+bool app::start_replay(const std::string &path)
+{
+	std::vector<u8> file;
+	replay rp;
+	std::string why;
+	auto refuse = [&](const std::string &w) { SDL_Log("replay: %s not played: %s", path.c_str(), w.c_str()); message("Cannot play: " + w, 6000); return false; };
+	if (!read_whole_file(path, file)) return refuse("the file cannot be read");
+	if (!replay::decode(file, rp, why)) return refuse(why);
+	int idx = -1;
+	for (size_t i = 0; i < game_list().size(); i++) if (rp.game == game_list()[i].id) idx = int(i);
+	if (idx < 0) return refuse("it is of a game this version does not have");
+	if (!m_avail[size_t(idx)]) return refuse(std::string("you don't have ") + game_list()[size_t(idx)].title);
+	// the Lua mods it was recorded with, with their options; the player's own come back after
+	m_mods.scan(path_join(m_base, "mods"), path_join(m_base, "mods.ini"));
+	if (!m_mods.net_apply(rp.game, rp.mods, why, "the replay")) return refuse(why);
+	// Maximum Hangtime has two versions: the one that was recorded is used, whichever is set
+	bool same = false;
+	for (int k = 0; k < 2 && !same; k++)
+	{
+		if (k == 1) { if (rp.game != "nbamht") break; m_cat->set_mht_version(1 - m_cfg.mht_version); }
+		if (!start_game(idx, false, &rp)) { m_mods.net_restore(); m_cat->set_mht_version(m_cfg.mht_version); m_screen = screen::replays; return false; }
+		same = m_mach->fingerprint() == rp.fingerprint;
+	}
+	if (!same)
+	{
+		stop_game();
+		m_screen = screen::replays;
+		return refuse("your ROMs are not the ones it was recorded with");
+	}
+#ifdef __ANDROID__
+	const size_t marks = 20;             // save states kept for going back, about 2.6 MB each
+#else
+	const size_t marks = 48;
+#endif
+	const std::string build = rp.build;
+	m_play.begin(std::move(rp), *m_mach, m_mods, marks);
+	for (const std::string &v : m_cfg.replay_views)
+		if (m_mods.set_view(v, true)) SDL_Log("replay: %s is shown over it", v.c_str());
+	m_watch_path = path;
+	m_watch_paused = m_watch_quiet = m_watch_drift_said = false;
+	m_watch_speed = 2;
+	m_watch_acc = 0;
+	m_watch_cmds.clear();
+	m_watch_hud_until = SDL_GetTicks() + 4000;
+	SDL_SetWindowTitle(m_win, (std::string("NBA JAM Recomp - ") + game_list()[size_t(idx)].title + "   [REPLAY]").c_str());
+	SDL_Log("replay: playing %s, %u frames, recorded by %s", path.c_str(), m_play.count(), build.c_str());
+	return true;
+}
+
+// the Lua mods that can be shown over a replay of a game: those that only show something and
+// that it was not recorded with
+std::vector<ui::replays_state::row::view> app::watch_views(const std::string &game, const std::string &recorded)
+{
+	std::vector<ui::replays_state::row::view> v;
+	for (const mod_script *m : m_mods.view_mods(game))
+	{
+		if (("\n" + recorded).find("\n" + m->file + "\t") != std::string::npos) continue;
+		const bool on = m_play.active() ? m_mods.view_on(m->file) : std::count(m_cfg.replay_views.begin(), m_cfg.replay_views.end(), m->file) != 0;
+		v.push_back({ m->file, m->name, on });
+	}
+	return v;
+}
+
+// one of them on or off, for this and every other replay
+void app::set_watch_view(const std::string &file, bool on)
+{
+	if (m_play.active() && !m_mods.set_view(file, on)) on = false;
+	auto &v = m_cfg.replay_views;
+	v.erase(std::remove(v.begin(), v.end(), file), v.end());
+	if (on) v.push_back(file);
+	save_config(m_cfgpath, m_cfg);
+	SDL_Log("replay: %s %s over replays", file.c_str(), on ? "shown" : "not shown");
+}
+
+void app::watch_seek(u32 frame)
+{
+	std::string why;
+	if (!m_play.seek(frame, why)) { message("Cannot go back: " + why, 4000); return; }
+	SDL_ClearQueuedAudio(m_audio);
+	m_join.jump();
+}
+
+void app::do_watch(watch w)
+{
+	m_watch_hud_until = SDL_GetTicks() + 2500;
+	const double hz = m_mach->refresh_hz();
+	const u32 at = m_play.heading();
+	auto by = [&](double seconds) { watch_seek(u32(std::clamp(double(at) + seconds * hz, 0.0, double(m_play.count())))); };
+	switch (w)
+	{
+		case watch::toggle:
+			if (m_play.at_end()) { watch_seek(0); m_watch_paused = false; }      // again from the start
+			else m_watch_paused = !m_watch_paused;
+			break;
+		case watch::back: by(-5); break;
+		case watch::forward: by(5); break;
+		case watch::back_far: by(-30); break;
+		case watch::forward_far: by(30); break;
+		case watch::slower: m_watch_speed = std::max(0, m_watch_speed - 1); break;
+		case watch::faster: m_watch_speed = std::min(int(std::size(kWatchSpeed)) - 1, m_watch_speed + 1); break;
+		case watch::step_back: m_watch_paused = true; if (at > 0) watch_seek(at - 1); break;
+		case watch::step_forward: m_watch_paused = true; watch_seek(at + 1); break;
+		case watch::take_over: take_over(); break;
+		case watch::menu:
+			open_pause();
+			m_combo_wait = true;               // Start still held is not the shortcut that closes it
+			break;
+		case watch::inputs:
+			m_cfg.replay_inputs = !m_cfg.replay_inputs;
+			save_config(m_cfgpath, m_cfg);
+			break;
+		case watch::style:
+			m_cfg.replay_buttons = (m_cfg.replay_buttons + 1) % ui::kButtonStyles;
+			save_config(m_cfgpath, m_cfg);
+			break;
+		case watch::bar:
+			m_watch_bar = !m_watch_bar;
+			if (!m_watch_bar)
+			{
+				m_watch_hud_until = 0;
+				const ui::device d = m_ui_in.last_device();
+				const bool pad = d == ui::device::xbox || d == ui::device::playstation || d == ui::device::nintendo;
+				message(pad ? "Controls hidden. The same button shows them" : "Controls hidden. H shows them", 2500);
+			}
+			break;
+	}
+}
+
+bool app::watch_key(SDL_Keycode k, Uint16 mod)
+{
+	const bool more = (mod & KMOD_SHIFT) != 0;
+	watch w;
+	switch (k)
+	{
+		case SDLK_SPACE: case SDLK_RETURN: case SDLK_SELECT: case SDLK_p: case SDLK_PAUSE: w = watch::toggle; break;
+		case SDLK_LEFT: w = more ? watch::back_far : watch::back; break;
+		case SDLK_RIGHT: w = more ? watch::forward_far : watch::forward; break;
+		case SDLK_UP: w = watch::faster; break;
+		case SDLK_DOWN: w = watch::slower; break;
+		case SDLK_COMMA: w = watch::step_back; break;
+		case SDLK_PERIOD: w = watch::step_forward; break;
+		case SDLK_t: w = watch::take_over; break;
+		case SDLK_h: w = watch::bar; break;
+		case SDLK_i: w = watch::inputs; break;
+		case SDLK_b: w = watch::style; break;
+		default: return false;
+	}
+	m_watch_cmds.push_back(w);
+	return true;
+}
+
+bool app::watch_button(int button)
+{
+	watch w;
+	switch (button)
+	{
+		case SDL_CONTROLLER_BUTTON_A: w = watch::toggle; break;
+		case SDL_CONTROLLER_BUTTON_DPAD_LEFT: w = watch::back; break;
+		case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: w = watch::forward; break;
+		case SDL_CONTROLLER_BUTTON_DPAD_UP: w = watch::faster; break;
+		case SDL_CONTROLLER_BUTTON_DPAD_DOWN: w = watch::slower; break;
+		case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: w = watch::step_back; break;
+		case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: w = watch::step_forward; break;
+		case SDL_CONTROLLER_BUTTON_Y: w = watch::take_over; break;
+		case SDL_CONTROLLER_BUTTON_START: w = watch::menu; break;
+		case SDL_CONTROLLER_BUTTON_BACK: w = watch::bar; break;
+		case SDL_CONTROLLER_BUTTON_X: w = watch::inputs; break;
+		case SDL_CONTROLLER_BUTTON_B: w = watch::style; break;
+		default: return false;
+	}
+	m_watch_cmds.push_back(w);
+	return true;
+}
+
+// a tap or a click: what the bar has there, or on the picture: the middle pauses, the sides
+// go back or on
+void app::watch_touch(float px, float py)
+{
+	int ww = 1, wh = 1, dw = 0, dh = 0;
+	SDL_GetWindowSize(m_win, &ww, &wh);
+	if (m_gl.ok()) m_gl.drawable_size(dw, dh); else if (m_ren) SDL_GetRendererOutputSize(m_ren, &dw, &dh);
+	ww = std::max(1, ww);
+	wh = std::max(1, wh);
+	const view_rect v = view_for(dw, dh, m_watch_cw, m_watch_ch, true);
+	const float cx = (px * float(dw) / float(ww) - float(v.x)) * float(m_watch_cw) / float(std::max(1, v.w));
+	const float cy = (py * float(dh) / float(wh) - float(v.y)) * float(m_watch_ch) / float(std::max(1, v.h));
+	for (const ui::bar_spot &s : m_watch_spots)
+	{
+		if (!s.r.has(cx, cy)) continue;
+		switch (s.id)
+		{
+			case ui::wb_line: m_watch_hud_until = SDL_GetTicks() + 2500; watch_seek(u32(std::clamp((cx - s.r.x) / s.r.w, 0.0f, 1.0f) * float(m_play.count()))); return;
+			case ui::wb_toggle: m_watch_cmds.push_back(watch::toggle); return;
+			case ui::wb_back: m_watch_cmds.push_back(watch::back); return;
+			case ui::wb_forward: m_watch_cmds.push_back(watch::forward); return;
+			case ui::wb_step_back: m_watch_cmds.push_back(watch::step_back); return;
+			case ui::wb_step_forward: m_watch_cmds.push_back(watch::step_forward); return;
+			case ui::wb_slower: m_watch_cmds.push_back(watch::slower); return;
+			case ui::wb_faster: m_watch_cmds.push_back(watch::faster); return;
+			case ui::wb_take_over: m_watch_cmds.push_back(watch::take_over); return;
+			case ui::wb_menu: m_watch_cmds.push_back(watch::menu); return;
+			case ui::wb_inputs: m_watch_cmds.push_back(watch::inputs); return;
+			case ui::wb_style: m_watch_cmds.push_back(watch::style); return;
+			case ui::wb_hide: m_watch_cmds.push_back(watch::bar); return;
+			default: break;
+		}
+	}
+	const float x = px / float(ww);
+	m_watch_cmds.push_back(x < 0.3f ? watch::back : x > 0.7f ? watch::forward : watch::toggle);
+}
+
+// one tick of the replay being watched
+bool app::watch_step()
+{
+	bool ran = false;
+	auto skip_sound = [&] { m_abuf.clear(); m_mach->take_audio(m_abuf); };
+	if (m_play.seeking())
+	{
+		// as many frames as fit in a moment, so the picture and the menu keep moving
+		const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(30);
+		while (m_play.seek_step()) { ran = true; if (std::chrono::steady_clock::now() >= until) break; skip_sound(); }
+		m_watch_quiet = true;
+		m_watch_acc = 0;
+		if (!m_play.seeking()) SDL_Log("replay: went to frame %u, game state %08x", m_play.pos(), m_mach->state_hash());
+	}
+	else if (!m_watch_paused && m_screen == screen::game)
+	{
+		m_watch_quiet = kWatchSpeed[m_watch_speed] != 1;
+		m_watch_acc += kWatchSpeed[m_watch_speed];
+		for (; m_watch_acc >= 1; m_watch_acc -= 1)
+		{
+			if (ran) skip_sound();
+			if (!m_play.step()) break;
+			ran = true;
+		}
+		if (m_play.at_end())
+		{
+			m_watch_paused = true;
+			m_watch_acc = 0;
+			SDL_Log("replay: ended at frame %u, game state %08x, %s", m_play.pos(), m_mach->state_hash(), m_play.drift() < 0 ? "as recorded" : "NOT as recorded");
+			if (m_play.drift() < 0) message("The end. Y or T: play on from here", 5000);
+		}
+	}
+	if (m_play.drift() >= 0 && !m_watch_drift_said)
+	{
+		m_watch_drift_said = true;
+		const std::string at = ui::clock_text(int(double(m_play.drift()) / m_mach->refresh_hz()));
+		SDL_Log("replay: differs from the recording at frame %d", int(m_play.drift()));
+		message("Not as recorded since " + at + " (made by " + m_play.recording().build + ")", 8000);
+	}
+	return ran;
+}
+
+// The replay stops and the player goes on from here, offline. The recording goes on as well:
+// the replay's inputs up to here, then the player's
+void app::take_over()
+{
+	if (m_play.seeking()) { message("Wait until it is there", 1500); return; }
+	m_rec = m_play.up_to_here();
+	mod_outside &o = m_mods.outside();
+	o.list = m_rec.answers;
+	o.mode = mod_outside::record;
+	m_rec.started_at = int64_t(std::time(nullptr));
+	m_rec_path.clear();
+	m_rec_on = true;
+	m_rec_new = m_rec_reset = false;
+	SDL_Log("replay: taken over at frame %u, game state %08x", m_play.pos(), m_mach->state_hash());
+	m_play.end();
+	m_test = m_paused = false;
+	for (int &c : m_coin_pulse) c = 0;
+	m_service_pulse = 0;
+	m_join.jump();
+	SDL_SetWindowTitle(m_win, (std::string("NBA JAM Recomp - ") + game_list()[size_t(m_cur_game)].title + "   [Esc: pause menu  F1: help]").c_str());
+	message("You are playing now", 2500);
+}
+
+// The button a player has Shoot, Pass and Turbo on: a recording only has the game's own buttons,
+// so this is the control profile of that player here. Of several, one of the four on the face.
+ui::pad_names app::watch_names(int pad)
+{
+	ui::pad_names n;
+	const pad_profile &pp = active_profile(pad);
+	for (int i = 0; i < 3; i++)
+	{
+		const std::vector<pad_input> &b = pp.bind[A_SHOOT + i];
+		n.of[i] = b.empty() ? "" : pad_input_name(b[0]);
+		for (const pad_input &in : b)
+			if (!in.axis && in.code <= SDL_CONTROLLER_BUTTON_Y) { n.of[i] = pad_input_name(in); break; }
+	}
+	return n;
+}
+
+// What each person in the game pressed, on the side of his team. The game itself knows who is a
+// person and who the computer plays (PSTATUS, a bit a seat: 1 and 2 are the left team, 3 and 4
+// the right), so nothing is shown in attract mode or for a computer player.
+void app::draw_watch_inputs(canvas &cv)
+{
+	if (!m_cfg.replay_inputs) return;
+	const auto &sy = m_mods.symbols();
+	const auto who = sy.find("PSTATUS"), kit = sy.find("TWOPLAYERS");
+	if (who == sy.end()) return;
+	const unsigned people = m_mach->peek16(who->second);
+	// set up as a two-player cabinet, controllers 1 and 2 have the seats 2 and 3: one a team
+	const bool two = kit != sy.end() && m_mach->peek16(kit->second) != 0;
+	std::vector<ui::input_list> all;
+	for (int seat = 0; seat < 4; seat++)
+	{
+		const int pad = two ? seat - 1 : seat;
+		if (!(people >> seat & 1) || pad < 0 || (two && pad > 1)) continue;
+		ui::input_list l;
+		l.name = "P" + std::to_string(pad + 1);
+		l.right = seat >= 2;
+		l.names = watch_names(pad);
+		for (const replay::held &h : m_play.recording().history(pad, m_play.pos(), size_t(ui::kInputRows)))
+			l.rows.push_back({ int(std::min(h.frames, 999u)), h.x, h.y, h.shoot, h.pass, h.turbo });
+		all.push_back(std::move(l));
+	}
+	ui::draw_inputs(cv, all, ui::button_style(m_cfg.replay_buttons));
+}
+
+// The bar under the picture: the timeline and the controls. With the controls hidden, the
+// timeline still shows when something was just pressed, while paused and on its way
+void app::draw_watch(canvas &cv)
+{
+	m_watch_spots.clear();
+	const bool still = m_watch_paused || m_play.seeking();
+	if (!m_watch_bar && !still && SDL_GetTicks() > m_watch_hud_until) return;
+	const double hz = m_mach->refresh_hz(), n = std::max(1u, m_play.count());
+	ui::watch_bar b;
+	b.at = m_play.pos() / n;
+	b.to = m_play.heading() / n;
+	b.pos = int(m_play.heading() / hz);
+	b.length = int(m_play.count() / hz);
+	b.state = m_play.seeking() ? "..." : m_play.at_end() ? "END" : m_watch_paused ? "PAUSED" : ui::watch_speeds()[size_t(m_watch_speed)];
+	b.paused = m_watch_paused;
+	b.controls = m_watch_bar;
+	b.inputs = m_cfg.replay_inputs;
+	b.style = ui::button_style(m_cfg.replay_buttons);
+	b.names = watch_names(0);
+	m_watch_spots = ui::draw_watch_bar(cv, b, m_ui_in.last_device());
+	m_watch_cw = cv.w;
+	m_watch_ch = cv.h;
+}
+
+ui::watch_state app::watch_now()
+{
+	const double hz = m_mach->refresh_hz();
+	ui::watch_state st;
+	st.game = game_list()[size_t(m_cur_game)].title;
+	st.pos = int(m_play.heading() / hz);
+	st.length = int(m_play.count() / hz);
+	st.speed = m_watch_speed;
+	st.volume = m_cfg.volume;
+	st.inputs = m_cfg.replay_inputs;
+	st.style = m_cfg.replay_buttons;
+	st.views = watch_views(m_play.recording().game, m_play.recording().mods);
+	return st;
+}
+
+// the menu over a replay; the picture behind it follows the timeline
+bool app::watch_menu_frame()
+{
+	ui_frame_begin();
+	const bool ran = step_game(true);
+	if (m_menu_guide || pause_shortcut()) { resume_game(); return ran; }
+	ui::event ev;
+	while (ui_next(ev))
+	{
+		const ui::result r = m_watch_scr.handle(ev);
+		const ui::item *it = m_watch_scr.find(r.id);
+		if (r.what == ui::result::back) { resume_game(); return ran; }
+		if (r.what == ui::result::changed && it)
+		{
+			if (r.id == ui::wt_volume) m_cfg.volume = std::clamp(std::round(it->value * 10.0f) / 10.0f, 0.0f, 1.0f);
+			if (r.id == ui::wt_inputs) { m_cfg.replay_inputs = it->on; save_config(m_cfgpath, m_cfg); }
+			if (r.id == ui::wt_style) { m_cfg.replay_buttons = std::clamp(it->choice, 0, ui::kButtonStyles - 1); save_config(m_cfgpath, m_cfg); }
+			if (r.id >= ui::wt_view0)
+			{
+				const auto v = watch_views(m_play.recording().game, m_play.recording().mods);
+				if (size_t(r.id - ui::wt_view0) < v.size()) set_watch_view(v[size_t(r.id - ui::wt_view0)].file, it->on);
+			}
+			if (r.id == ui::wt_speed) m_watch_speed = std::clamp(it->choice, 0, int(std::size(kWatchSpeed)) - 1);
+			if (r.id == ui::wt_pos) watch_seek(u32(double(it->value) * m_mach->refresh_hz()));
+		}
+		if (r.what != ui::result::activated) continue;
+		switch (r.id)
+		{
+			case ui::wt_resume: if (!m_play.at_end()) m_watch_paused = false; resume_game(); return ran;
+			case ui::wt_restart: watch_seek(0); m_watch_paused = false; resume_game(); return ran;
+			case ui::wt_take_over: take_over(); if (!m_play.active()) { resume_game(); return ran; } break;
+			case ui::wt_export: export_replay(m_watch_path); break;
+			case ui::wt_shot:
+			{
+				canvas g(m_mach->width(), m_mach->height());
+				std::memcpy(g.px.data(), m_mach->frame(), g.px.size() * 4);
+				save_screenshot(g.px.data(), g.w, g.h);
+				break;
+			}
+			case ui::wt_quit: stop_game(); open_replays(m_watch_path); return ran;
+			default: break;
+		}
+	}
+	ui::update_watch(m_watch_scr, watch_now());
+	show_over_game(m_watch_scr);
+	return ran;
+}
+
+// ---------------------------------------------------------------- the Replays screen
+void app::open_replays(const std::string &select)
+{
+	namespace fs = std::filesystem;
+	struct found { replay head; std::string path; bool imported; };
+	std::vector<found> all;
+	std::error_code ec;
+	auto look = [&](const std::string &folder, bool imported) {
+		for (auto &e : fs::directory_iterator(fs::u8path(path_join(path_join(m_base, "replays"), folder)), ec))
+		{
+			std::vector<u8> file;
+			found f{ {}, utf8_of(e.path()), imported };
+			std::string err;
+			if (e.path().extension() != ".njr" || e.file_size(ec) > replay::kMaxFile || !read_whole_file(f.path, file)) continue;
+			if (!replay::decode(file, f.head, err, true)) { SDL_Log("replay: %s: %s", f.path.c_str(), err.c_str()); continue; }
+			all.push_back(std::move(f));
+		}
+	};
+	for (const game_info &g : game_list()) look(g.id, false);
+	look("imported", true);
+	std::sort(all.begin(), all.end(), [](const found &a, const found &b) { return a.head.started_at > b.head.started_at; });
+	if (all.size() > 800) all.resize(800);
+
+	m_mods.scan(path_join(m_base, "mods"), path_join(m_base, "mods.ini"));      // to compare with what they were recorded with
+	m_replays = ui::replays_state();
+	m_replay_files.clear();
+	m_replay_sel = 0;
+	for (const found &f : all)
+	{
+		ui::replays_state::row r;
+		r.game = f.head.game;
+		r.why = "This version does not have the game.";
+		for (size_t i = 0; i < game_list().size(); i++)
+			if (f.head.game == game_list()[i].id) { r.game = game_list()[i].title; r.why = m_avail[i] ? "" : "The ROMs of this game are missing."; }
+		std::time_t t = std::time_t(f.head.started_at);
+		char when[40] = "";
+		if (const std::tm *tm = std::localtime(&t)) std::strftime(when, sizeof when, "%d %b %Y %H:%M", tm);
+		r.when = when;
+		if (const std::tm *tm = std::localtime(&t)) std::strftime(when, sizeof when, "%d %b %H:%M", tm);
+		r.when_short = when;
+		r.length = ui::clock_text(int(f.head.length / 54.71));      // both boards run at about this rate
+		r.version = f.head.build + (f.head.build == app_version() ? "" : " (not this one)");
+		if (f.head.online) r.players = "Online, " + std::to_string(f.head.players) + " players";
+		for (const mod_manager::recorded &m : m_mods.recorded_mods(f.head.mods))
+		{
+			static const char *const state[] = { "", "missing", "another version", "does not load" };
+			r.mods.push_back({ m.name, state[m.state], m.options });
+			if (r.why.empty() && m.state == mod_manager::recorded::missing) r.why = "The mod " + m.file + " is missing.";
+			if (r.why.empty() && m.state == mod_manager::recorded::differs) r.why = "Your " + m.name + " mod is not the version it was recorded with.";
+			if (r.why.empty() && m.state == mod_manager::recorded::broken) r.why = "Your " + m.name + " mod does not load.";
+		}
+		r.views = watch_views(f.head.game, f.head.mods);
+		r.imported = f.imported;
+		if (f.path == select) m_replay_sel = int(m_replay_files.size());
+		m_replays.rows.push_back(std::move(r));
+		m_replay_files.push_back(f.path);
+	}
+	m_replays_scr = ui::make_replays(m_replays);
+	m_replays_scr.tabs[0].panels[0].focus = m_replay_sel;
+	m_replays_scr.fix_focus();
+	m_screen = screen::replays;
+}
+
+void app::replays_frame()
+{
+	ui_frame_begin();
+	ui::event ev;
+	while (ui_next(ev))
+	{
+		const ui::result r = m_replays_scr.handle(ev);
+		m_replay_sel = ui::replays_index(m_replays_scr, m_replay_sel);
+		const bool have = m_replay_sel >= 0 && size_t(m_replay_sel) < m_replay_files.size();
+		if (r.what == ui::result::back) { m_screen = screen::menu; return; }
+		if (r.what == ui::result::yes && r.id == ui::rp_delete && have)
+		{
+			std::error_code ec;
+			std::filesystem::remove(std::filesystem::u8path(m_replay_files[size_t(m_replay_sel)]), ec);
+			SDL_Log("replay: %s deleted", m_replay_files[size_t(m_replay_sel)].c_str());
+			const size_t next = std::min(size_t(m_replay_sel) + 1, m_replay_files.size() - 1);
+			open_replays(std::string(m_replay_files[next]));
+			return;
+		}
+		if (r.what == ui::result::changed && have && r.id >= ui::rp_view0)
+		{
+			const auto &views = m_replays.rows[size_t(m_replay_sel)].views;
+			const ui::item *it = m_replays_scr.find(r.id);
+			if (it && size_t(r.id - ui::rp_view0) < views.size())
+			{
+				const std::string file = views[size_t(r.id - ui::rp_view0)].file;
+				const bool on = it->on;
+				set_watch_view(file, on);
+				for (auto &row : m_replays.rows) for (auto &v : row.views) if (v.file == file) v.on = on;
+			}
+		}
+		if (r.what != ui::result::activated) continue;
+		if (r.id == ui::rp_import)
+		{
+#ifdef __ANDROID__
+			android_call("pickReplay", "", "");
+#else
+			if (m_scripted) { SDL_Log("import: file window"); continue; }
+			if (!m_dialog.active()) { m_dialog_saving = false; m_dialog.open("Import a replay", "NBA JAM Recomp replay", "njr"); }
+#endif
+		}
+		else if (have && (r.id == ui::rp_watch || (r.id >= ui::rp_item0 && r.id < ui::rp_import)))
+		{
+			if (start_replay(std::string(m_replay_files[size_t(m_replay_sel)]))) return;
+		}
+		else if (have && r.id == ui::rp_export) export_replay(m_replay_files[size_t(m_replay_sel)]);
+		else if (have && r.id == ui::rp_delete) m_replays_scr.ask("Delete this replay?", ui::rp_delete);
+	}
+	ui::update_replays(m_replays_scr, m_replays, m_replay_sel);
+	ui_show(m_replays_scr);
+}
+
+// A file from somewhere else: read whole and checked, then kept in replays/imported/ (these
+// are never removed to make room)
+bool app::import_replay(const std::string &path)
+{
+	namespace fs = std::filesystem;
+	std::error_code ec;
+	std::vector<u8> file, had;
+	replay rp;
+	std::string why;
+	const auto size = fs::file_size(fs::u8path(path), ec);
+	if (ec || size > replay::kMaxFile || !read_whole_file(path, file)) why = ec ? "the file cannot be read" : "it is too large";
+	else replay::decode(file, rp, why);
+	if (!why.empty())
+	{
+		SDL_Log("replay: %s not imported: %s", path.c_str(), why.c_str());
+		message("Not imported: " + why, 5000);
+		return false;
+	}
+	const std::string dir = path_join(path_join(m_base, "replays"), "imported"), stem = utf8_of(fs::u8path(path).stem());
+	std::string to = path_join(dir, stem + ".njr");
+	for (int k = 2; file_exists(to); k++)
+	{
+		if (read_whole_file(to, had) && had == file) break;      // the same one again
+		to = path_join(dir, stem + " (" + std::to_string(k) + ").njr");
+	}
+	if (!write_whole_file(to, file)) { message("Not imported: could not write to " + dir, 5000); return false; }
+	SDL_Log("replay: %s imported as %s, %u frames", path.c_str(), to.c_str(), rp.count());
+	if (!m_mach && !m_net.active() && !m_editing) { open_replays(to); message("Replay imported", 3000); }
+	else message("Replay imported: see Replays in the main menu", 4000);
+	return true;
+}
+
+void app::export_replay(const std::string &path)
+{
+	std::vector<u8> file;
+	replay head;
+	std::string err;
+	if (!read_whole_file(path, file) || !replay::decode(file, head, err, true)) { message("The replay cannot be read", 4000); return; }
+	std::string title = head.game;
+	for (const game_info &g : game_list()) if (head.game == g.id) title = g.title;
+	std::time_t t = std::time_t(head.started_at);
+	char when[40] = "";
+	if (const std::tm *tm = std::localtime(&t)) std::strftime(when, sizeof when, " %Y-%m-%d %H-%M", tm);
+	std::string name;
+	for (char c : title) if (isalnum((unsigned char)c) || c == ' ' || c == '-') name += c;
+	m_export_from = path;
+	m_export_name = name + when + ".njr";
+#ifdef __ANDROID__
+	android_call("shareReplay", path, m_export_name);
+#else
+	if (m_scripted) export_to_folder();                         // no file window in a scripted run
+	else if (!m_dialog.active()) { m_dialog_saving = true; m_dialog.save("Export the replay", "NBA JAM Recomp replay", "njr", m_export_name); }
+#endif
+}
+
+// where the system has no file window (a Linux without zenity or kdialog, the Steam Deck's game mode)
+void app::export_to_folder()
+{
+	const std::string dir = path_join(path_join(m_base, "replays"), "exported"), to = path_join(dir, m_export_name);
+	std::vector<u8> file;
+	if (!read_whole_file(m_export_from, file) || !write_whole_file(to, file)) { message("Could not write to " + dir, 5000); return; }
+	SDL_Log("replay: exported as %s", to.c_str());
+	open_folder(dir);
+}
+
+void app::poll_dialog()
+{
+	if (!m_dialog.active()) return;
+	std::string path;
+	const file_dialog::answer a = m_dialog.poll(path);
+	if (a == file_dialog::answer::waiting || a == file_dialog::answer::cancelled) return;
+	if (a == file_dialog::answer::unavailable)
+	{
+		if (m_dialog_saving) export_to_folder();
+		else message("No file window here: drop the .njr file on this window, or put it in " + path_join(path_join(m_base, "replays"), "imported"), 8000);
+		return;
+	}
+	if (!m_dialog_saving) { import_replay(path); return; }
+	std::vector<u8> file;
+	const bool ok = read_whole_file(m_export_from, file) && write_whole_file(path, file);
+	SDL_Log("replay: %s %s", ok ? "exported as" : "could not write", path.c_str());
+	message(ok ? "Replay exported" : "Could not write " + path, 4000);
 }
 
 // ---------------------------------------------------------------- put away and brought back (R7.5)
@@ -3744,6 +4627,8 @@ void app::went_background()
 		return;
 	}
 	if (m_screen == screen::game) open_pause();
+	rec_save(m_mach->state_hash());          // in case the system closes the app; written again when the game ends
+	if (m_guest) return;                     // a replay, or a game taken over from one, is not kept
 	std::string err;
 	u32 hash = 0;
 	if (write_state(resume_path(), err, hash)) SDL_Log("lifecycle: game kept, game state %08x", hash);
@@ -3774,6 +4659,7 @@ void app::resume_saved_game()
 	if (index >= 0 && start_game(index, false) && read_state(path, err, saved, now))
 	{
 		SDL_Log("lifecycle: game resumed, game state %08x%s", now, now == saved ? ", as kept" : ", NOT as kept");
+		m_rec_on = false;                // not from power-on
 		open_pause();
 		message("Your game goes on from where you left it", 4000);
 	}
@@ -3839,6 +4725,14 @@ bool app::pause_shortcut()
 
 void app::open_pause()
 {
+	if (m_play.active())
+	{
+		m_watch_scr = ui::make_watch(watch_now());
+		m_screen = screen::pause;
+		m_show_help = false;
+		SDL_ClearQueuedAudio(m_audio);
+		return;
+	}
 	ui::pause_state st;
 	st.game = game_list()[size_t(m_cur_game)].title;
 	st.online = m_net_game;
@@ -3862,6 +4756,7 @@ void app::resume_game()
 
 bool app::pause_frame()
 {
+	if (m_play.active()) return watch_menu_frame();
 	ui_frame_begin();
 	const unsigned now = SDL_GetTicks();
 	// online the game goes on for everybody, with nothing pressed here
@@ -3914,7 +4809,7 @@ bool app::pause_frame()
 		case ui::ps_service: if (!m_net_game) m_service_pulse += 8; break;
 		case ui::ps_state_save: if (!m_net_game && m_cfg.save_states) save_slot(m_state_slot); break;
 		case ui::ps_state_load: if (!m_net_game && m_cfg.save_states && load_slot(m_state_slot)) { resume_game(); return ran; } break;
-		case ui::ps_reset: if (!m_net_game) { m_mach->reset(); message("Reset", 1500); resume_game(); return ran; } break;
+		case ui::ps_reset: if (!m_net_game) { reset_game(); resume_game(); return ran; } break;
 		// the full screens, offline only; Back there returns here
 		case ui::ps_video:
 			m_overlays = list_overlays(m_base);
@@ -3933,8 +4828,15 @@ bool app::pause_frame()
 		}
 	}
 	ui::update_pause(m_pause_scr, state());
+	if (m_net_game && m_net.desynced()) m_pause_scr.toast("DESYNC: restart the online game", now, 500);
+	show_over_game(m_pause_scr);
+	return ran;
+}
 
-	// drawn over the game picture, darkened
+// a menu drawn over the game picture, darkened
+void app::show_over_game(ui::screen &scr)
+{
+	const unsigned now = SDL_GetTicks();
 	follow_theme(game_list()[size_t(m_cur_game)].id, now);
 	ui::theme th = m_theme;
 	const int w = m_mach->width(), h = m_mach->height();
@@ -3950,12 +4852,10 @@ bool app::pause_frame()
 		}
 	th.panel_alpha = 215;
 	canvas cv(ui::screen::kW, ui::screen::kH);
-	m_pause_scr.draw(cv, th, m_ui_in.last_device(), now);
-	if (m_net_game && m_net.desynced()) m_pause_scr.toast("DESYNC: restart the online game", now, 500);
+	scr.draw(cv, th, m_ui_in.last_device(), now);
 	if (m_shot) save_screenshot(cv.px.data(), cv.w, cv.h);
 	if (!m_message.empty() && now < m_message_until) menu_message(cv, m_message);
 	present(cv.px.data(), cv.w, cv.h, false);
-	return ran;
 }
 
 // Where the user's files live (R1.4): next to the executable for a portable copy, the
@@ -4230,6 +5130,7 @@ int app::run()
 	if (!m_cfg.touch_layout.empty()) m_touch.layout.load(m_cfg.touch_layout);   // the saved places (R7.3); defaults otherwise
 	if (m_cfg.news) m_news.start();          // background; the menu never waits for it
 	m_cat = std::make_unique<game_catalog>(m_base);
+	m_cat->set_mht_version(m_cfg.mht_version);
 	m_mods.scan(path_join(m_base, "mods"), path_join(m_base, "mods.ini"));
 	m_profiles.init(m_base);
 
@@ -4285,6 +5186,7 @@ int app::run()
 	{
 		poll_events();
 		if (m_quit) break;
+		poll_dialog();
 		if (!m_net.active() && m_upnp.status() != upnp_mapper::state::off) m_upnp.stop();   // N2.1: the forward goes with the session
 		switch (m_screen)
 		{
@@ -4294,6 +5196,7 @@ int app::run()
 			case screen::net_lobby: net_lobby_frame(); next = clock::now(); continue;
 			case screen::about: about_frame(); next = clock::now(); continue;
 			case screen::news: news_frame(); next = clock::now(); continue;
+			case screen::replays: replays_frame(); next = clock::now(); continue;
 			case screen::mods: mods_frame(); next = clock::now(); continue;
 			case screen::mod_detail: m_screen = screen::mods; continue;
 			case screen::controls: controls_frame(); next = clock::now(); continue;

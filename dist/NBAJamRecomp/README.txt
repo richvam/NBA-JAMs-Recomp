@@ -93,6 +93,20 @@ CONTROLS
   P    pause without the menu        - / +  volume
   9    service button (credit)
 
+REPLAYS
+
+  Every game longer than ten seconds is recorded and listed under Replays in the
+  main menu, where you can watch, export, import and delete them. Dropping a .njr
+  file on the window imports it. A replay holds button presses, not video: whoever
+  watches it needs the same ROMs and the same Lua mods. It also holds the game's
+  saved memory from when it started (high scores and initials).
+  Watching: Space pause, Left / Right 5 seconds (Shift: 30), Up / Down speed,
+  , and . one frame, T take over and play on from there, Esc menu, H hides the
+  controls, I the players' inputs at the sides (S shoot, P pass, T turbo),
+  B shows those as Xbox or PlayStation buttons. The bar at the bottom shows
+  all of these and can be clicked. Under Replays, Also show adds mods that only
+  draw, such as Hitboxes, to a replay recorded without them.
+
 Settings are kept in nbajam_recomp.ini next to the .exe. Each game's high
 scores and settings (NVRAM/CMOS) are kept in saves\.
 

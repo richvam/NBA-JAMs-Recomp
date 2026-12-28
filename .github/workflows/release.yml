@@ -112,6 +112,8 @@ jobs:
           grep -q ", 0 failed" touchtest.log
           build/linux/paneltest viewtest-out | tee paneltest.log
           grep -q ", 0 failed" paneltest.log
+          build/linux/replaytest | tee replaytest.log
+          grep -q ", 0 failed" replaytest.log
 
       - name: ROM art reader tests (no ROM needed)
         run: |
@@ -277,6 +279,7 @@ jobs:
           build/mac/uitest viewtest-out | tee uitest.log; grep -q ", 0 failed" uitest.log
           build/mac/touchtest viewtest-out | tee touchtest.log; grep -q ", 0 failed" touchtest.log
           build/mac/paneltest viewtest-out | tee paneltest.log; grep -q ", 0 failed" paneltest.log
+          build/mac/replaytest | tee replaytest.log; grep -q ", 0 failed" replaytest.log
           build/mac/arttest viewtest-out | tee arttest.log; grep -q ", 0 failed" arttest.log
           build/mac/viewtest --rects | tee rects.log; grep -q ", 0 failed" rects.log
           # R6.4: netplay over loopback (STUN, punching, UPnP/PCP/NAT-PMP against fakes) and the router found with sysctl
@@ -303,7 +306,6 @@ jobs:
 
       - name: App bundle (R6.2)
         run: |
-          brew list librsvg >/dev/null 2>&1 || brew install librsvg
           mkdir -p dist-out
           tools/ci/mac_bundle.sh build/NBAJamRecomp-mac "$(build/NBAJamRecomp-mac --version)" dist-out
           plutil -p "dist-out/NBA JAM Recomp.app/Contents/Info.plist" | grep -E "Identifier|ShortVersion|HighResolution"
