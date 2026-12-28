@@ -6,14 +6,17 @@
 -- a person in it, or that player's team. The others sit out: they are not drawn (see "Hidden"
 -- below) and stand still out of the way. Each frame their object (plyrobj_t; OXPOS/OZPOS at
 -- +0x90/+0xd0) is put at Z = CZMIN - PARK_BACK (CZMIN = 1000, the far edge of the court on
--- every game: PLYR.EQU / WORLD.EQU) and X around WRLDMID (0x2000, mid-court), velocities
--- cleared. (They could once be shown there; the game kept running them on the spot.)
+-- every game: PLYR.EQU / WORLD.EQU) and X just past the end line at the basket the shooter
+-- plays to (P1 and P2: right, P3 and P4: left, on every game), velocities cleared. (They could once be shown there; the game kept running them on the spot.)
 -- They are left alone until someone first has the ball in each quarter (the tip-off needs
 -- a player of each team) and while the game clock is stopped for an inbound (clock_active
 -- != 0: set by score_add, cleared at the end of the inbound, plyr_tobend; also inbound >= 0).
 -- The game's inbound process walks the players into place and waits for them, and after the
 -- pass walks the inbounder back in before it gives the players their control back
 -- (plyr_setac), so a held player would leave everybody without control.
+-- clock_active stays set for most of a second after the players have their control back. That
+-- is not the inbound any more: a player who sits out would have the ball in that time, with
+-- the camera on him, and could shoot it at the other basket.
 -- The ball: after a basket the game has the other team inbound it, cut short (see
 -- quick_inbound below), and the score plate is sent away (no_plate). Once the inbound is over,
 -- when a player who sits out holds the ball or a pass goes to one, the pass is cancelled
@@ -66,7 +69,7 @@ local PNUM, RCVPASS = 0x100, 0x230   -- plyr_num, plyr_rcvpass in the player pro
 -- plyr_autoctrl: !0 = the game moves the player (set by the inbound, plyr_setac)
 local AUTO = 0x3c0
 local WRLDMID, CZMIN = 0x2000, 1000
-local PARK_BACK, SPACING = 70, 60
+local PARK_BACK, PARK_X, SPACING = 70, 420, 60   -- the baskets are about 360 from mid-court
 -- "Hidden": they stand there, but are not drawn: OFLAGS (+0xe0) bits 0-1 (M_WRZERO,
 -- M_WRNONZ: write the zero / non-zero pixels) are cleared each frame on the body, the head
 -- (plyr_headobj_p, +0x4b0) and the shadow (plyr_shadobj_p, +0x4d0); measured on all five
@@ -87,6 +90,7 @@ local all = false            -- 4 players: nobody sits out
 local cpu = 0                -- PSTATUS bits the computer takes over
 local saved                  -- PSTATUS when play began, put back between quarters
 local held, heldq, tipped, tipq, waiting, stuck = nil, nil, nil, nil, false, 0
+local moved, ended = false, false   -- this inbound: the game has moved the players; it is over
 local mode, chosen            -- chosen: who is on the court has been settled for this game
 local STUCK_MAX = 20 * 60     -- an inbound longer than this: control is given back
 -- plyr_dribmode (+0x210 on every game): - = can't dribble, 0 = can, + = dribbling. A ball
@@ -255,10 +259,15 @@ end
 -- "calla shot_clock": clock on again, players' control back, DIE) is found in the ROM
 -- between plyr_takeoutball and plyr_takeoutball2, and the process is woken there at once
 -- (PWAKE +0xe0, PTIME +0x30). inbound is set to -1 (the pass would have) and the ball goes
--- to the player who was to get it (ptob_pball, the first word of the process data, +0x100).
+-- to the player who was to get it (ptob_pball, the first word of the process data, +0x100),
+-- or to the shooter when that player sits out.
 -- It waits until the process has chosen that player (inbound >= 0, set with ptob_pball)
--- and the players on the court have landed (plyr_jmpcnt +0x400 is 0).
+-- and the players on the court have landed (plyr_jmpcnt +0x400 is 0). On Hangtime also
+-- TOB_WAIT frames: there the shooter has the ball at once, and a shoot button still down from
+-- the last shot would shoot it.
 local TOB_PID, PWAKE, PDATA, JMPCNT = 0x2400, 0xe0, 0x100, 0x400
+local TOB_WAIT = (nba.game == "nbahangt" or nba.game == "nbamht") and 45 or 0
+local tob_for = 0             -- frames this inbound's process has run
 local tob_end, tob_lo, tob_hi
 find_tob_end = function()
   local sc, lo, hi = nba.sym("shot_clock"), nba.sym("plyr_takeoutball"), nba.sym("plyr_takeoutball2")
@@ -279,17 +288,19 @@ quick_inbound = function()
         local q = nba.read32(procs + 32 * k)
         if active[k] and q ~= 0 and nba.read16(q + JMPCNT) ~= 0 then up = true end
       end
-      if w > tob_lo and w < tob_end and not up and s16(nba.read16(inb)) >= 0 then
+      tob_for = tob_for + 1
+      if w > tob_lo and w < tob_end and tob_for > TOB_WAIT and not up and s16(nba.read16(inb)) >= 0 then
         nba.write32(p + PWAKE, tob_end); nba.write16(p + PTIME, 1)
         nba.write16(inb, 0xFFFF)
         local k = nba.read16(p + PDATA)
-        if k <= 3 then nba.write16(pnum, k) end
         nba.log("practice: quick inbound")
+        if k <= 3 and active[k] then nba.write16(pnum, k) else give_ball("inbound") end
       end
       return
     end
     p, n = nba.read32(p), n + 1
   end
+  tob_for = 0
 end
 
 function on_frame()
@@ -345,7 +356,13 @@ function on_frame()
     local p = nba.read32(procs + 32 * k)
     if p ~= 0 and nba.read16(p + AUTO) ~= 0 then auto = true end
   end
-  if auto or (inb and s16(nba.read16(inb)) >= 0) or (ca and nba.read16(ca) ~= 0) then
+  local busy = auto or (inb and s16(nba.read16(inb)) >= 0)
+  if busy then moved, ended = moved or auto, false
+  elseif ca and nba.read16(ca) ~= 0 then
+    if moved then moved, ended = false, true end
+    busy = not ended
+  else moved, ended = false, false end
+  if busy then
     if not waiting then waiting, stuck = true, 0; nba.log("practice: inbound") end
     stuck = stuck + 1
     if stuck < STUCK_MAX then return end
@@ -382,13 +399,13 @@ function on_frame()
     end
   end
 
-  -- the players who sit out stand behind the far sideline
-  local n = 0
+  -- the players who sit out stand behind the far corner at the shooter's basket
+  local n, side = 0, shooter() < 2 and 1 or -1
   for k = 0, 3 do
     local o = obj(k)
     if o and not active[k] then
       n = n + 1
-      nba.write16(o + OXPOS, (WRLDMID + (n - 2) * SPACING) & 0xFFFF)
+      nba.write16(o + OXPOS, (WRLDMID + side * (PARK_X + (n - 1) * SPACING)) & 0xFFFF)
       nba.write16(o + OZPOS, (CZMIN - PARK_BACK) & 0xFFFF)
       nba.write32(o + OXVEL, 0); nba.write32(o + OZVEL, 0)
     end

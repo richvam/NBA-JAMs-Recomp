@@ -62,8 +62,8 @@ handicap.lua 76324281182e6010
 handicap.lua 8a80ee40043f9a4d
 hitboxes.lua 71e3470a1f779aa5
 hitboxes_hangtime.lua 06df02a067e5f0b4
-hot_spots.lua 401f03a8b5d04c6d
 hot_spots.lua 99d8d13b888a87cc
+hot_spots.lua 401f03a8b5d04c6d
 hot_spots.lua cb6ae877b52f919e
 hot_zones.lua 749032920b75c3c0
 lib/aoop.lua 1d545b8b8d790241
@@ -108,6 +108,7 @@ panel_info.lua 3d9bfdc6beb6668c
 panel_info.lua 748a68059315b27e
 panel_info.lua d523576c6747eb3c
 practice.lua 557c6bf071c20eb8
+practice.lua f5f5c3bcb40a72f9
 practice.lua f7d2ba513611decb
 quarter_length.lua 7fde63d2087f74b1
 quarter_length.lua 90b8d905491cb31c
