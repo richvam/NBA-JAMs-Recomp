@@ -1088,15 +1088,18 @@ N4.1 leaves a field for it.
 8-frame correction fits in one frame. `src/app/rollback.{h,cpp}` holds the bookkeeping
 (GGPO-style guesses, a state ring, corrections, time sync), and `app::step_rollback` drives
 it over the existing packets; the host picks **Rollback** in the lobby. Frames run again
-drop their sound. A table with Lua mods plays lockstep. No protocol change is needed: an
-older player plays lockstep with the same delay and still agrees. Checks:
+drop their sound. The host's Lua mods run under rollback too (since 2026-12-28: a script's
+memory is copied every frame, `src/app/lua_arena.h`), and final frames are recorded as a
+replay. No protocol change is needed: an
+older player plays lockstep with the same delay and still agrees (with Lua mods it is
+refused). Checks:
 `netstudy --rom` (real emulator, two machines over modelled links, 8 000 of 8 000 confirmed
 frames equal to lockstep on NBA JAM, T.E. and Hangtime); `NETCODE=rollback nettest` over
 UDP with lag, jitter and loss, two and four players, hashes equal to lockstep, no desync;
 the ROM-free `netstudy` in CI (49 links, every player ends in the reference state). The
 study of both netcodes on Ethernet and Wi-Fi of every strength, from the same home to the
 other side of the world, is in `docs/ROLLBACK.md` and `docs/rollback-study/`. Still to do:
-Lua mods under rollback, choosing the delay from the ping (the table in the doc), a real
+choosing the delay from the ping (the table in the doc), a real
 test between two homes, and the "mixed tables refused" part of N9.3 (mixed tables turned
 out to work, so nothing is refused).
 
