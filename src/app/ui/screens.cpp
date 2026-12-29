@@ -878,7 +878,7 @@ screen make_takeover(const takeover_state &st)
 	tab t;
 	t.name = st.game;
 	std::vector<std::string> who, limits, counts;
-	for (int i = 0; i < 4; i++) who.push_back("P" + std::to_string(i + 1) + (st.people >> i & 1 ? "" : ", computer"));
+	for (int i = 0; i < 4; i++) who.push_back("P" + std::to_string(i + 1) + (st.people >> i & 1 ? "" : " (CPU)"));
 	for (int n : takeover_limits()) limits.push_back(n ? std::to_string(n) + " s" : "No limit");
 	for (int n : takeover_counts()) counts.push_back(n ? std::to_string(n) + " s" : "At once");
 	panel p;
@@ -901,7 +901,7 @@ screen make_takeover(const takeover_state &st)
 	help.title = "How it works";
 	help.r = { 0.58f, 0.0f, 0.42f, 1.0f };
 	const int px = int(screen::kW * 0.42f) - 40;
-	for (const char *l : { "You play one player from here, with any controller. For a computer's player, press Start to join.", "The others repeat what they pressed.",
+	for (const char *l : { "You play one player, with any controller. Press Start to join as a CPU player.", "The others repeat what they pressed.",
 	                       "Retry starts again from the same moment.", "Only a game with no limit is saved as a new replay." })
 	{
 		add_text(help.items, l, px, 6);
