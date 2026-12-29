@@ -10,6 +10,7 @@ void rollback_sync::start(int nplayers, int local_slot, int max_predict, u32 fir
 	m_head = m_confirmed = m_first = first;
 	m_dirty = ~0u;
 	m_failed = false;
+	m_vacant = 0;
 	for (auto &row : m_in_frame) std::fill(std::begin(row), std::end(row), ~0u);
 	for (auto &row : m_in) std::fill(std::begin(row), std::end(row), u16(0));
 	std::fill(std::begin(m_latest), std::end(m_latest), first);
@@ -36,6 +37,25 @@ void rollback_sync::set_input(int slot, u32 f, u16 v)
 		if (u16(m_used[f % RING] >> (16 * slot)) != v) m_stats.mispredicted++;
 		m_dirty = std::min(m_dirty, f);
 	}
+}
+
+void rollback_sync::forget(int slot, u32 from)
+{
+	if (slot < 0 || slot >= m_n) return;
+	from = std::max(from, m_confirmed);
+	for (u32 f = from; f < m_confirmed + u32(RING); f++) if (has_input(slot, f)) m_in_frame[slot][f % RING] = ~0u;
+	m_latest[slot] = std::min(m_latest[slot], from);
+}
+
+bool rollback_sync::at_confirmed(rollback_game &g, const std::function<bool()> &done)
+{
+	if (m_confirmed == m_head) return done();
+	rollback_state now;
+	if (!g.save(now)) return false;
+	if (!g.load(state_before(m_confirmed))) { m_failed = true; return false; }
+	const bool ok = done();
+	if (!g.load(now)) m_failed = true;
+	return ok && !m_failed;
 }
 
 u64 rollback_sync::predict(u32 f) const
@@ -119,13 +139,14 @@ bool rollback_sync::advance(rollback_game &g)
 u32 rollback_sync::latest_remote() const
 {
 	u32 lo = ~0u;
-	for (int s = 0; s < m_n; s++) if (s != m_local) lo = std::min(lo, m_latest[s]);
-	return lo == ~0u ? m_latest[m_local] : lo;
+	for (int s = 0; s < m_n; s++) if (s != m_local && !(m_vacant >> s & 1)) lo = std::min(lo, m_latest[s]);
+	return lo == ~0u ? m_latest[std::max(m_local, 0)] : lo;
 }
 
 int rollback_sync::frame_advantage(int half_rtt_frames) const
 {
 	// both sides sample their own input `delay` frames ahead, so the newest inputs compare directly
+	if (m_local < 0) return 0;
 	long long local = m_latest[m_local], remote = (long long)latest_remote() + half_rtt_frames;
 	return int(local - remote);
 }

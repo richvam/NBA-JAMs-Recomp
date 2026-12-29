@@ -79,9 +79,11 @@ F11 fullscreen, F12 screenshot. Players 2 to 4, rebinding and every shortcut are
 
 ## Online
 
-1. Highlight a game and choose **Online game**.
-2. One player chooses **Host a game** and sends the code shown in the lobby.
-3. The others choose **Join a game** and type the code.
+1. Choose **Online game**.
+2. One player chooses **Create a lobby** and sends the code shown there.
+3. The others choose **Join a lobby** and type the code, before or during a game.
+4. Everybody picks a place in the lobby (P1 to P4, or watching). The host picks a game, or
+   lets everybody vote, and starts it; afterwards everybody is back in the lobby.
 
 Everyone needs the same ROMs, mods and program version. If players can't connect, see
 [Online](docs/GUIDE.md#online).

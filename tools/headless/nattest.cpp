@@ -664,6 +664,7 @@ struct leave_table
 			if (!np[i].join("127.0.0.1", np[0].socket().local_port(), err)) return false;
 			auto t0 = net_now_ms();
 			while (!(np[i].local_slot() == i && np[0].players() == i + 1) && net_now_ms() - t0 < 4000) { others(); for (int k = 0; k <= i; k++) np[k].poll(); sleep_ms(1); }
+			if (np[i].local_slot() != i || np[0].players() != i + 1) printf("    %s: P%d did not get in (place %d, %d in the lobby, \"%s\")\n", name, i + 1, np[i].local_slot(), np[0].players(), np[i].error().c_str());
 		}
 		np[0].host_start("leavetest", 1, dip_settings(), std::vector<u8>(64, 7), 4);
 		auto t0 = net_now_ms();
@@ -778,9 +779,195 @@ static bool leave_all()
 	return ok;
 }
 
+// ---- the lobby that stays, seats, and joining a game that runs ----
+// The "game" of a table is a running hash of every merged input, which is also the state that
+// a newcomer gets: whoever has other inputs in any frame ends with another hash (and the desync
+// check says so).
+struct lobby_table
+{
+	std::vector<std::unique_ptr<netplay>> np;
+	std::vector<u32> acc, target;
+	double loss = 0;
+	net_addr ha;
+	lobby_table() { add(); std::string err; np[0]->host(0, err); ha = { ip4(127, 0, 0, 1), np[0]->socket().local_port() }; }
+	~lobby_table() { for (auto &n : np) n->stop(); }
+	void add() { np.emplace_back(new netplay); acc.push_back(1); np.back()->set_nickname("N" + std::to_string(np.size() - 1)); }
+	int join()
+	{
+		add();
+		std::string err;
+		np.back()->join(net_code(ha), 0, err);
+		return int(np.size()) - 1;
+	}
+	void step(size_t i, u32 upto)
+	{
+		netplay &n = *np[i];
+		if (n.start_received())
+		{
+			const std::vector<u8> st = n.start_state();
+			acc[i] = st.size() >= 4 ? u32(st[0]) | u32(st[1]) << 8 | u32(st[2]) << 16 | u32(st[3]) << 24 : 1;
+			if (refuse == int(i)) n.client_ready(false, "no such game"); else n.client_ready(true, "");
+			return;
+		}
+		while (n.frame() < upto && n.can_run())
+		{
+			cabinet_inputs::player mine{};
+			mine.left = ((n.frame() + u32(i) * 7) / 5) % 2 != 0;
+			mine.shoot = (n.frame() * u32(3 + i)) % 11 == 0;
+			mine.turbo = true;                             // seen in every frame of a seat with somebody in it
+			cabinet_inputs in = n.frame_inputs(mine);
+			for (int s = 0; s < 4; s++) { acc[i] = acc[i] * 2654435761u + net_pack_input(in.p[s]) + 1; if (i == 0) turbo[s] = in.p[s].turbo; }
+			n.frame_done(acc[i]);
+			if (n.frame() % 4 == 0) break;                 // let packets through between
+		}
+	}
+	bool turbo[4] = {};
+	int refuse = -1;
+	void pump(u32 upto)
+	{
+		for (size_t i = 0; i < np.size(); i++) if (np[i]->active()) np[i]->poll();
+		if (np[0]->wants_state())
+		{
+			// longer than one window of chunks, and it must arrive whole
+			std::vector<u8> st(90 * 1024, 5);
+			for (int i = 0; i < 4; i++) st[size_t(i)] = u8(acc[0] >> (8 * i));
+			np[0]->give_state(np[0]->frame(), st);
+		}
+		for (size_t i = 0; i < np.size(); i++) if (np[i]->active()) step(i, upto);
+	}
+	template <class F> bool until(F done, int ms, u32 upto = 0)
+	{
+		auto t0 = net_now_ms();
+		while (!done() && net_now_ms() - t0 < u32(ms)) { pump(upto); sleep_ms(1); }
+		return done();
+	}
+	bool all_at(u32 f) { for (auto &n : np) if (n->active() && n->stage() == netplay::phase::running && n->frame() < f) return false; return true; }
+	bool same(u32 f) { for (size_t i = 0; i < np.size(); i++) if (np[i]->active() && (np[i]->desynced() || np[i]->frame() != f || acc[i] != acc[0])) return false; return true; }
+	void start() { for (auto &a : acc) a = 1; np[0]->host_start("lobbytest", 7, dip_settings(), std::vector<u8>(64, 3), 4, "a mod"); }
+	void lossy(double l) { for (auto &n : np) { n->socket().loss = l; n->socket().lag_ms = 8; n->socket().jitter_ms = 6; } }
+};
+
+static void lobby_tests()
+{
+	{
+		lobby_table t;
+		netplay &h = *t.np[0];
+		t.join(); t.join(); t.join();
+		netplay &a = *t.np[1], &b = *t.np[2], &c = *t.np[3];
+		bool ok = t.until([&] { return h.players() == 4 && c.players() == 4 && a.place(3).on; }, 4000);
+		CHECK(ok && a.name_of(0) == "N0" && b.place(0).host, "lobby: four people, each sees who is in which place");
+		h.want_place(5);
+		ok = t.until([&] { return a.place(5).host && !a.place(0).on; }, 2000);
+		const int as = a.local_slot();
+		a.want_place(0);
+		ok = ok && t.until([&] { return a.local_slot() == 0; }, 2000);
+		b.want_place(0);                         // taken: b stays
+		t.until([&] { return !b.wanting(); }, 2000);
+		CHECK(ok && as != 0 && a.local_slot() == 0 && b.local_slot() != 0, "lobby: a free place is taken by who asks first, a taken one is not");
+		const int bs = b.local_slot();
+		h.move(bs, 0);
+		ok = t.until([&] { return b.local_slot() == 0 && a.local_slot() == bs; }, 2000);
+		CHECK(ok, "lobby: the host moves people, two change places");
+		h.want_place(2);
+		if (h.local_slot() != 2) { h.move(h.local_slot(), 2); }
+		t.start();
+		ok = t.until([&] { return t.all_at(200) && h.frame() == 200; }, 9000, 200);
+		CHECK(ok && t.same(200) && h.local_slot() == 2 && b.local_slot() == 0, "lobby: a game with the host as player 3 and somebody else as player 1 plays the same on all four");
+		h.end_round();
+		ok = t.until([&] { for (auto &n : t.np) if (n->stage() != netplay::phase::lobby) return false; return true; }, 3000);
+		CHECK(ok && h.players() == 4 && a.active(), "lobby: after the game everybody is back in it");
+		h.start_vote(0b1110); 
+		t.until([&] { return a.vote_on() && b.vote_on() && c.vote_on(); }, 2000);
+		h.vote(1); a.vote(3); b.vote(3); c.vote(0);          // 0 is not offered
+		ok = t.until([&] { return h.place(a.local_slot()).vote == 4 && h.place(b.local_slot()).vote == 4; }, 2000) && h.vote_on();
+		c.vote(1); 
+		t.until([&] { return !h.vote_on(); }, 3000);
+		const int tie = h.lobby_game();
+		t.until([&] { return !a.vote_on() && !b.vote_on() && !c.vote_on(); }, 2000);
+		h.start_vote(0b1110);
+		t.until([&] { return a.vote_on() && b.vote_on() && c.vote_on(); }, 2000);
+		h.vote(1); a.vote(3); b.vote(3); c.vote(2);
+		ok = t.until([&] { return !h.vote_on() && a.lobby_game() == 3; }, 3000) && ok;
+		CHECK(ok && (tie == 1 || tie == 3), "lobby: a vote ends when everybody has voted; the most voted game wins, a tie by lot");
+		t.start();
+		ok = t.until([&] { return t.all_at(120) && h.frame() == 120; }, 9000, 120);
+		CHECK(ok && t.same(120), "lobby: a second game with the same people, in time with each other");
+		h.kick(c.local_slot());
+		ok = t.until([&] { return !c.active() && h.players() == 3; }, 2000, 200);
+		const std::string why = c.error();
+		ok = ok && t.until([&] { return h.frame() == 200 && t.all_at(200); }, 5000, 200) && t.same(200);
+		std::string err;
+		c.join(net_code(t.ha), 0, err);
+		t.until([&] { return !c.active(); }, 3000);
+		CHECK(ok && why.find("removed you") != std::string::npos && !c.active() && h.players() == 3, "lobby: the host removes a player during the game, the others play on, and the removed one cannot come back");
+	}
+	// joining a game that runs; with loss, and with the host playing or only watching
+	for (int k = 0; k < 4; k++)
+	{
+		lobby_table t;
+		netplay &h = *t.np[0];
+		t.join(); 
+		if (k == 2) t.join();
+		bool ok = t.until([&] { return h.players() == int(t.np.size()); }, 4000);
+		if (k == 2) { h.want_place(4); t.until([&] { return t.np[1]->place(4).host; }, 2000); }
+		t.start();
+		ok = ok && t.until([&] { return h.frame() >= 100; }, 9000, 100);
+		const int n = t.join();
+		netplay &w = *t.np[size_t(n)];
+		if (k == 1) t.lossy(0.05);
+		if (k == 3) t.lossy(0.25);        // the news of the seat comes after its first frame
+		ok = ok && t.until([&] { return w.watching() && h.frame() >= 300 && t.all_at(300); }, 9000, 300);
+		CHECK(ok && t.same(300) && w.start_frame() >= 90 && !h.gone(1), k == 2 ? "joining a running game whose host watches: the newcomer sees the same game" : "joining a running game with the code: the newcomer watches the same game");
+		w.want_place(netplay::ANY_SEAT);
+		ok = t.until([&] { return h.frame() >= 700 && t.all_at(700); }, 20000, 700);
+		const int s = w.local_slot();
+		if (!ok || !t.same(700) || !w.seated() || h.held(9999))
+		{
+			printf("     reached %d, same %d, seated %d (%d), held %d; frames", ok, t.same(700), w.seated(), s, h.held(9999));
+			for (auto &p : t.np) printf(" %u%s", p->frame(), p->active() ? "" : (" (" + p->error() + ")").c_str());
+			printf("\n");
+		}
+		CHECK(ok && t.same(700) && w.seated() && t.turbo[s] && !h.held(9999), k == 1 ? "joining: it takes a free seat and plays, with lost and late packets" : k == 3 ? "joining: it takes a free seat and plays, with a quarter of the packets lost" : "joining: it takes a free seat and plays, everybody with the same inputs");
+		if (k != 0) continue;
+		// it leaves, another one comes and gets that seat; then the host quits and the game goes on
+		w.stop();
+		t.until([&] { return h.gone(s); }, 3000, 720);
+		const int m = t.join();
+		netplay &x = *t.np[size_t(m)];
+		t.until([&] { return x.watching(); }, 6000, 900);
+		x.want_place(s);
+		ok = t.until([&] { return h.frame() >= 1200 && t.all_at(1200); }, 20000, 1200);
+		CHECK(ok && t.same(1200) && x.local_slot() == s && t.turbo[s], "joining: a seat somebody left is taken by the next one, again the same game");
+		const int v = t.join();
+		t.until([&] { return t.np[size_t(v)]->watching() && t.all_at(1300); }, 9000, 1300);
+		h.stop();
+		t.acc[0] = 0;
+		netplay &p1 = *t.np[1], &vw = *t.np[size_t(v)];
+		ok = t.until([&] { return p1.frame() >= 1700 && x.frame() >= 1700 && vw.frame() >= 1700; }, 12000, 1700);
+		CHECK(ok && p1.role() == netplay::mode::host && t.acc[1] == t.acc[size_t(m)] && t.acc[1] == t.acc[size_t(v)] && !x.desynced() && !vw.desynced(), "joining: the host quits, a player takes over, and who watches still sees the same game");
+		p1.end_round();
+		ok = t.until([&] { return x.stage() == netplay::phase::lobby && vw.stage() == netplay::phase::lobby && vw.place(p1.local_slot()).host; }, 3000);
+		CHECK(ok && p1.players() == 3, "lobby: the new host's lobby goes on after the game");
+	}
+	{
+		lobby_table t;
+		netplay &h = *t.np[0];
+		t.join(); t.join();
+		t.until([&] { return h.players() == 3; }, 4000);
+		t.refuse = 1;
+		t.start();
+		bool ok = t.until([&] { return h.frame() >= 200 && t.np[2]->frame() >= 200; }, 9000, 200);
+		CHECK(ok && t.acc[0] == t.acc[2] && t.np[1]->active() && t.np[1]->stage() == netplay::phase::lobby && h.here() == 2, "lobby: who cannot load the game waits in the lobby, the others play");
+		for (int i = 0; i < 6; i++) { t.join(); }
+		t.until([&] { return h.players() == 8 && !t.np.back()->active(); }, 5000, 200);
+		CHECK(h.players() == 8 && !t.np.back()->active() && t.np.back()->error().find("full") != std::string::npos, "lobby: eight people, the ninth is told that it is full");
+	}
+}
+
 int main(int argc, char **argv)
 {
 	if (argc > 1 && !strcmp(argv[1], "--leave")) return leave_all() ? 0 : 1;   // only the players who leave, to repeat it
+	if (argc > 1 && !strcmp(argv[1], "--lobby")) { lobby_tests(); return g_fail ? 1 : 0; }   // only the lobby and joining
 	// nattest --stun host:port : ask a real STUN server through a netplay socket and print the code
 	if (argc == 3 && std::string(argv[1]) == "--stun")
 	{
@@ -1042,6 +1229,7 @@ int main(int argc, char **argv)
 		CHECK(names(), "nicknames: every player sees every seat's nickname, cleaned and cut to 16 characters, and \"Player n\" for a seat without one");
 		h.stop(); for (auto &x : c) x.stop();
 	}
+	lobby_tests();
 	// ---- players who leave ----
 	CHECK(leave_all(), "leaving: the others play on with the same inputs, whoever leaves (the host too) and however");
 	// ---- a network change mid-game (R7.7) ----

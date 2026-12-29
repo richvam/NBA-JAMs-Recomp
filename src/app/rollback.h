@@ -15,6 +15,7 @@
 // inputs; tools/headless/netstudy runs it over a simulated network.
 #pragma once
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 using u8 = uint8_t;
@@ -64,13 +65,29 @@ public:
 	void set_input(int slot, u32 f, u16 v);
 	bool has_input(int slot, u32 f) const;
 
+	// Seats change during a game (netplay.h). This computer's own: -1 while it only watches, and
+	// then nothing is guessed, a frame runs once every input is known. forget(): the seat has a
+	// player from that frame on, so what was taken for granted about it is not known any more.
+	// vacant: seats nobody plays, which are not waited for (time sync).
+	void set_local(int slot) { m_local = slot; }
+	void forget(int slot, u32 from);
+	void set_vacant(u8 mask) { m_vacant = mask; }
+	int seats() const { return m_n; }
+
 	// the next frame to run; frames below it have been run (some with guesses)
 	u32 head() const { return m_head; }
 	// every input below this frame is known and every frame below it was run with the real
 	// inputs (after correct()); hashes of these frames are final
 	u32 confirmed() const { return m_confirmed; }
 	// may another frame run without guessing further ahead than max_predict?
-	bool can_advance() const { return m_head - m_confirmed < u32(m_max_predict); }
+	bool can_advance() const
+	{
+		if (m_local < 0) for (int s = 0; s < m_n; s++) if (!has_input(s, m_head)) return false;
+		return m_head - m_confirmed < u32(m_max_predict);
+	}
+	// the game as it stands before frame confirmed(), for somebody who joins: done runs with
+	// that state loaded; then the game is put back where it was. False: it could not be.
+	bool at_confirmed(rollback_game &g, const std::function<bool()> &done);
 
 	// load and run again from the first frame whose inputs were guessed wrong; then move the
 	// confirmed frontier over frames whose inputs are now all known. Returns the frames run again.
@@ -109,6 +126,7 @@ private:
 	u32 m_hash[RING] = {};
 	rollback_state m_state[MAX_PREDICT + 2];
 	bool m_failed = false;
+	u8 m_vacant = 0;
 	stats_t m_stats;
 	void run(rollback_game &g, u32 f, bool resim);
 	rollback_state &state_before(u32 f) { return m_state[f % u32(m_max_predict + 2)]; }

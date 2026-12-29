@@ -16,11 +16,12 @@ class rollback_machine : public rollback_game
 {
 public:
 	// before frame 0, with the game and the scripts started
-	void start(arcade_machine &m, mod_manager &mods)
+	// (first: or before this frame, with the state from before it loaded)
+	void start(arcade_machine &m, mod_manager &mods, u32 first = 0)
 	{
 		m_mach = &m;
 		m_mods = &mods;
-		m_final = 0;
+		m_final = first;
 		m_final_hash = m.state_hash();
 	}
 	bool save(rollback_state &out) override

@@ -580,6 +580,17 @@ private:
 	void follow_theme(const std::string &game_id, unsigned now);
 	void net_menu_frame();
 	void net_lobby_frame();
+	ui::lobby_state lobby_now();
+	u32 games_here() const;
+	void net_load();
+	void net_give_state();
+	void net_pause(ui::pause_state &st);
+	int m_kick_place = -1;
+	cabinet_inputs net_seat_input(cabinet_inputs in);
+	int m_lobby_pick = -1;               // host: the place of who is being moved
+	bool m_lobby_voting = false, m_to_lobby = false;   // m_to_lobby: stop_game() keeps the online session
+	int m_seat_start = 0;                // frames: Start is pressed for a player who has just got a seat
+	bool m_wish_held = false;
 	void about_frame();
 	void mods_frame();
 	void controls_frame();
@@ -825,6 +836,8 @@ private:
 	bool load_slot(int n);
 	bool write_state(const std::string &path, std::string &err, u32 &hash);
 	bool read_state(const std::string &path, std::string &err, u32 &saved, u32 &now);
+	bool read_state(const std::vector<u8> &file, std::string &err, u32 &saved, u32 &now);
+	bool pack_state(std::vector<u8> &file, std::string &err, u32 &hash);
 	// R7.5: the app put away and brought back (phones); the game is kept in states/resume.state
 	// in case the system closes the app meanwhile, and goes on from there on the next start
 	std::string resume_path() const;
@@ -1759,11 +1772,11 @@ void app::panel_tick()
 		m_panel_online_at = now;
 		m_panel_online_net = ps.net;
 		m_panel_online.clear();
-		if (!ps.net) m_panel_online = { "Not online", "Host or join from the Online menu.", "Up to four players, on any mix of devices." };
+		if (!ps.net) m_panel_online = { "Not online", "Host or join from the Online menu.", "Up to four players and four who watch, on any mix of devices." };
 		else
 		{
 			const bool host = m_net.role() == netplay::mode::host;
-			m_panel_online.push_back((host ? std::string("Hosting as ") : "Player " + std::to_string(m_net.local_slot() + 1) + ": ") + m_net.name_of(m_net.local_slot()));
+			m_panel_online.push_back((host ? std::string("Hosting as ") : m_net.seated() ? "Player " + std::to_string(m_net.local_slot() + 1) + ": " : std::string("Watching: ")) + m_net.name_of(m_net.local_slot()));
 			if (host && ps.net == 1)
 			{
 				std::string code;
@@ -2317,14 +2330,20 @@ void app::stop_game(bool keep_resume)
 	m_guest = false;
 	m_mach.reset();
 	m_cur_game = -1;
+	m_screen = screen::menu;
 	if (m_net_game)
 	{
-		std::string err = m_net.error();
-		m_net.stop();
 		m_net_game = false;
-		if (!err.empty()) message("Network: " + err, 6000);
+		m_seat_start = 0;
+		if (m_to_lobby && m_net.active()) m_screen = screen::net_lobby;
+		else
+		{
+			std::string err = m_net.error();
+			m_net.stop();
+			if (!err.empty()) message("Network: " + err, 6000);
+		}
 	}
-	m_screen = screen::menu;
+	m_to_lobby = false;
 	SDL_ClearQueuedAudio(m_audio);
 	SDL_SetWindowTitle(m_win, "NBA JAM Recomp");
 }
@@ -2374,7 +2393,7 @@ void app::draw_overlay(canvas &cv)
 	}
 	if (m_net_game)
 	{
-		std::string tag = "NET P" + std::to_string(m_net.local_slot() + 1) + (m_cfg.net_name.empty() ? "" : " " + m_cfg.net_name) + " " + std::to_string(m_net.ping_ms()) + "ms";
+		std::string tag = (m_net.seated() ? "NET P" + std::to_string(m_net.local_slot() + 1) : std::string("WATCHING")) + (m_cfg.net_name.empty() ? "" : " " + m_cfg.net_name) + " " + std::to_string(m_net.ping_ms()) + "ms";
 		cv.blend(cv.w - cv.text_w(tag) - 6, 0, cv.text_w(tag) + 6, 10, 0xff000000, 140);
 		cv.text(cv.w - cv.text_w(tag) - 3, 1, tag, 0xff80ff80, 1, false);
 		if (m_net.desynced())
@@ -2628,23 +2647,11 @@ void app::menu_frame()
 	ui::event ev;
 	while (ui_next(ev))
 	{
-		// Online game: left and right choose its game, so a controller can reach every game from
-		// this row (down from the game list always arrived with the last game chosen)
-		if ((ev.a == ui::act::left || ev.a == ui::act::right) && m_picker.focused() && m_picker.focused()->id == ui::pk_online)
-		{
-			for (int n = 0; n < ng; n++)
-			{
-				m_sel = (m_sel + (ev.a == ui::act::right ? 1 : ng - 1)) % ng;
-				if (m_avail[size_t(m_sel)]) break;
-			}
-			m_picker.tabs[0].panels[0].focus = m_sel;
-			continue;
-		}
 		ui::result r = m_picker.handle(ev);
 		m_sel = ui::picker_game_index(m_picker, m_sel);
 		if (r.what == ui::result::back) m_picker.ask("Quit NBA JAM Recomp?", ui::pk_quit);
 		else if (r.what == ui::result::yes && r.id == ui::pk_quit) { m_quit = true; return; }
-		else if (r.what == ui::result::context && m_avail[size_t(m_sel)]) { open_online(); return; }
+		else if (r.what == ui::result::context && games_here()) { open_online(); return; }
 		else if (r.what == ui::result::activated)
 		{
 			if (r.id >= ui::pk_game0 && r.id < ui::pk_game0 + ng)
@@ -2686,8 +2693,8 @@ void app::menu_frame()
 			else if (r.id == ui::pk_quit) m_picker.ask("Quit NBA JAM Recomp?", ui::pk_quit);
 		}
 	}
-	// N on the keyboard still opens the online menu for the highlighted game
-	if (m_menu_net && !m_picker.asking() && m_avail[size_t(m_sel)]) { open_online(); return; }
+	// N on the keyboard still opens the online menu
+	if (m_menu_net && !m_picker.asking() && games_here()) { open_online(); return; }
 
 	ui::update_picker(m_picker, st, m_sel);
 	follow_theme(list[size_t(m_sel)].id, now);
@@ -3300,7 +3307,7 @@ void app::net_menu_frame()
 	{
 		ui::online_state st;
 		st.game = g.title;
-		st.available = m_avail[size_t(m_sel)];
+		st.available = games_here() != 0;
 		st.address = m_cfg.net_host;
 		st.port = m_cfg.net_port;
 		st.delay = m_cfg.net_delay;
@@ -3379,7 +3386,7 @@ void app::net_menu_frame()
 			if (r.what != ui::result::activated) continue;
 			if (r.id == ui::on_host)
 			{
-				if (!m_avail[size_t(m_sel)]) message(m_why[size_t(m_sel)], 6000);
+				if (!games_here()) message("No game has its ROMs yet", 6000);
 				else { host_now = true; break; }
 			}
 			else if (r.id == ui::on_join)
@@ -3406,7 +3413,13 @@ void app::net_menu_frame()
 		if (!m_net.host(u16(m_cfg.net_port), err)) { SDL_Log("online: cannot host on port %d: %s", m_cfg.net_port, err.c_str()); message("Network: " + err, 6000); }
 		else
 		{
-			SDL_Log("online: hosting %s on UDP port %d, delay %d, UPnP %d, STUN %d", g.id, m_cfg.net_port, m_cfg.net_delay, int(m_cfg.net_upnp), int(m_cfg.net_stun));
+			// the next game: the one selected in the list, or the first with ROMs
+			int next = m_sel;
+			for (size_t i = 0; i < game_list().size() && !m_avail[size_t(next)]; i++) next = int(i);
+			m_net.set_games(games_here());
+			m_net.set_lobby_game(next);
+			m_lobby_pick = -1;
+			SDL_Log("online: a lobby on UDP port %d, delay %d, UPnP %d, STUN %d", m_cfg.net_port, m_cfg.net_delay, int(m_cfg.net_upnp), int(m_cfg.net_stun));
 			net_traversal_start();
 			m_lobby_scr = ui::screen();
 			m_screen = screen::net_lobby;
@@ -3429,6 +3442,8 @@ void app::net_menu_frame()
 			SDL_Log("online: joining %s (UDP port %d, STUN %d)", m_cfg.net_host.c_str(), m_cfg.net_port, int(m_cfg.net_stun));
 			net_traversal_start();
 			m_join_t = SDL_GetTicks();
+			m_net.set_games(games_here());
+			m_lobby_pick = -1;
 			m_lobby_scr = ui::screen();
 			m_screen = screen::net_lobby;
 			return;
@@ -3513,9 +3528,84 @@ std::string app::net_mod_names(const std::string &game_id)
 	return names.empty() ? "none" : names;
 }
 
+// the lobby (or the players of a game) as the screens show it
+ui::lobby_state app::lobby_now()
+{
+	ui::lobby_state st;
+	const bool host = m_net.role() == netplay::mode::host;
+	st.host = host;
+	st.local_ips = m_local_ips;
+	st.port = m_cfg.net_port;
+	st.delay = m_cfg.net_delay;
+	st.rollback = m_cfg.net_rollback;
+	st.address = m_cfg.net_host;
+	st.me = m_net.local_slot();
+	st.receiving = m_net.stage() == netplay::phase::transfer;
+	st.code_note = net_code_note(st.code, &st.code_long);
+	st.inviting = m_net.invites();
+	st.no_answer = !host && st.me < 0 && SDL_GetTicks() - m_join_t > 5000;
+	st.mods = m_net.lobby_mods();
+	st.game_on = m_net.game_on();
+	st.picked = m_lobby_pick;
+	st.game = m_net.lobby_game();
+	const auto links = m_net.links();
+	for (int k = 0; k < netplay::PLACES; k++)
+	{
+		const netplay::person &p = m_net.place(k);
+		auto &q = st.place[k];
+		q.on = p.on; q.host = p.host; q.in_game = p.in_game;
+		if (!p.on) continue;
+		q.name = p.name.empty() ? "No name" : p.name;
+		q.vote = int(p.vote) - 1;
+		q.status = p.host ? "host" : "";
+		for (auto &l : links) if (l.slot == k) q.status = (p.host ? "host, " : "") + std::to_string(l.ping) + " ms";
+	}
+	const auto &games = game_list();
+	for (size_t g = 0; g < games.size(); g++)
+	{
+		std::string missing;
+		for (int k = 0; k < netplay::PLACES; k++)
+			if (m_net.place(k).on && !(m_net.place(k).games >> g & 1)) missing += (missing.empty() ? "" : ", ") + st.place[k].name;
+		st.games.push_back({ games[g].title, missing });
+	}
+	st.vote = m_net.vote_on();
+	st.vote_left = m_net.vote_seconds();
+	if (st.vote)
+	{
+		for (size_t g = 0; g < games.size(); g++) if (!(m_net.vote_games() >> g & 1)) st.games[g].missing = "-";      // not offered
+		if (st.me >= 0) st.my_vote = std::max(int(m_net.place(st.me).vote) - 1, -1);
+	}
+	// N2.4: the connection type and every link
+	bool forwarded = host && m_upnp.status() == upnp_mapper::state::mapped && !st.code.empty() && st.code_note.find("port is open") != std::string::npos;
+	if (m_net.stun_status() == netplay::stun_state::found)
+		for (const std::string &ip : m_local_ips) forwarded = forwarded || ip == net_ip_str(m_net.public_addr().ip);   // no router in between
+	st.connection = netplay::conn_name(m_net.connection(forwarded));
+	for (auto &l : links)
+	{
+		std::string t = std::to_string(l.ping) + " ms, jitter " + std::to_string(l.jitter) + ", ";
+		if (l.via_host) t += "via host";
+		else if (l.relayed) t += l.through >= 0 ? "via " + m_net.name_of(l.through) : std::string("relayed");
+		else t += l.v6 ? "direct IPv6" : "direct";
+		const char *on = netplay::platform_name(m_net.platform_of(l.slot));      // R8.1
+		st.links.push_back({ m_net.name_of(l.slot) + (*on ? std::string(" (") + on + ")" : std::string()), t });
+	}
+	return st;
+}
+
+u32 app::games_here() const
+{
+	u32 mask = 0;
+	for (size_t i = 0; i < game_list().size() && i < 32; i++) if (m_avail[i]) mask |= 1u << i;
+	return mask;
+}
+
+// The lobby stays from one game to the next: people choose places (the first four are the
+// players), the host moves or removes them and picks the game, or lets everybody vote.
 void app::net_lobby_frame()
 {
+	m_net.set_games(games_here());
 	m_net.poll();
+	for (const std::string &l : m_net.take_notices()) message(l, 4000);
 	if (!m_net.active())
 	{
 		message("Network: " + m_net.error(), 6000);
@@ -3523,64 +3613,18 @@ void app::net_lobby_frame()
 		return;
 	}
 	ui_frame_begin();
-	const game_info &g = game_list()[size_t(m_sel)];
-	bool host = m_net.role() == netplay::mode::host;
-	auto state = [&]()
+	const bool host = m_net.role() == netplay::mode::host;
+	const int game = m_net.lobby_game();
+	if (host)
 	{
-		ui::lobby_state st;
-		st.host = host;
-		st.game = g.title;
-		st.local_ips = m_local_ips;
-		st.port = m_cfg.net_port;
-		st.delay = m_cfg.net_delay;
-		st.rollback = m_cfg.net_rollback;
-		st.address = m_cfg.net_host;
-		st.slot = m_net.local_slot();
-		st.ping = m_net.ping_ms();
-		st.count = m_net.players();
-		st.receiving = m_net.stage() == netplay::phase::transfer;
-		st.code_note = net_code_note(st.code, &st.code_long);
-		st.inviting = m_net.invites();
-		st.no_answer = !host && st.slot < 0 && SDL_GetTicks() - m_join_t > 5000;
-		if (host) m_net.set_lobby_mods(net_mod_names(g.id));
-		st.mods = m_net.lobby_mods();
-		// N2.4: the connection type and every link
-		bool forwarded = host && m_upnp.status() == upnp_mapper::state::mapped && !st.code.empty() && st.code_note.find("port is open") != std::string::npos;
-		if (m_net.stun_status() == netplay::stun_state::found)
-			for (const std::string &ip : m_local_ips) forwarded = forwarded || ip == net_ip_str(m_net.public_addr().ip);   // no router in between
-		st.connection = netplay::conn_name(m_net.connection(forwarded));
-		auto path = [](const netplay::link_info &l)
-		{
-			// short enough for one line of the players' panel
-			std::string s = std::to_string(l.ping) + " ms, jitter " + std::to_string(l.jitter) + ", ";
-			if (l.via_host) return s + "via host";
-			if (l.relayed) return s + (l.through >= 0 ? "via P" + std::to_string(l.through + 1) : std::string("relayed"));
-			return s + (l.v6 ? "direct IPv6" : "direct");
-		};
-		const auto links = m_net.links();
-		// R8.1: what each player plays on, after the name
-		auto on = [&](int slot) { const char *p = netplay::platform_name(m_net.platform_of(slot)); return *p ? std::string(" (") + p + ")" : std::string(); };
-		// nicknames: "P2 Rich", or "Player 2" for a player who chose none
-		auto who = [&](int slot) { std::string n = m_net.name_of(slot), def = "Player " + std::to_string(slot + 1); return n == def ? n : "P" + std::to_string(slot + 1) + " " + n; };
-		if (!host)
-			for (auto &l : links) st.links.push_back({ (l.slot == 0 ? "Host, " + who(0) : who(l.slot)) + on(l.slot), path(l) });
-		if (host)
-		{
-			st.players.push_back({ who(0) + on(0), "you (host)" });
-			// a peer's line is its slot, then its address, ping and whether it is ready
-			for (const std::string &p : m_net.peer_list())
-			{
-				size_t sp = p.find("  ");
-				std::string slot = p.substr(0, sp), rest = sp == std::string::npos ? "" : p.substr(sp + 2);
-				int n = slot.size() > 1 ? atoi(slot.c_str() + 1) - 1 : -1;
-				for (auto &l : links)
-					if (l.slot == n) rest = path(l) + (rest.find("ready") != std::string::npos ? ", ready" : "");
-				st.players.push_back({ (n >= 0 ? who(n) : "Player " + slot) + on(n), rest });
-			}
-		}
-		return st;
-	};
-	if (m_lobby_scr.tabs.empty()) m_lobby_scr = ui::make_lobby(state());
+		m_net.set_lobby_mods(game >= 0 ? net_mod_names(game_list()[size_t(game)].id) : "");
+		if (game >= 0) m_sel = game;
+	}
+	if (m_lobby_pick >= 0 && (!host || !m_net.place(m_lobby_pick).on)) m_lobby_pick = -1;
+	const bool voting = m_net.vote_on();
+	if (m_lobby_voting && !voting && game >= 0) message(std::string("The vote: ") + game_list()[size_t(game)].title, 5000);
+	m_lobby_voting = voting;
+	if (m_lobby_scr.tabs.empty()) m_lobby_scr = ui::make_lobby(lobby_now());
 	bool start = false;
 	if (m_editing)
 	{
@@ -3596,7 +3640,7 @@ void app::net_lobby_frame()
 			}
 			else message("That is not a code: letters and digits, like ABCDE-FGHJK", 5000);
 		}
-		ui::update_lobby(m_lobby_scr, state());
+		ui::update_lobby(m_lobby_scr, lobby_now());
 		ui_show(m_lobby_scr);
 		return;
 	}
@@ -3604,77 +3648,146 @@ void app::net_lobby_frame()
 	while (ui_next(ev))
 	{
 		ui::result r = m_lobby_scr.handle(ev);
-		if (r.what == ui::result::activated && r.id == ui::lb_invite) { kbd_open(ui::layout::text, "The player's code", "", 48); break; }
-		if (r.what == ui::result::activated && r.id == ui::lb_copy)
+		if (r.what == ui::result::back && m_lobby_pick >= 0) { m_lobby_pick = -1; continue; }
+		if (r.what == ui::result::back || (r.what == ui::result::activated && r.id == ui::lb_leave))
+		{
+			// Back once by accident does not send everybody home
+			if (r.what == ui::result::back && m_net.players() > 1) { m_lobby_scr.ask(host ? "Close the lobby? Everybody has to leave it." : "Leave the lobby?", ui::lb_leave); continue; }
+			m_net.stop(); m_screen = screen::net_menu; return;
+		}
+		if (r.what == ui::result::yes && r.id == ui::lb_leave) { m_net.stop(); m_screen = screen::net_menu; return; }
+		if (r.what == ui::result::yes && r.id == ui::lb_kick) { m_net.kick(m_lobby_pick); m_lobby_pick = -1; continue; }
+		if (r.what == ui::result::changed)
+		{
+			const ui::item *it = m_lobby_scr.find(r.id);
+			if (it && r.id == ui::lb_delay) m_cfg.net_delay = std::clamp(int(it->value + 0.5f), 1, 10);
+			if (it && r.id == ui::lb_rollback) { m_cfg.net_rollback = it->on; save_config(m_cfgpath, m_cfg); }
+			if (it && r.id == ui::lb_game && host) m_net.set_lobby_game(it->choice);
+			continue;
+		}
+		if (r.what != ui::result::activated) continue;
+		if (r.id == ui::lb_invite) { kbd_open(ui::layout::text, "The player's code", "", 48); break; }
+		if (r.id == ui::lb_copy)
 		{
 			std::string code;
 			net_code_note(code);
 			if (code.empty()) message("No code yet", 3000);
 			else { SDL_SetClipboardText(code.c_str()); message("Copied: " + code, 3000); }
-			continue;
 		}
-		if (r.what == ui::result::back || (r.what == ui::result::activated && r.id == ui::lb_leave)) { m_net.stop(); m_screen = screen::net_menu; return; }
-		if (r.what == ui::result::activated && r.id == ui::lb_start) start = true;
-		if (r.what == ui::result::changed && r.id == ui::lb_delay)
-			if (const ui::item *it = m_lobby_scr.find(r.id)) m_cfg.net_delay = std::clamp(int(it->value + 0.5f), 1, 10);
-		if (r.what == ui::result::changed && r.id == ui::lb_rollback)
-			if (const ui::item *it = m_lobby_scr.find(r.id)) { m_cfg.net_rollback = it->on; save_config(m_cfgpath, m_cfg); }
+		else if (r.id == ui::lb_start) start = true;
+		else if (r.id == ui::lb_put) m_lobby_pick = -1;
+		else if (r.id == ui::lb_kick) m_lobby_scr.ask("Remove " + m_net.name_of(m_lobby_pick) + "? They cannot come back to this lobby.", ui::lb_kick);
+		else if (r.id == ui::lb_count) m_net.end_vote();
+		else if (r.id == ui::lb_vote)
+		{
+			// the games everybody has
+			u32 mask = games_here();
+			for (int k = 0; k < netplay::PLACES; k++) if (m_net.place(k).on) mask &= m_net.place(k).games;
+			if (!mask) message("There is no game that everybody has the ROMs for", 5000);
+			else m_net.start_vote(mask);
+		}
+		else if (r.id >= ui::lb_vote0 && r.id < ui::lb_vote0 + int(game_list().size())) m_net.vote(r.id - ui::lb_vote0);
+		else if (r.id >= ui::lb_place0 && r.id < ui::lb_place0 + netplay::PLACES)
+		{
+			const int k = r.id - ui::lb_place0;
+			if (host && m_lobby_pick >= 0) { if (k != m_lobby_pick) m_net.move(m_lobby_pick, k); m_lobby_pick = -1; }
+			else if (!m_net.place(k).on) m_net.want_place(k);                  // first come, first served
+			else if (host) m_lobby_pick = k;
+			else if (k != m_net.local_slot()) message(m_net.name_of(k) + " is there. The host can move people", 3000);
+		}
 	}
 
-	if (host && start)
+	if (host && start && m_net.stage() == netplay::phase::lobby)
 	{
+		if (game < 0 || !m_avail[size_t(game)]) { message(game < 0 ? std::string("Choose a game first") : m_why[size_t(game)], 6000); return; }
+		if (!m_net.here()) { message("Nobody is a player: choose P1 to P4 first", 5000); return; }
+		const game_info &g = game_list()[size_t(game)];
 		m_net_game = true;
 		m_rb_on = false;
-		if (!start_game(m_sel)) { m_net_game = false; m_net.stop(); m_screen = screen::net_menu; return; }
+		if (!start_game(game)) { m_net_game = false; m_screen = screen::net_lobby; return; }
 		// the host's Lua mods run on every computer, under both netcodes
 		const netplay::netcode code = m_cfg.net_rollback ? netplay::netcode::rollback : netplay::netcode::lockstep;
 		std::string mods = m_mods.net_description(g.id);
 		if (m_cfg.net_rollback) mods = mod_manager::rollback_description(mods);
 		m_net.host_start(g.id, m_mach->fingerprint(), m_cfg.dips, m_mach->nvram(), m_cfg.net_delay, mods, code);
-		message("Online game: " + std::to_string(m_net.players()) + " players", 3000);
-		SDL_Log("online: game started, %d players, delay %d, %s, connection %s", m_net.players(), m_cfg.net_delay, netplay::netcode_name(code), netplay::conn_name(m_net.connection(false)));
+		message("Online game: " + std::to_string(m_net.here()) + " players", 3000);
+		SDL_Log("online: game started, %d players, %d in the lobby, delay %d, %s, connection %s", m_net.here(), m_net.players(), m_cfg.net_delay, netplay::netcode_name(code), netplay::conn_name(m_net.connection(false)));
 		return;
 	}
-	if (!host && m_net.start_received())
+	if (!host && m_net.start_received()) { net_load(); return; }
+
+	ui::update_lobby(m_lobby_scr, lobby_now());
+	ui_show(m_lobby_scr);
+}
+
+// The host has started a game, or one was running when we joined: load it. Whoever cannot stays
+// in the lobby, the others play.
+void app::net_load()
+{
+	int idx = -1;
+	for (size_t i = 0; i < game_list().size(); i++) if (m_net.start_game_id() == game_list()[i].id) idx = int(i);
+	std::string why;
+	if (idx < 0) why = "unknown game: " + m_net.start_game_id();
+	else if (!m_avail[size_t(idx)]) why = std::string("no ROMs for ") + game_list()[size_t(idx)].title;
+	// exactly the host's Lua mods, with its options (roadmap 1.7); this computer's own
+	// settings come back when the game ends
+	if (why.empty()) m_mods.net_apply(game_list()[size_t(idx)].id, m_net.start_mods(), why);
+	if (why.empty())
 	{
-		int idx = -1;
-		for (size_t i = 0; i < game_list().size(); i++) if (m_net.start_game_id() == game_list()[i].id) idx = int(i);
-		std::string why;
-		if (idx < 0) why = "unknown game: " + m_net.start_game_id();
-		else if (!m_avail[size_t(idx)]) why = std::string("you don't have ") + game_list()[size_t(idx)].title;
-		// exactly the host's Lua mods, with its options (roadmap 1.7); this computer's own
-		// settings come back when the game ends
-		if (why.empty()) m_mods.net_apply(game_list()[size_t(idx)].id, m_net.start_mods(), why);
-		if (why.empty())
-		{
-			m_net_game = true;
-			m_rb_on = false;
-			if (!start_game(idx, true)) why = "the game could not be loaded";
-			else if (m_mach->fingerprint() != m_net.start_fingerprint()) why = "your ROMs (or Lua mods) are not the same as the host's";
-		}
-		if (!why.empty())
-		{
-			m_net.client_ready(false, why);
-			m_mods.net_restore();
-			m_net.poll();
-			m_wide.reset();
-			m_wide_possible = false;
-			m_mach.reset();
-			m_net_game = false;
-			m_net.stop(why.c_str());
-			message("Network: " + why, 6000);
-			m_screen = screen::net_menu;
-			return;
-		}
+		m_net_game = true;
+		m_rb_on = false;
+		if (!start_game(idx, true)) why = "the game could not be loaded";
+		else if (m_mach->fingerprint() != m_net.start_fingerprint()) why = "the ROMs (or Lua mods) are not the same as the host's";
+	}
+	if (why.empty())
+	{
 		m_mach->set_nvram(m_net.start_nvram());
 		m_mach->set_dips(m_net.start_dips());
 		m_mach->reset();
-		m_net.client_ready(true, "");
+		const std::vector<u8> state = m_net.start_state();
+		if (!state.empty())
+		{
+			// it was running: go on from where it is. A replay needs the start, so there is none
+			u32 saved = 0, now = 0;
+			if (!read_state(state, why, saved, now)) why = "the running game could not be loaded: " + why;
+			else if (saved != now) why = "the running game did not load as it was";
+			m_rec_on = false;
+			SDL_Log("online: came in at frame %u, game state %08x", m_net.start_frame(), now);
+		}
+	}
+	if (!why.empty())
+	{
+		SDL_Log("online: this game cannot be played here: %s", why.c_str());
+		m_net.client_ready(false, why);
+		m_rec_on = false;
+		if (m_mach) { m_to_lobby = true; stop_game(); }
+		else m_mods.net_restore();
+		m_net_game = false;
+		m_screen = screen::net_lobby;
+		message("You wait in the lobby: " + why, 8000);
 		return;
 	}
+	m_net.client_ready(true, "");
+	if (!m_net.seated()) message("Watching. Start: take an open seat", 6000);
+}
 
-	ui::update_lobby(m_lobby_scr, state());
-	ui_show(m_lobby_scr);
+// host: somebody has come in during the game and needs it as it stands
+void app::net_give_state()
+{
+	std::vector<u8> file;
+	std::string err;
+	u32 hash = 0;
+	const u32 f = m_net.frame();
+	bool ok = true;
+	if (m_net.code() == netplay::netcode::rollback)
+	{
+		if (!m_rb_on || m_rb.confirmed() != f) return;     // in a moment
+		ok = m_rb.at_confirmed(m_rb_game, [&] { return pack_state(file, err, hash); });
+	}
+	else ok = pack_state(file, err, hash);
+	if (!ok) { m_net.refuse_state(err.empty() ? "the running game could not be copied" : err); return; }
+	SDL_Log("online: the game at frame %u is sent, game state %08x, %d bytes", f, hash, int(file.size()));
+	m_net.give_state(f, file);
 }
 
 // N9.2: one display frame under rollback. Every input the network has brought goes to the
@@ -3685,15 +3798,23 @@ void app::net_lobby_frame()
 bool app::step_rollback(const cabinet_inputs &local)
 {
 	if (m_net.stage() != netplay::phase::running) return false;   // a player waits for the host's first frames
-	const int n = m_net.players(), me = m_net.local_slot(), delay = m_net.delay();
+	const int n = netplay::SEATS, me = m_net.seated() ? m_net.local_slot() : -1, delay = m_net.delay();
 	if (!m_rb_on)
 	{
 		rec_begin();
-		m_rb_game.start(*m_mach, m_mods);
-		m_rb.start(n, me, rollback_sync::MAX_PREDICT, 0);
-		for (int s = 0; s < n; s++) for (int f = 0; f < delay; f++) m_rb.set_input(s, u32(f), 0);
+		const u32 first = m_net.start_frame();      // not 0: came in while it ran
+		m_rb_game.start(*m_mach, m_mods, first);
+		m_rb.start(n, me, rollback_sync::MAX_PREDICT, first);
+		if (!first) for (int s = 0; s < n; s++) for (int f = 0; f < delay; f++) m_rb.set_input(s, u32(f), 0);
 		m_rb_on = true;
 		m_rb_tick = 0;
+	}
+	m_rb.set_local(me);
+	for (auto &c : m_net.take_seat_changes()) m_rb.forget(c.slot, c.from);
+	{
+		u8 empty = 0;
+		for (int s = 0; s < n; s++) if (m_net.gone(s)) empty |= u8(1u << s);
+		m_rb.set_vacant(empty);
 	}
 	u16 v;
 	for (u32 f = m_rb.confirmed(); f < m_rb.confirmed() + u32(rollback_sync::RING) - 4; f++)
@@ -3704,11 +3825,12 @@ bool app::step_rollback(const cabinet_inputs &local)
 	const bool wait = m_rb.frame_advantage(half) >= 2 && (++m_rb_tick & 1);
 	bool ran = false;
 	const u32 before = m_rb.stats().rollbacks;
-	if (wait) m_rb.correct(m_rb_game);
+	// (the host: a seat is being taken, and not everybody knows of it yet)
+	if (wait || (me >= 0 && m_net.held(m_rb.head() + u32(delay)))) m_rb.correct(m_rb_game);
 	else
 	{
 		const u32 tf = m_rb.head() + u32(delay);
-		if (!m_rb.has_input(me, tf))
+		if (me >= 0 && !m_rb.has_input(me, tf))
 		{
 			m_net.set_local_input(tf, local.p[0]);
 			m_rb.set_input(me, tf, net_pack_input(local.p[0]));
@@ -3736,6 +3858,31 @@ bool app::step_rollback(const cabinet_inputs &local)
 	return ran;
 }
 
+// Online: who watches takes an open seat with Start, as at a cabinet. Once the seat is theirs,
+// Start is pressed for them, so that the one press is enough.
+cabinet_inputs app::net_seat_input(cabinet_inputs in)
+{
+	const bool start = in.p[0].start;
+	if (!m_net.seated())
+	{
+		if (start && !m_wish_held)
+		{
+			bool open = false;
+			for (int s = 0; s < netplay::SEATS; s++) open = open || m_net.gone(s);
+			if (open) { m_net.want_place(netplay::ANY_SEAT); message("Taking a seat...", 3000); }
+			else message("All four seats are taken: you are watching", 3000);
+		}
+		m_seat_start = 40;
+	}
+	else if (m_seat_start > 0)
+	{
+		m_seat_start--;
+		in.p[0].start = m_seat_start < 20 && m_seat_start >= 10;
+	}
+	m_wish_held = start;
+	return in;
+}
+
 // One frame of the game, when it is due. menu_open: the pause menu is up, so offline nothing
 // runs and online this computer sends neutral inputs.
 bool app::step_game(bool menu_open)
@@ -3746,15 +3893,18 @@ bool app::step_game(bool menu_open)
 		m_net.poll();
 		for (const std::string &l : m_net.take_notices()) message(l, 5000);
 		if (!m_net.active()) { stop_game(); return false; }
+		// the host has ended the game (or this computer fell so far behind that it gets it anew)
+		if (m_net.stage() == netplay::phase::lobby || m_net.reload()) { m_to_lobby = true; stop_game(); return false; }
+		if (m_net.wants_state()) net_give_state();
 		if (m_net.code() == netplay::netcode::rollback)
 		{
-			ran = step_rollback(menu_open ? menu_inputs() : gather_inputs());
+			ran = step_rollback(net_seat_input(menu_open ? menu_inputs() : gather_inputs()));
 			if (!m_mach) return false;
 		}
 		else if (m_net.can_run())
 		{
-			cabinet_inputs local = menu_open ? menu_inputs() : gather_inputs();
-			if (!menu_open) m_mods.apply_presses(local, m_net.local_slot());   // nba.press (1.6), sent like the pad
+			cabinet_inputs local = net_seat_input(menu_open ? menu_inputs() : gather_inputs());
+			if (!menu_open && m_net.seated()) m_mods.apply_presses(local, m_net.local_slot());   // nba.press (1.6), sent like the pad
 			cabinet_inputs in = m_net.frame_inputs(local.p[0]);
 			rec_frame(in);                                             // N5.4: the same on every computer
 			m_mods.take_inputs(in);                                    // nba.input / nba.hold (6.F2)
@@ -3920,7 +4070,16 @@ void app::read_slots()
 
 bool app::write_state(const std::string &path, std::string &err, u32 &hash)
 {
-	std::vector<u8> mach, scripts, file;
+	std::vector<u8> file;
+	if (!pack_state(file, err, hash)) return false;
+	if (!write_whole_file(path, file)) { err = "could not write " + path; return false; }
+	return true;
+}
+
+// the running game as a state file
+bool app::pack_state(std::vector<u8> &file, std::string &err, u32 &hash)
+{
+	std::vector<u8> mach, scripts;
 	if (!m_mach->save_state_to(mach)) { err = m_mach->state_error(); return false; }
 	if (!m_mods.save_state(scripts, err)) return false;
 	state_file::header h;
@@ -3928,7 +4087,7 @@ bool app::write_state(const std::string &path, std::string &err, u32 &hash)
 	h.game = game_list()[size_t(m_cur_game)].id;
 	h.saved_at = int64_t(std::time(nullptr));
 	h.hash = hash = m_mach->state_hash();
-	if (!state_file::pack(h, mach, scripts, file) || !write_whole_file(path, file)) { err = "could not write " + path; return false; }
+	if (!state_file::pack(h, mach, scripts, file)) { err = "could not pack the state"; return false; }
 	return true;
 }
 
@@ -3947,10 +4106,16 @@ void app::save_slot(int n)
 // into the running game; err is empty when there is no file
 bool app::read_state(const std::string &path, std::string &err, u32 &saved, u32 &now)
 {
-	std::vector<u8> file, mach, scripts, before;
+	std::vector<u8> file;
+	err.clear();
+	return read_whole_file(path, file) && read_state(file, err, saved, now);
+}
+
+bool app::read_state(const std::vector<u8> &file, std::string &err, u32 &saved, u32 &now)
+{
+	std::vector<u8> mach, scripts, before;
 	state_file::header h;
 	err.clear();
-	if (!read_whole_file(path, file)) return false;
 	if (!state_file::unpack(file, h, mach, scripts, err)) return false;
 	if (h.game != game_list()[size_t(m_cur_game)].id) { err = "a state of another game"; return false; }
 	if (h.build != app_version()) { err = "saved by another version (" + h.build + ")"; return false; }
@@ -4020,7 +4185,7 @@ void app::rec_begin()
 		m_rec.mods = m_mods.net_description(m_rec.game);
 		m_rec.started_at = int64_t(std::time(nullptr));
 		m_rec.online = m_net_game;
-		m_rec.players = u8(m_net_game ? m_net.players() : 1);
+		m_rec.players = u8(m_net_game ? m_net.here() : 1);
 		m_rec.dips = m_net_game && m_net.joined() ? m_net.start_dips() : m_cfg.dips;
 		m_rec.nvram = m_mach->nvram();
 		m_rec.fingerprint = m_mach->fingerprint();
@@ -4981,6 +5146,23 @@ bool app::pause_shortcut()
 	return true;
 }
 
+// online: who is at the table, for the pause menu
+void app::net_pause(ui::pause_state &st)
+{
+	if (!m_net_game) return;
+	st.can_kick = m_net.role() == netplay::mode::host;
+	st.watching = !m_net.seated();
+	const auto links = m_net.links();
+	for (int k = 0; k < netplay::PLACES; k++)
+	{
+		if (k < netplay::SEATS && m_net.gone(k)) st.open_seats |= 1 << k;
+		if (!m_net.place(k).on) continue;
+		std::string s = m_net.place(k).host ? "host" : "";
+		for (auto &l : links) if (l.slot == k) s = std::to_string(l.ping) + " ms";
+		st.people.push_back({ k, m_net.name_of(k), s, k == m_net.local_slot() });
+	}
+}
+
 void app::open_pause()
 {
 	if (m_play.active())
@@ -4998,6 +5180,7 @@ void app::open_pause()
 	if (st.states) read_slots();
 	st.slot = m_state_slot;
 	for (int n = 0; n < 3; n++) st.slots[n] = m_slot_info[n];
+	net_pause(st);
 	m_pause_scr = ui::make_pause(st);
 	m_screen = screen::pause;
 	m_show_help = false;
@@ -5033,6 +5216,7 @@ bool app::pause_frame()
 		st.states = m_cfg.save_states && !m_net_game;
 		st.slot = m_state_slot;
 		for (int n = 0; n < 3; n++) st.slots[n] = m_slot_info[n];
+		net_pause(st);
 		return st;
 	};
 	if (m_menu_guide || pause_shortcut()) { resume_game(); return ran; }
@@ -5043,6 +5227,8 @@ bool app::pause_frame()
 		const ui::item *it = m_pause_scr.find(r.id);
 		if (r.what == ui::result::back) { resume_game(); return ran; }
 		if (r.what == ui::result::yes && r.id == ui::ps_quit) { stop_game(); return ran; }
+		if (r.what == ui::result::yes && r.id == ui::ps_lobby) { m_net.end_round(); m_to_lobby = true; stop_game(); return ran; }
+		if (r.what == ui::result::yes && r.id == ui::ps_person0) { m_net.kick(m_kick_place); continue; }
 		if (r.what == ui::result::changed && it)
 		{
 			if (r.id == ui::ps_volume) m_cfg.volume = std::clamp(std::round(it->value * 10.0f) / 10.0f, 0.0f, 1.0f);
@@ -5062,7 +5248,7 @@ bool app::pause_frame()
 			break;
 		}
 		case ui::ps_quit:
-			if (m_net_game) m_pause_scr.ask("Leave the online game? It ends for you.", ui::ps_quit);
+			if (m_net_game) m_pause_scr.ask("Leave the lobby? The game ends for you.", ui::ps_quit);
 			else { stop_game(); return ran; }
 			break;
 		case ui::ps_service: if (!m_net_game) m_service_pulse += 8; break;
@@ -5081,7 +5267,15 @@ bool app::pause_frame()
 			m_about_scr.cur_tab = 1;
 			m_about_scr.fix_focus();
 			m_back_to = screen::pause; m_screen = screen::about; return ran;
+		case ui::ps_lobby: m_pause_scr.ask("End the game? Everybody goes back to the lobby.", ui::ps_lobby); break;
 		default:
+			if (r.id >= ui::ps_seat0 && r.id < ui::ps_seat0 + 4) { m_net.want_place(r.id - ui::ps_seat0); resume_game(); return ran; }
+			if (r.id >= ui::ps_person0 && r.id < ui::ps_person0 + netplay::PLACES)
+			{
+				m_kick_place = r.id - ui::ps_person0;
+				m_pause_scr.ask("Remove " + m_net.name_of(m_kick_place) + "? They cannot come back to this lobby.", ui::ps_person0);
+				break;
+			}
 			if (r.id >= ui::ps_coin0 && r.id < ui::ps_coin0 + 4 && (!m_net_game || r.id == ui::ps_coin0)) m_coin_pulse[r.id - ui::ps_coin0] += 8;
 			break;
 		}

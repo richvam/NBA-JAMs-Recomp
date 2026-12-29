@@ -28,8 +28,11 @@ src/app/pad_script.h.
                  same moment, taken over with no limit, the new recording watched
   k_nickname.pad the first time online, with no nickname in the data folder's ini: asked for
                  when hosting, Back and an empty one do not host, asked for once
+  l_lobby_host.pad, l_lobby_join.pad, l_lobby_noroms.pad   at the same time, with a nickname
+                 and last_host=127.0.0.1 in each ini: two games from one lobby; the third
+                 has only nbajam.zip, so it waits out the first game and plays the second
 
-run_audit.sh runs one under Xvfb (Linux build); run c_host and c_join at the same time,
+run_audit.sh runs one under Xvfb (Linux build); run c_host and c_join (and the three l_lobby scripts) at the same time,
 each with its own data folder. The scripts that need ROMs use NBA JAM, T.E. and Maximum
 Hangtime positions in the game list, so a data folder with all five games is assumed.
 Screenshots land in the data folder's screenshots/ and contain game pictures: keep them

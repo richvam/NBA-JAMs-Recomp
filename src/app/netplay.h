@@ -1,7 +1,11 @@
 // netplay.h - online play for NBA JAM Recomp.
 //
 // Deterministic lockstep with input delay over UDP, star topology:
-//   * the host is player 1, up to three clients take players 2..4;
+//   * up to eight people are in the host's lobby, each in a place: places 0..3 are the game's
+//     seats (players 1..4), the others wait or watch. Anybody can be in any place, the host too;
+//   * the lobby stays between games: the host starts one, ends it, and everybody is back in it;
+//   * who joins while a game runs gets the game as it stands and watches; a free seat is taken
+//     in the middle of the game, from a frame that the host names and every player confirms;
 //   * every peer runs the same emulation from power-on with the same NVRAM and DIPs;
 //   * each peer samples its local input for frame f+delay while running frame f;
 //   * clients send their inputs to the host, the host merges them and broadcasts the
@@ -81,19 +85,71 @@ public:
 
 	void poll();                                  // receive + periodic sends; call every loop iteration
 
+	static constexpr int SEATS = 4, PLACES = 12, PEOPLE = 8;   // more places than people: who leaves a seat always finds one
+
 	mode role() const { return m_mode; }
 	phase stage() const { return m_phase; }
 	bool active() const { return m_mode != mode::off; }
 	int local_slot() const { return m_slot; }
-	int players() const { return m_nplayers; }     // seats of the table; those of players who left stay
+	int players() const { return m_nplayers; }     // people in the lobby, in seats or not
+	bool seated() const { return m_slot >= 0 && m_slot < SEATS; }        // plays; otherwise waits or watches
+	bool watching() const { return m_phase == phase::running && !seated(); }
+
+	// --- the lobby ---
+	// who is in each place, as the host tells it (0..3: the game's seats)
+	struct person
+	{
+		bool on = false, in_game = false, host = false;
+		std::string name;
+		u8 platform = 0, vote = 0;       // vote: the game chosen + 1, 0 none yet
+		u32 games = 0;                   // the games it has ROMs for, bit = game_list() index
+	};
+	const person &place(int i) const { return m_people[i < 0 || i >= PLACES ? PLACES - 1 : i]; }
+	int host_slot() const { return m_host_slot; }
+	bool game_on() const { return m_game_on; }                 // a game is running at the table
+	void set_games(u32 mask) { m_games = mask; }               // the games this computer has
+	void set_lobby_game(int g) { m_lobby_game = g; }           // host: the next game
+	int lobby_game() const { return m_lobby_game; }
+	// a place in the lobby, or a free seat of the running game (ANY_SEAT: the first one). First
+	// come, first served; the host's own request takes effect at once
+	static constexpr int ANY_SEAT = 254;
+	void want_place(int place);
+	bool wanting() const { return m_wish != 255; }
+	bool move(int from, int to);                               // host, lobby: these two change places
+	bool kick(int place);                                      // host: out, and it cannot come back to this lobby
+	// host: everybody chooses one of these games; the most chosen one is the next (a tie: by lot)
+	void start_vote(u32 mask, u32 seconds = 30);
+	void end_vote();                                           // host: count now
+	void vote(int game);
+	bool vote_on() const { return m_vote_id != 0; }
+	u32 vote_games() const { return m_vote_mask; }
+	int vote_seconds() const { return m_vote_left; }
+	void end_round();                                          // host: the game is over, everybody back to the lobby
+
+	// --- joining a game that runs ---
+	// host: somebody waits for the game as it stands: give_state() with a save state from before
+	// frame `f`, which every player has confirmed; refuse_state() when there is none
+	bool wants_state() const;
+	void give_state(u32 f, const std::vector<u8> &state);
+	void refuse_state(const std::string &why);
+	bool reload() const { return m_mode == mode::client && m_phase == phase::transfer && !m_client_ready_sent; }   // player: another start while one was loaded
+	u32 start_frame() const { return m_base; }                 // player: the first frame to run
+	std::vector<u8> start_state() const;                       // empty: from power on
+	// A seat was taken: from this frame on it has a player's inputs. A rollback forgets what it
+	// took for granted about the seat from there on.
+	struct seat_change { int slot; u32 from; };
+	std::vector<seat_change> take_seat_changes() { auto v = std::move(m_seat_changes); m_seat_changes.clear(); return v; }
+	// this frame's input may not be given yet: not everybody knows of a seat taken from here on
+	bool held(u32 f) const { return m_hold && f >= m_hold; }
 	// --- a player leaves during the game ---
 	// The others play on, the seat with nothing pressed. Everybody must stop using the leaver's
 	// inputs at the same frame, and with the mesh each may have heard a different last one: the
 	// host asks every player what it has ('G'), takes all of it ('g') and names the first frame
 	// without inputs. When the host leaves, the player in the lowest seat left becomes the host
 	// and does the same for the old host's seat.
-	bool gone(int slot) const { return slot >= 0 && slot < 4 && m_gone[slot].on; }
-	int here() const { int n = 0; for (int s = 0; s < m_nplayers; s++) n += !gone(s); return n; }
+	// A seat nobody ever had counts as left before frame 0.
+	bool gone(int slot) const { return slot >= 0 && slot < SEATS && m_gone[slot].on; }
+	int here() const;                              // players: seats taken, and not left
 	bool joined() const { return m_joined; }       // came in as a player, even if it is the host by now
 	std::vector<std::string> take_notices() { auto v = std::move(m_notices); m_notices.clear(); return v; }   // to show
 	std::vector<std::string> peer_list() const;   // host: one line per connected client
@@ -102,7 +158,7 @@ public:
 	enum platform_id : u8 { plat_unknown = 0, plat_windows, plat_linux, plat_macos, plat_android };
 	static platform_id this_platform();
 	static const char *platform_name(int p);
-	int platform_of(int slot) const { return slot >= 0 && slot < 4 ? m_plat[slot] : 0; }
+	int platform_of(int slot) const { return slot >= 0 && slot < PLACES ? m_people[slot].platform : 0; }
 	// tests: what this side says it plays on (a test plays every platform from one computer)
 	platform_id claimed_platform = this_platform();
 	// Nicknames: what each player chose to be called (Online menu). Sent with the hello; the
@@ -137,8 +193,8 @@ public:
 	u32 start_fingerprint() const { return m_fp; }
 	const dip_settings &start_dips() const { return m_dips; }
 	std::vector<u8> start_nvram() const { return std::vector<u8>(m_nv.begin(), m_nv.begin() + long(std::min<size_t>(m_nvlen, m_nv.size()))); }
-	std::string start_mods() const { return m_nvlen < m_nv.size() ? std::string(m_nv.begin() + long(m_nvlen), m_nv.end()) : std::string(); }
-	void client_ready(bool ok, const std::string &why);   // after loading the game
+	std::string start_mods() const { return std::string(m_nv.begin() + long(std::min(m_nvlen, m_nv.size())), m_nv.begin() + long(std::min(m_nvlen + m_modslen, m_nv.size()))); }
+	void client_ready(bool ok, const std::string &why);   // after loading the game; false: this game goes on without us
 
 	// --- running ---
 	int delay() const { return m_delay; }
@@ -227,19 +283,58 @@ private:
 	{
 		net_addr addr;
 		int slot = 0;
+		enum class at { lobby, loading, playing } stage = at::lobby;
 		bool ready = false;
 		u32 last_seen = 0;
 		u32 echo = 0;            // last timestamp received from it
 		u32 echo_at = 0;         // local time when it arrived
 		u32 acked_merged = 0;    // client: merged frames received below this (exclusive)
-		u32 chunk_mask_lo = 0, chunk_mask_hi = 0;
+		std::vector<u8> chunks;  // loading: the chunks it has, a bit each
+		std::vector<u32> sent;   //          when each was last sent
+		u16 load = 0;            // the last load it was given
+		u32 base = 0;            // the frame its game starts at
+		std::vector<u8> data;    // what it loads (session data, then the state)
+		u32 statelen = 0;
 		bool start_acked = false;
+		u8 no_round = 0;         // the game it could not load
+		u8 seat_ack = 0;         // the newest seat change it knows of
+		u8 wish = 255, wish_seq = 0, vote_id = 0, vote = 0;
+		u32 games = 0;
 		int ping = 0, jitter = 0, last_rtt = 0;
 		u8 platform = 0;         // R8.1: as it said in its hello
 		std::string name;        // its nickname, from its hello
 	};
-	u8 m_plat[4] = { 0, 0, 0, 0 };   // R8.1: each seat's platform
-	std::string m_nick, m_names[4];
+	person m_people[PLACES];
+	std::string m_nick;
+	u32 m_games = 0, m_vote_mask = 0, m_vote_until = 0;
+	int m_lobby_game = -1, m_vote_left = 0;
+	u8 m_vote_id = 0, m_vote_n = 0, m_my_vote = 0;
+	bool m_game_on = false;
+	u8 m_wish = 255, m_wish_seq = 0;         // the place we ask for
+	std::vector<net_addr> m_banned;
+	u8 m_round = 0;                          // the game, counted: packets of the one before are told apart
+	u16 m_load = 0, m_skip_load = 0;         // host: the last load given out; player: the one it is in, and the last one it is done with
+	bool m_refused = false;
+	u32 m_base = 0;
+	size_t m_modslen = 0;
+	u32 m_punch_t = 0;
+	std::vector<seat_change> m_seat_changes;
+	u8 m_seat_seq = 0;
+	u32 m_hold = 0;                          // host: no input from this frame on until everybody knows of the seat (0: none)
+	void reset_round();
+	void sit_out(peer &p, const std::string &why);
+	void put_local(u32 f, u16 v);
+	void update_people();
+	u32 m_people_t = 0;
+	void back_to_lobby();                    // player
+	int free_place(int from) const;
+	bool taken(int place) const;
+	void grant(int seat, int place);         // host, in the game
+	void leave_seat(int slot, const std::string &how);
+	void tick_wishes();
+	void put_seats(std::vector<u8> &b) const;
+	void begin_inputs(u32 base);
+	void send_refusal(u32 now);
 	void reset_state();
 	void log(const std::string &line) const;
 	void handle(const net_addr &from, const u8 *p, int n);
@@ -252,6 +347,9 @@ private:
 	// host has every input anybody has of the seat (a new host asks again, even for a seat with a final end)
 	struct gone_t { bool on = false, final = false; u32 end = 0; u8 waiting = 0; net_addr was; bool settled = false; };
 	gone_t m_gone[4];
+	// who has the seat now has it from this frame on (0: from the start); between the end of the
+	// one before and this frame nothing is pressed. gen: how often it was taken during the game
+	struct taken_t { u32 from = 0, old_end = 0; u8 gen = 0; } m_taken[4];
 	std::vector<std::string> m_notices;
 	bool m_joined = false;
 	int m_host_slot = 0;
@@ -323,6 +421,8 @@ private:
 	size_t m_nvlen = 0;
 	std::string m_lobby_mods;
 	int m_nchunks = 0, m_chunks_ok = 0;
+	void send_load(peer &p, u32 now, const std::vector<u8> &hdr);
+	void give_load(peer &p, u32 base, const std::vector<u8> *state);
 	std::vector<bool> m_chunk_have;
 	bool m_client_ready_sent = false, m_client_ok = false;
 	std::string m_client_why;

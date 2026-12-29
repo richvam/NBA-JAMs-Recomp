@@ -16,6 +16,7 @@
 // without a word. The others must go on with the same hashes.
 // usage: nettest <base> <game> host <port> <frames> <delay> [loss]
 //        nettest <base> <game> client <ip> <port> <frames> [loss]
+#include "state_file.h"
 #include "games.h"
 #include "netplay.h"
 #include "replay.h"
@@ -62,6 +63,34 @@ static u32 symbol(const std::string &file, const std::string &name)
 		if (v == "{" && a != std::string::npos) return u32(strtoul(l.c_str() + a + 7, nullptr, 16));
 	}
 	return 0;
+}
+
+// The game as it stands for somebody who comes in while it runs (as app::net_give_state), and
+// their side of it (as app::net_load)
+static bool pack_now(arcade_machine &m, mod_manager &mods, std::vector<u8> &file, std::string &err)
+{
+	std::vector<u8> mach, scripts;
+	if (!m.save_state_to(mach)) { err = m.state_error(); return false; }
+	if (!mods.save_state(scripts, err)) return false;
+	state_file::header h;
+	h.build = "nettest"; h.hash = m.state_hash();
+	return state_file::pack(h, mach, scripts, file);
+}
+static bool load_now(arcade_machine &m, mod_manager &mods, const std::vector<u8> &file, std::string &err)
+{
+	std::vector<u8> mach, scripts;
+	state_file::header h;
+	if (!state_file::unpack(file, h, mach, scripts, err)) return false;
+	if (!mods.load_state(scripts, err, [&] { return m.load_state(mach); })) return false;
+	if (m.state_hash() != h.hash) { err = "another state than was sent"; return false; }
+	return true;
+}
+// SEATAT=<frame>: who watches asks for an open seat then
+static void seat_now(netplay &np)
+{
+	static const char *at = getenv("SEATAT");
+	static bool asked = false;
+	if (at && !asked && np.watching() && np.frame() >= u32(atoi(at))) { np.want_place(netplay::ANY_SEAT); asked = true; }
 }
 
 static bool leave_now(netplay &np, const std::string &role)
@@ -164,6 +193,8 @@ int main(int argc, char **argv)
 		m->set_nvram(np.start_nvram());
 		m->set_dips(np.start_dips());
 		m->reset();
+		if (!np.start_state().empty() && !load_now(*m, mods, np.start_state(), err)) { np.client_ready(false, err); np.poll(); fprintf(stderr, "client: the running game did not load: %s\n", err.c_str()); return 1; }
+		if (np.start_frame()) fprintf(stderr, "client: came in at frame %u, %zu bytes\n", np.start_frame(), np.start_state().size());
 		np.client_ready(true, "");
 	}
 	std::unique_ptr<wide_view> wide;
@@ -191,22 +222,24 @@ int main(int argc, char **argv)
 	{
 		// as app::step_rollback, one display frame per tick of the game's clock
 		replay rec;
-		rec.game = id; rec.online = true; rec.players = u8(np.players());
+		rec.game = id; rec.online = true; rec.players = u8(np.here());
 		rec.mods = mods.net_description(id);
 		if (!host) rec.dips = np.start_dips();
 		rec.nvram = m->nvram();
 		rec.fingerprint = m->fingerprint();
 		mods.outside() = { mod_outside::record, mods.outside().list, 0 };
 		rollback_machine g;
-		g.start(*m, mods);
+		const u32 first = np.start_frame();
+		g.start(*m, mods, first);
 		std::vector<float> sound;
 		double worst = 0, busy = 0;
-		const int n = np.players(), me = np.local_slot(), dl = np.delay();
+		const int n = netplay::SEATS, dl = np.delay();
+		int me = np.seated() ? np.local_slot() : -1;
 		rollback_sync rb;
-		rb.start(n, me);
-		for (int s = 0; s < n; s++) for (int f = 0; f < dl; f++) rb.set_input(s, u32(f), 0);
+		rb.start(n, me, rollback_sync::MAX_PREDICT, first);
+		if (!first) for (int s = 0; s < n; s++) for (int f = 0; f < dl; f++) rb.set_input(s, u32(f), 0);
 		const double tick = 1000.0 / m->refresh_hz();
-		u32 ticks = 0, waits = 0, wrong = 0;
+		u32 ticks = 0, waits = 0, wrong = 0, pressed[4] = {};
 		const u32 t0 = net_now_ms();
 		while (np.frame() < u32(frames))
 		{
@@ -215,19 +248,32 @@ int main(int argc, char **argv)
 			if (!np.active()) { fprintf(stderr, "%s: ended: %s at frame %u\n", role.c_str(), np.error().c_str(), np.frame()); return 1; }
 			if (np.stage() != netplay::phase::running) { sleep_ms(1); continue; }
 			const u32 due = t0 + u32(ticks * tick);
-			if (int(net_now_ms() - due) < 0) { sleep_ms(1); continue; }
+			if (int(net_now_ms() - due) < 0 && np.buffered() <= dl + 1) { sleep_ms(1); continue; }
 			ticks++;
+			seat_now(np);
+			if (np.wants_state() && np.frame() == rb.confirmed())
+			{
+				std::vector<u8> file;
+				if (rb.at_confirmed(g, [&] { return pack_now(*m, mods, file, err); })) np.give_state(np.frame(), file);
+				else { fprintf(stderr, "%s: no state: %s\n", role.c_str(), err.c_str()); np.refuse_state(err); }
+			}
+			me = np.seated() ? np.local_slot() : -1;
+			rb.set_local(me);
+			for (auto &c : np.take_seat_changes()) rb.forget(c.slot, c.from);
+			u8 empty = 0;
+			for (int s = 0; s < n; s++) if (np.gone(s)) empty |= u8(1u << s);
+			rb.set_vacant(empty);
 			u16 v;
 			for (u32 f = rb.confirmed(); f < rb.confirmed() + u32(rollback_sync::RING) - 4; f++)
 				for (int s = 0; s < n; s++) if (!rb.has_input(s, f) && np.slot_input(s, f, v)) rb.set_input(s, f, v);
 			const auto w0 = std::chrono::steady_clock::now();
 			const int half = int(np.rtt_ms() / 2.0 / tick + 0.5);
-			if (rb.frame_advantage(half) >= 2 && (ticks & 1)) { waits++; rb.correct(g); }
+			if ((rb.frame_advantage(half) >= 2 && (ticks & 1)) || (me >= 0 && np.held(rb.head() + u32(dl)))) { waits++; rb.correct(g); }
 			else
 			{
 				const u32 tf = rb.head() + u32(dl);
-				cabinet_inputs::player local = script(me, tf - u32(dl));   // lockstep samples script(frame) for frame + delay
-				if (!rb.has_input(me, tf)) { np.set_local_input(tf, local); rb.set_input(me, tf, net_pack_input(local)); }
+				cabinet_inputs::player local = me >= 0 ? script(me, tf - u32(dl)) : cabinet_inputs::player{};   // lockstep samples script(frame) for frame + delay
+				if (me >= 0 && !rb.has_input(me, tf)) { np.set_local_input(tf, local); rb.set_input(me, tf, net_pack_input(local)); }
 				if (!rb.advance(g)) stalls++;
 				else { sound.clear(); m->take_audio(sound); }
 			}
@@ -240,6 +286,7 @@ int main(int argc, char **argv)
 			{
 				const u32 f = np.frame();
 				if (np.merged_input(f) != rb.used_inputs(f)) wrong++;
+				for (int s = 0; s < 4; s++) if (np.merged_input(f) >> (16 * s) & 0xffff) pressed[s]++;
 				if (f % 300 == 0) printf("%u %08x\n", f, rb.hash_of(f));
 				np.frame_done(rb.hash_of(f));
 			}
@@ -250,9 +297,11 @@ int main(int argc, char **argv)
 		fprintf(stderr, "%s: rollback: done %d frames in %u ms, %u rollbacks (max %u deep), %u frames run again, %u stalls, %u time-sync waits, %u frames merged differently, desync=%d ping=%d\n",
 			role.c_str(), frames, net_now_ms() - tstart, st.rollbacks, st.max_depth, st.resim_frames, stalls, waits, wrong, np.desynced(), np.ping_ms());
 		fprintf(stderr, "%s: a tick took %.2f ms on average, %.2f at worst\n", role.c_str(), busy / ticks, worst);
+		fprintf(stderr, "%s: frames with something pressed, per seat: %u %u %u %u\n", role.c_str(), pressed[0], pressed[1], pressed[2], pressed[3]);
+		const bool late = first != 0;
 		np.stop();
 		if (np.desynced() || wrong) return 2;
-		if (getenv("REPLAY"))
+		if (getenv("REPLAY") && !late)
 		{
 			// as app::watch_replay: from the file, on a new machine with the scripts started again
 			rec.end_hash = g.final_hash();
@@ -286,7 +335,14 @@ int main(int argc, char **argv)
 		if (leave_now(np, role)) return 0;
 		if (!np.active()) { fprintf(stderr, "%s: ended: %s at frame %u\n", role.c_str(), np.error().c_str(), np.frame()); return 1; }
 		if (!np.can_run()) { stalls++; sleep_ms(1); continue; }
-		cabinet_inputs::player local = script(np.local_slot(), np.frame());
+		seat_now(np);
+		if (np.wants_state())
+		{
+			std::vector<u8> file;
+			if (pack_now(*m, mods, file, err)) np.give_state(np.frame(), file);
+			else { fprintf(stderr, "%s: no state: %s\n", role.c_str(), err.c_str()); np.refuse_state(err); }
+		}
+		cabinet_inputs::player local = np.seated() ? script(np.local_slot(), np.frame()) : cabinet_inputs::player{};
 		// MENU=<frame>: this peer has the pause menu open for 600 frames from that frame. The
 		// app then sends nothing pressed (app::menu_inputs) and the game goes on (U5.3).
 		if (const char *mf = getenv("MENU"))
@@ -295,7 +351,7 @@ int main(int argc, char **argv)
 		// the pad; then nba.input / nba.hold on the merged inputs
 		cabinet_inputs li{};
 		li.p[0] = local;
-		mods.apply_presses(li, np.local_slot());
+		if (np.seated()) mods.apply_presses(li, np.local_slot());
 		local = li.p[0];
 		cabinet_inputs in = np.frame_inputs(local);
 		mods.take_inputs(in);
