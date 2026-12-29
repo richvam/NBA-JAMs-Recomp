@@ -89,7 +89,19 @@ static bool bytes_of(const std::vector<int> &d, size_t from, int nchars, u8 *v, 
 	return true;
 }
 
+// three bits over the address, so that most typing mistakes in the short code are noticed
+static u32 check_of(u32 ip) { return (ip ^ ip >> 15) * 0x9e3779b1u >> 29; }
+
 std::string net_code(const net_addr &a)
+{
+	if (a.v6 || a.port != netplay::DEFAULT_PORT) return net_code_full(a);
+	const u64 v = u64(check_of(a.ip)) << 32 | a.ip;
+	std::string s;
+	for (int i = 6; i >= 0; i--) { s += kB32[v >> (5 * i) & 31]; if (i == 4) s += '-'; }
+	return s;
+}
+
+std::string net_code_full(const net_addr &a)
 {
 	if (a.v6)
 	{
@@ -106,7 +118,7 @@ std::string net_code_pair(const net_addr &v4, const net_addr &v6)
 {
 	if (!v6.v6) return net_code(v4);
 	if (!v4.ip) return net_code(v6);
-	return net_code(v4) + "-" + net_code(v6);
+	return net_code_full(v4) + "-" + net_code(v6);
 }
 
 bool net_code_parse(const std::string &s, net_addr &out, net_addr *also6, net_addr *relay)
@@ -145,6 +157,14 @@ bool net_code_parse(const std::string &s, net_addr &out, net_addr *also6, net_ad
 	};
 	if (also6) *also6 = {};
 	if (relay) *relay = {};
+	if (d.size() == 7)
+	{
+		u64 v = 0;
+		for (int x : d) v = v << 5 | u64(x);
+		out = {};
+		out.ip = u32(v); out.port = netplay::DEFAULT_PORT;
+		return out.ip != 0 && check_of(out.ip) == u32(v >> 32);
+	}
 	if (d.size() == 10) return v4(0, out);
 	if (d.size() == 20)
 	{

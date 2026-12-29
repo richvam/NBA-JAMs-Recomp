@@ -199,7 +199,7 @@ struct lobby_state
 	bool receiving = false;              // joining: the game data is coming
 	// N2: this computer's connection code, as the internet sees it, and how it was found
 	std::string code, code_note;
-	std::string code_long;                // IPv4 and IPv6 together, when both exist: for when the short code does not connect
+	std::string code_long;                // a backup for when the short code does not connect (with IPv6, or through a player): too long to show, only copied
 	int inviting = 0;                    // host: players being let in by their code
 	bool no_answer = false;              // joining: no answer for a few seconds
 	std::string mods;                    // the Lua mods the host runs (roadmap 1.7), "none"
@@ -211,7 +211,7 @@ struct lobby_state
 	int people() const { int n = 0; for (auto &p : place) n += p.on; return n; }
 };
 
-enum lobby_id { lb_start = 1, lb_delay, lb_leave, lb_invite, lb_copy, lb_rollback, lb_game, lb_vote, lb_count, lb_kick, lb_put, lb_place0 = 20, lb_vote0 = 40 };
+enum lobby_id { lb_start = 1, lb_delay, lb_leave, lb_invite, lb_copy, lb_rollback, lb_game, lb_vote, lb_count, lb_kick, lb_put, lb_backup, lb_place0 = 20, lb_vote0 = 40 };
 
 screen make_lobby(const lobby_state &st);
 void update_lobby(screen &s, const lobby_state &st);

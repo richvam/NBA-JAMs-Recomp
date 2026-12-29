@@ -996,12 +996,33 @@ int main(int argc, char **argv)
 		for (net_addr a : { net_addr{ ip4(203, 0, 113, 7), 7845 }, net_addr{ 0xffffffffu, 65535 }, net_addr{ ip4(1, 2, 3, 4), 1 } })
 		{
 			net_addr b;
-			std::string c = net_code(a);
+			std::string c = net_code_full(a);
 			rt = rt && c.size() == 11 && c[5] == '-' && net_code_parse(c, b) && b == a;
 		}
 		CHECK(rt, "codes: an address and port make an 11-character code (ABCDE-FGHJK) and back");
+		{
+			bool sh = true;
+			int wrong = 0;
+			for (net_addr s : { net_addr{ ip4(203, 0, 113, 7), 7845 }, net_addr{ 0xffffffffu, 7845 }, net_addr{ ip4(1, 2, 3, 4), 7845 } })
+			{
+				net_addr b;
+				std::string c = net_code(s);
+				sh = sh && c.size() == 8 && c[3] == '-' && net_code_parse(c, b) && b == s;
+				for (size_t i = 0; i < c.size(); i++)
+					for (char x : std::string("0123456789ABCDEFGHJKMNPQRSTVWXYZ")) { std::string t = c; if (t[i] == '-' || t[i] == x) continue; t[i] = x; wrong += net_code_parse(t, b); }
+			}
+			CHECK(sh && net_code({ ip4(203, 0, 113, 7), 7846 }).size() == 11, "codes: on the usual port 7 letters are enough (ABC-DEFG), on another it takes 10");
+			CHECK(wrong < 3 * 7 * 31 / 5, "codes: most single typing mistakes in a short code are noticed (" + std::to_string(3 * 7 * 31 - wrong) + " of " + std::to_string(3 * 7 * 31) + ")");
+			// the usual port, opened by hand in the router, when the code names another one
+			netplay h, g;
+			std::string err;
+			bool in = h.host(netplay::DEFAULT_PORT, err) && g.join(net_code({ ip4(127, 0, 0, 1), 9 }), 0, err);
+			for (int i = 0; in && i < 2500 && g.local_slot() < 0; i++) { h.poll(); g.poll(); sleep_ms(2); }
+			CHECK(in && g.local_slot() == 1 && h.players() == 2, "codes: the usual port is tried too, for a host who opened it by hand");
+			g.stop(); h.stop();
+		}
 		net_addr a{ ip4(203, 0, 113, 7), 7845 }, b;
-		std::string c = net_code(a), low = c;
+		std::string c = net_code_full(a), low = c;
 		for (auto &ch : low) ch = char(tolower(ch));
 		low.erase(5, 1);
 		CHECK(net_code_parse(low, b) && b == a, "codes: lower case and no dash are accepted");
@@ -1020,7 +1041,7 @@ int main(int argc, char **argv)
 		CHECK(c.size() == 34 && net_code_parse(c, back) && back == six && net_addr_str(back) == "[2001:db8:1234::abcd:1]:7845",
 		      "IPv6 codes: an IPv6 address and port make a 29-character code and back");
 		std::string pc = net_code_pair(four, six);
-		CHECK(pc.size() == 46 && pc.substr(0, 11) == net_code(four) && net_code_parse(pc, a4, &a6) && a4 == four && a6 == six,
+		CHECK(pc.size() == 46 && pc.substr(0, 11) == net_code_full(four) && net_code_parse(pc, a4, &a6) && a4 == four && a6 == six,
 		      "IPv6 codes: a code with both starts with the IPv4 code; both parts come back");
 		net_addr ll = six; ll.a6[0] = 0xfe; ll.a6[1] = 0x80;
 		CHECK(!net_code_parse(net_code(ll), back) && net_code_pair(four, net_addr{}) == net_code(four),

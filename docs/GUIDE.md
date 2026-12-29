@@ -375,6 +375,9 @@ Good to know:
 * **Come in at any time with the code**, also while a game runs: the game stops for a moment
   for everybody, you watch, and **Start** takes an open seat (one nobody plays, even when the
   computer has it), as at a cabinet. When all four are taken you watch.
+* A code is 7 letters, like `ABC-DEFG`, when the host's port is the usual one (7845), and 10
+  when the router uses another. If it does not connect, the host sends the one from **Copy a
+  backup code** (long, to be pasted).
 * Whoever has the code gets in without being asked for. The host removes somebody in the
   lobby (choose the person) or in the pause menu; they cannot come back to that lobby.
 * The first time you host or join, you choose a nickname (up to 16 characters): it is what the

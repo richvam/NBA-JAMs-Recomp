@@ -990,6 +990,10 @@ int main(int argc, char **argv)
 		update_lobby(lb, ls);
 		CHECK(text_of(lb, 0, 2).find("Code: 6BR0E-7C2YD") != std::string::npos && text_of(lb, 0, 2).find("Players join with this code") != std::string::npos &&
 		      text_of(lb, 0, 0).find("Letting in 1 player by code") != std::string::npos, "Lobby: the host's code and how it was found; a player being let in by code is shown");
+		CHECK(!lb.find(lb_backup), "Lobby: no backup code to copy when there is none");
+		ls.code_long = "6BR0E-7C2YD-0000000-LONG";
+		update_lobby(lb, ls);
+		CHECK(lb.find(lb_backup) && text_of(lb, 0, 2).find("LONG") == std::string::npos, "Lobby: a code too long to type is only copied, never shown");
 		ls.inviting = 0;
 		auto put = [](lobby_state &l, int k, const char *name, const char *status) { l.place[k].on = true; l.place[k].name = name; l.place[k].status = status; };
 		put(ls, 2, "KingKong", "41 ms"); put(ls, 4, "Dana", "30 ms"); put(ls, 5, "A name far long", "120 ms");

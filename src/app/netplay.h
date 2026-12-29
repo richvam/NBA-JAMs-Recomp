@@ -85,6 +85,7 @@ public:
 
 	void poll();                                  // receive + periodic sends; call every loop iteration
 
+	static constexpr u16 DEFAULT_PORT = 7845;
 	static constexpr int SEATS = 4, PLACES = 12, PEOPLE = 8;   // more places than people: who leaves a seat always finds one
 
 	mode role() const { return m_mode; }
@@ -374,6 +375,7 @@ private:
 	struct invite_t { net_addr to; u32 until; };
 	std::vector<invite_t> m_invites;
 	void tick_stun(u32 now);
+	bool m_try_usual = false;      // client: the usual port is tried too (the code names another)
 	net_addr m_target;             // client: the address joined (from the code)
 	std::vector<std::pair<int, net_addr>> m_roster;   // client: the other players reached directly
 	u32 m_roster_t = 0, m_mesh_frames = 0;

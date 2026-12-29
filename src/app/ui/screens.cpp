@@ -284,17 +284,6 @@ const std::vector<std::string> &pause_button_names()
 	return n;
 }
 
-// the longer code (IPv4 and IPv6), split in two so the whole of it shows
-static void add_long_code(std::vector<item> &i, const std::string &c)
-{
-	if (c.empty()) return;
-	i.push_back(label("If it fails, the longer code:"));
-	size_t cut = c.size() > 24 ? c.find('-', 18) : std::string::npos;
-	if (cut == std::string::npos) { i.push_back(label(" " + c)); return; }
-	i.push_back(label(" " + c.substr(0, cut + 1)));
-	i.push_back(label(" " + c.substr(cut + 1)));
-}
-
 // ---------------------------------------------------------------- Lua mods (U3.4)
 screen make_mods(const mods_state &st)
 {
@@ -639,8 +628,13 @@ void update_lobby(screen &s, const lobby_state &st)
 		if (titles.empty()) titles.push_back("none");
 		a = { button(lb_start, "Start the game"), picker(lb_game, "Game", titles, std::max(next, 0)), button(lb_vote, "Let everybody vote"), slider(lb_delay, "Delay", float(std::clamp(st.delay, 1, 10)), 1, 10, 1),
 		      toggle(lb_rollback, "Rollback", st.rollback), button(lb_copy, "Copy my code"), button(lb_invite, "Let a player in"), button(lb_leave, "Close the lobby") };
+		if (!st.code_long.empty()) a.insert(a.end() - 1, button(lb_backup, "Copy a backup code"));
 	}
-	else a = { button(lb_copy, "Copy my code"), button(lb_leave, "Leave the lobby") };
+	else
+	{
+		a = { button(lb_copy, "Copy my code"), button(lb_leave, "Leave the lobby") };
+		if (!st.code_long.empty()) a.insert(a.end() - 1, button(lb_backup, "Copy a backup code"));
+	}
 	keep(acts, a);
 
 	info.title = st.me < 0 ? "Joining" : "Next game";
@@ -661,7 +655,6 @@ void update_lobby(screen &s, const lobby_state &st)
 	i.push_back(header(st.host ? "TELL THE OTHERS" : "YOUR CODE"));
 	i.push_back(label(st.host ? "Code: " + (st.code.empty() ? std::string("none") : st.code) : st.code.empty() ? std::string("none") : st.code));
 	add_text(i, st.code_note, px, 6);
-	add_long_code(i, st.code_long);
 	if (st.host) add_text(i, "Same network: " + joined(st.local_ips, "not known") + ", port " + std::to_string(st.port), px, 4);
 	if (st.me >= 0 && (!st.connection.empty() || !st.links.empty()))
 	{

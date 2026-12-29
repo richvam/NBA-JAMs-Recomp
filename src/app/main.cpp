@@ -3478,20 +3478,20 @@ std::string app::net_code_note(std::string &code, std::string *longer)
 	std::string note = note_v4(code, host);
 	if (six.v6)
 	{
-		// with both: the short IPv4 code is the one to type; the longer one (IPv4 and IPv6
-		// together) is offered under it for when the short one does not connect, as on mobile
-		// data, where the IPv4 address is often shared by many phones
+		// The short IPv4 code is the one to type. The one with IPv6 is far too long for that: it can
+		// be copied, for when the short one does not connect, as on mobile data, where the IPv4
+		// address is often shared by many phones
 		if (code.empty())
 		{
-			code = net_code(six);
-			note = "Your code holds only your IPv6 address: players with IPv6 can join with it.";
+			if (longer) *longer = net_code(six);
+			if (m_net.stun_status() != netplay::stun_state::asking) note += " Players with IPv6 can join with the backup code.";
 		}
 		else if (longer) *longer = net_code_pair(m_code4, six);
 	}
 	// N2.3: a player who cannot reach the host goes through a player already in
 	net_addr relay = host ? m_net.relay_candidate() : net_addr{};
-	if (relay.port && m_code4.ip)
-		note += " A player who still cannot connect can join through a player already in with this code: " + net_code(m_code4) + "-" + net_code(relay) + ".";
+	if (relay.port && m_code4.ip && longer) *longer = net_code_full(m_code4) + "-" + net_code_full(relay);
+	if (longer && !longer->empty() && !code.empty()) note += " If somebody still cannot connect, copy the backup code and send it to them.";
 	return note;
 }
 
@@ -3638,7 +3638,7 @@ void app::net_lobby_frame()
 				if (a6.v6) m_net.invite(a6);
 				message("Letting " + net_code(a) + " in for 60 seconds", 3000);
 			}
-			else message("That is not a code: letters and digits, like ABCDE-FGHJK", 5000);
+			else message("That is not a code: letters and digits, like ABC-DEFG", 5000);
 		}
 		ui::update_lobby(m_lobby_scr, lobby_now());
 		ui_show(m_lobby_scr);
@@ -3673,6 +3673,12 @@ void app::net_lobby_frame()
 			net_code_note(code);
 			if (code.empty()) message("No code yet", 3000);
 			else { SDL_SetClipboardText(code.c_str()); message("Copied: " + code, 3000); }
+		}
+		else if (r.id == ui::lb_backup)
+		{
+			std::string code, longer;
+			net_code_note(code, &longer);
+			if (!longer.empty()) { SDL_SetClipboardText(longer.c_str()); message("Copied the backup code: paste it into a chat", 4000); }
 		}
 		else if (r.id == ui::lb_start) start = true;
 		else if (r.id == ui::lb_put) m_lobby_pick = -1;

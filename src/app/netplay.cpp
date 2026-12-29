@@ -31,7 +31,6 @@ static void sock_close(long long fd) { ::close(int(fd)); }
 #endif
 
 static constexpr u8 MAGIC = 0x4a;
-static constexpr u16 DEFAULT_PORT = 7845;   // the home-network search also asks here
 static constexpr u16 VERSION = 4;      // online protocol version, independent of the program version (version.h)
 static constexpr u32 TIMEOUT_MS = 10000;
 static constexpr u32 MOVED_AFTER_MS = 600;     // R7.7: silence before "here I am now" is sent
@@ -414,7 +413,8 @@ bool netplay::join(const std::string &host, u16 port, std::string &err)
 	m_moved_t = 0;
 	stop();
 	net_addr a, a6, relay;
-	if (!net_code_parse(host, a, &a6, &relay) && !udp_socket::resolve(host, port, a, err)) return false;
+	const bool code = net_code_parse(host, a, &a6, &relay);
+	if (!code && !udp_socket::resolve(host, port, a, err)) return false;
 	reset_state();
 	if (!m_sock.open(0, err)) return false;
 	if (a.v6 && !m_sock.has_ipv6()) { m_sock.close(); err = "that is an IPv6 address, and this computer has no IPv6"; return false; }
@@ -425,6 +425,7 @@ bool netplay::join(const std::string &host, u16 port, std::string &err)
 	peer h;
 	h.addr = a;
 	m_target = a;
+	m_try_usual = code && !a.v6 && a.port != DEFAULT_PORT;
 	h.last_seen = net_now_ms();
 	m_peers.push_back(h);
 	m_slot = -1;
@@ -2113,7 +2114,12 @@ void netplay::tick_client(u32 now)
 			// a code with both addresses: IPv6 first, for 1.5 s, then IPv4 (one at a time, so
 			// the host never sees the player twice)
 			if (m_target6.v6 && now - m_target6_t > 1500) m_target6 = {};
-			send_raw(m_target6.v6 && m_slot < 0 ? m_target6 : h.addr, w.b);
+			// A code names the port the internet saw the host use. Where the usual port was opened
+			// by hand in the router that may be another one, so without an answer the two are
+			// tried in turn, 1.5 s each (again one at a time)
+			net_addr to = m_target6.v6 && m_slot < 0 ? m_target6 : h.addr;
+			if (m_slot < 0 && m_try_usual && to == m_target && (now - m_join_t) / 1500 % 2 == 1) to.port = DEFAULT_PORT;
+			send_raw(to, w.b);
 		}
 		return;
 	}
