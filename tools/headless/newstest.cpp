@@ -56,6 +56,8 @@ int main()
 	CHECK(version_is_newer("v1.2.1", "1.2.0-5-gabc1234"), "but it is told about the next release");
 	CHECK(!version_is_newer("v1.2.0", "1.3.0"), "an older release is not new");
 	CHECK(version_is_newer("v2026.12.01", "2026.11.06-39-g5fb654c"), "date-style versions compare too");
+	CHECK(!version_is_newer("v2026.11.06", "2026.12.29-375-ge4e3f80") && version_is_newer("v2027.01.15", "2026.12.29-375-ge4e3f80"),
+	      "a build between releases, named by its own date: only a later release is new");
 	CHECK(!version_is_newer("v1.2.0", "dev") && !version_is_newer("v1.2.0", "dev-abc1234"), "a dev build is never told to update");
 	CHECK(!version_is_newer("nightly", "1.0.0"), "a tag that is not a version is ignored");
 

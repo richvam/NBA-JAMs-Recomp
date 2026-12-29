@@ -23,8 +23,8 @@ CORE_SRC = src/emu/emu.cpp \
   src/board/midway_video.cpp src/board/williams_adpcm.cpp src/board/tunit.cpp src/board/dcs.cpp src/board/wunit.cpp src/board/wide_view.cpp
 BUILD ?= build/linux
 
-# Program version (R1.2): taken from the nearest v* git tag, "dev-<commit>" before the first tag, "dev" outside git.
-APP_VERSION ?= $(shell git describe --tags --match 'v*' --always --dirty 2>/dev/null | sed -e 's/^v//' -e '/\./!s/^/dev-/' | grep . || echo dev)
+# Program version (R1.2): the release's v* tag, or the commit's date after it (tools/ci/version.sh).
+APP_VERSION ?= $(shell sh tools/ci/version.sh)
 APP_COMMIT ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 APP_DATE ?= $(shell date -u +%Y-%m-%d)
 VERSION_DEFS = -DAPP_VERSION='"$(APP_VERSION)"' -DAPP_COMMIT='"$(APP_COMMIT)"' -DAPP_DATE='"$(APP_DATE)"'
