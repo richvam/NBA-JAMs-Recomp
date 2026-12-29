@@ -7,6 +7,7 @@
 // Linux only: the simulated routers use the addresses 127.0.1.x and 127.0.2.1 of the loopback.
 #include "nat.h"
 #include "netplay.h"
+#include <functional>
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
@@ -653,7 +654,8 @@ struct leave_table
 	std::vector<u64> ran[4];
 	bool out[4] = {}, ok = false, ready = false;
 	static constexpr u32 N = 700;
-	bool start()
+	// others: the tables started before this one, kept alive meanwhile
+	bool start(const std::function<void()> &others)
 	{
 		std::string err;
 		if (!np[0].host(0, err)) return false;
@@ -661,13 +663,14 @@ struct leave_table
 		{
 			if (!np[i].join("127.0.0.1", np[0].socket().local_port(), err)) return false;
 			auto t0 = net_now_ms();
-			while (!(np[i].local_slot() == i && np[0].players() == i + 1) && net_now_ms() - t0 < 4000) { for (int k = 0; k <= i; k++) np[k].poll(); sleep_ms(1); }
+			while (!(np[i].local_slot() == i && np[0].players() == i + 1) && net_now_ms() - t0 < 4000) { others(); for (int k = 0; k <= i; k++) np[k].poll(); sleep_ms(1); }
 		}
 		np[0].host_start("leavetest", 1, dip_settings(), std::vector<u8>(64, 7), 4);
 		auto t0 = net_now_ms();
 		bool said[4] = {};
 		while (!np[0].all_ready() && net_now_ms() - t0 < 8000)
 		{
+			others();
 			for (int k = 0; k < n; k++) { np[k].poll(); if (k && !said[k] && np[k].start_received()) { np[k].client_ready(true, ""); said[k] = true; } }
 			sleep_ms(1);
 		}
@@ -736,7 +739,7 @@ struct leave_table
 			else inputs = inputs && last_f == N - 1;
 		}
 		ok = ready && clean && same && inputs;
-		printf("  %-44s %s%s%s%s%s\n", name, ok ? "ok" : "WRONG", clean ? "" : " (did not finish as it should)", same ? "" : " (different inputs)", inputs ? "" : " (wrong inputs)", ends.c_str());
+		printf("  %-48s %s%s%s%s%s\n", name, ok ? "ok" : "WRONG", clean ? "" : " (did not finish as it should)", same ? "" : " (different inputs)", inputs ? "" : " (wrong inputs)", ends.c_str());
 	}
 	leave_table(const char *nm, int players, std::vector<std::pair<int, u32>> l, bool quiet, bool ends = false) : name(nm), n(players), leave(std::move(l)), silent(quiet), expect_end(ends) {}
 };
@@ -752,12 +755,17 @@ static bool leave_all()
 	add("4 players, the host quits", 4, { { 0, 150 } }, false);
 	add("4 players, host then the next host quit", 4, { { 0, 150 }, { 1, 300 } }, false);
 	add("4 players, host and player 2 quit together", 4, { { 0, 150 }, { 1, 150 } }, false);
+	add("4 players, the next host quits 5 frames later", 4, { { 0, 150 }, { 1, 155 } }, false);
+	add("4 players, the next host quits 12 frames later", 4, { { 0, 150 }, { 1, 162 } }, false);
+	add("4 players, the next host quits 25 frames later", 4, { { 0, 150 }, { 1, 175 } }, false);
+	add("4 players, three hosts quit in a row", 4, { { 0, 150 }, { 1, 160 }, { 2, 170 } }, false);
 	add("4 players, players 2 and 4 quit together", 4, { { 1, 150 }, { 3, 150 } }, false);
 	add("4 players, player 4 loses the network", 4, { { 3, 150 } }, true);
 	add("4 players, the host loses the network", 4, { { 0, 150 } }, true);
 	add("2 players, the host goes silent: it ends", 2, { { 0, 150 } }, true, true);
 	bool ok = true;
-	for (auto &x : t) ok = x->start() && ok;
+	for (size_t i = 0; i < t.size(); i++)
+		ok = t[i]->start([&] { for (size_t j = 0; j < i; j++) for (int k = 0; k < t[j]->n; k++) t[j]->np[k].poll(); }) && ok;
 	auto t0 = net_now_ms();
 	while (net_now_ms() - t0 < 35000)
 	{
@@ -772,6 +780,7 @@ static bool leave_all()
 
 int main(int argc, char **argv)
 {
+	if (argc > 1 && !strcmp(argv[1], "--leave")) return leave_all() ? 0 : 1;   // only the players who leave, to repeat it
 	// nattest --stun host:port : ask a real STUN server through a netplay socket and print the code
 	if (argc == 3 && std::string(argv[1]) == "--stun")
 	{

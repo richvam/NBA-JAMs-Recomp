@@ -35,7 +35,7 @@ static constexpr u16 DEFAULT_PORT = 7845;   // the home-network search also asks
 static constexpr u16 VERSION = 3;      // online protocol version, independent of the program version (version.h)
 static constexpr u32 TIMEOUT_MS = 10000;
 static constexpr u32 MOVED_AFTER_MS = 600;     // R7.7: silence before "here I am now" is sent
-static constexpr u32 NEXT_HOST_MS = 4000;      // the host is gone: how long to wait for the player who should take over
+static constexpr u32 NEXT_HOST_MS = 3000;      // the host is gone: how long to wait for the player who should take over, times its seat
 static constexpr int CHUNK = 1024;
 
 u32 net_now_ms()
@@ -437,6 +437,10 @@ void netplay::stop(const char *reason)
 		std::vector<u8> b{ u8('b'), MAGIC, 0, 0, 0, 0, 0, 0, 0, 0 };
 		for (int k = 0; k < 3; k++)
 			for (auto &p : m_peers) send_raw(p.addr, b);
+		// the other players too: when the host leaves at the same time they need not wait for this one to take over
+		if (m_mode == mode::client && m_phase == phase::running)
+			for (int k = 0; k < 3; k++)
+				for (auto &m : m_roster) send_raw(m.second, b);
 	}
 	m_sock.close();
 	m_mode = mode::off;
@@ -491,11 +495,14 @@ void netplay::settle()
 	for (int s = 0; s < m_nplayers; s++)
 	{
 		gone_t &g = m_gone[s];
-		if (!g.on || g.final || (g.waiting & live)) continue;
-		g.end = std::max(g.end, m_merged_upto);
-		if (!m_in[s].empty()) g.end = std::max(g.end, m_in[s].rbegin()->first + 1);
+		if (!g.on || g.settled || (g.waiting & live)) continue;
+		if (!g.final)
+		{
+			g.end = std::max(g.end, m_merged_upto);
+			if (!m_in[s].empty()) g.end = std::max(g.end, m_in[s].rbegin()->first + 1);
+		}
 		for (u32 f = m_merged_upto; f < g.end; f++) m_in[s].emplace(f, u16(0));   // frames nobody heard
-		g.final = true;
+		g.final = g.settled = true;
 		m_hello_t = 0;
 		log("online: P" + std::to_string(s + 1) + "'s last frame is " + std::to_string(g.end));
 	}
@@ -560,7 +567,7 @@ void netplay::become_host(u32 now)
 	m_roster.clear(); m_host_links.clear(); m_routes.clear();
 	m_relay_on = false; m_target6 = {}; m_ping = m_jitter = m_last_rtt = 0;
 	m_merged_upto = m_frame;
-	for (auto &g : m_gone) if (g.on && !g.final) g.waiting = live_mask();
+	for (auto &g : m_gone) if (g.on) { g.waiting = live_mask(); g.settled = false; }
 	m_last_tick = m_hello_t = m_roster_t = 0;
 	log("online: this computer is the host now, with " + std::to_string(m_peers.size()) + " other player(s)");
 	if (!m_peers.empty()) m_notices.push_back("You are the host now");
@@ -592,7 +599,7 @@ void netplay::reset_state()
 	m_seen_as = {}; m_host_links.clear(); m_report_t = 0; m_jitter = m_last_rtt = 0;
 	for (auto &nm : m_names) nm.clear();
 	for (auto &g : m_gone) g = {};
-	m_notices.clear(); m_joined = false; m_host_slot = 0; m_host_left = m_host_bye = m_unsure = false; m_host_left_t = 0;
+	m_notices.clear(); m_joined = false; m_host_slot = 0; m_host_left = m_host_bye = m_unsure = false; m_host_left_t = 0; m_said_bye = m_passed = 0;
 	m_target = {}; m_target6 = {}; m_relay = {}; m_relay_on = false; m_routes.clear(); m_flows.clear(); m_relayed = 0; m_also_public = 0; m_lan_t = 0; m_lan_found = false;
 }
 
@@ -1175,9 +1182,9 @@ void netplay::handle(const net_addr &from, const u8 *p, int n)
 				for (int i = 0; i < k && r.ok; i++) { u8 have = r.u8_(); u16 v = r.u16_(); if (have) got.push_back({ first + u32(i), v }); }
 				if (!r.ok || s >= 4 || s == m_slot || s == from_slot) break;
 				if (!m_gone[s].on) { if (!fin) continue; lose(s, " left"); }   // the host before this one had said so
-				if (m_gone[s].final) continue;
+				if (m_gone[s].settled) continue;
 				for (auto &g : got) if (g.first >= m_merged_upto) m_in[s].emplace(g.first, g.second);
-				if (fin) m_gone[s].end = std::max(m_gone[s].end, end);
+				if (fin) { m_gone[s].end = std::max(m_gone[s].end, end); m_gone[s].final = true; }
 				m_gone[s].waiting &= u8(~(1u << from_slot));
 			}
 			settle();
@@ -1229,9 +1236,10 @@ void netplay::handle(const net_addr &from, const u8 *p, int n)
 			m_gone[old].on = true;
 			m_gone[hs] = {};
 			m_host_slot = hs;
-			m_host_left = m_host_bye = false;
+			m_host_left = m_host_bye = false; m_passed = 0;
 			m_relay_on = false; m_target6 = {}; m_ping = m_jitter = m_last_rtt = 0; m_host_links.clear();
-			m_roster.clear();
+			// the others' addresses stay: this host may leave too before it has sent its own list
+			for (size_t i = 0; i < m_roster.size();) if (m_roster[i].first == hs || m_roster[i].first == old) m_roster.erase(m_roster.begin() + long(i)); else i++;
 			m_notices.push_back(name_of(hs) + " is the host now");
 		}
 		else if (!(from == h.addr) || m_host_left) return;
@@ -1252,6 +1260,12 @@ void netplay::handle(const net_addr &from, const u8 *p, int n)
 		w.u8_('g'); w.u8_(MAGIC); w.u32_(now); w.u32_(tsend);
 		put_gone_answer(w.b, base);
 		send_raw(h.addr, w.b);
+		return;
+	}
+	if (type == 'b' && !pp)
+	{
+		// another player leaves; the host says so too, unless it is gone as well
+		for (auto &m : m_roster) if (m.second == from && m_phase == phase::running) m_said_bye |= u8(1u << m.first);
 		return;
 	}
 	if (m_host_left) return;      // whatever still comes from it is not what the others will play
@@ -1523,10 +1537,12 @@ void netplay::tick_client(u32 now)
 	{
 		// the lowest seat left takes over; one that does not show up in time is passed over
 		int next = 0;
-		while (next < m_slot && gone(next)) next++;
+		for (; next < m_slot && (gone(next) || ((m_said_bye | m_passed) >> next & 1)); next++)
+			if (!gone(next) && (m_said_bye >> next & 1)) { m_gone[next].on = true; m_host_left_t = now; m_notices.push_back(name_of(next) + " left"); }
 		if (next == m_slot) { become_host(now); return; }
-		if (now - m_host_left_t < NEXT_HOST_MS) return;
-		m_gone[next].on = true;
+		// it may itself be waiting for the seats before it, so later seats get more time
+		if (now - m_host_left_t < NEXT_HOST_MS * u32(std::max(1, next))) return;
+		m_passed |= u8(1u << next);
 		m_host_left_t = now;
 		return;
 	}

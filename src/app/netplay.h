@@ -248,7 +248,9 @@ private:
 	void tick_client(u32 now);
 	void try_merge();
 	u16 input_of(int slot, u32 f) const;
-	struct gone_t { bool on = false, final = false; u32 end = 0; u8 waiting = 0; net_addr was; };   // end: the first frame without inputs, once final; waiting: seats still to answer
+	// end: the first frame without inputs, once final. Host: waiting: the seats still to answer; settled: this
+	// host has every input anybody has of the seat (a new host asks again, even for a seat with a final end)
+	struct gone_t { bool on = false, final = false; u32 end = 0; u8 waiting = 0; net_addr was; bool settled = false; };
 	gone_t m_gone[4];
 	std::vector<std::string> m_notices;
 	bool m_joined = false;
@@ -256,6 +258,8 @@ private:
 	bool m_host_left = false, m_host_bye = false;   // player: the host is gone; it said so
 	bool m_unsure = false;                          // took over from a silent host and nobody has answered yet
 	u32 m_host_left_t = 0;
+	u8 m_passed = 0;                                // player: seats that did not take over in time; they may still be there
+	u8 m_said_bye = 0;                              // player: seats that said goodbye to us, not only to the host
 	u8 live_mask() const;
 	void lose(int slot, const std::string &how);    // host
 	void settle();                                  // host: fix the end of the seats everybody answered for
