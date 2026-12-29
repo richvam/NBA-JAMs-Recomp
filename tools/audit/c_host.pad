@@ -5,6 +5,11 @@ tap down 5
 tap a
 expect online
 tap a
+wait 300
+log the first time online: a nickname is asked for
+expect typing
+tap a
+tap rb
 wait 1000
 expect lobby
 wait 30000

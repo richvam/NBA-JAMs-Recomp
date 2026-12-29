@@ -11,7 +11,7 @@ src/app/pad_script.h.
                  menu (held Start + Back, then Guide), quit to the game list, quit
   c_host.pad     online, the host: host, start, pause menu while the game goes on, leave
   c_join.pad     online, the other side: the host's address on the on-screen keyboard,
-                 join, play, back on the game list when the host leaves
+                 join, play, play on when the host leaves, leave
   e_deck.pad     the menus at 1280 x 800 (Steam Deck), then inside a TV's safe area
   g_first_run.pad  first start with no ROMs to a game (R3.2): Open my ROM folder, then
                  nbajam.zip dropped on the window (`drop ${ROMS}/nbajam.zip`, ROMS=<folder>
@@ -25,6 +25,8 @@ src/app/pad_script.h.
                  stepped, sought, exported
   i_replay_take.pad  REPLAY=<a .njr file> in the environment: dropped on the window,
                  watched, taken over, the new recording watched to its end
+  k_nickname.pad the first time online, with no nickname in the data folder's ini: asked for
+                 when hosting, Back and an empty one do not host, asked for once
 
 run_audit.sh runs one under Xvfb (Linux build); run c_host and c_join at the same time,
 each with its own data folder. The scripts that need ROMs use NBA JAM, T.E. and Maximum

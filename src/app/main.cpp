@@ -550,8 +550,10 @@ private:
 	bool step_game(bool menu_open);
 	cabinet_inputs menu_inputs();
 	void add_pulses(cabinet_inputs &in);
-	int m_edit_what = 0;               // online: 1 the address is being typed, 2 the port
+	int m_edit_what = 0;               // online: 1 the address is being typed, 2 the port, 3 the nickname
 	bool m_edit_join = false;          // join as soon as the address is typed
+	enum class after_name { nothing, host, join };
+	after_name m_after_name = after_name::nothing;   // what the player chose before a nickname was asked for
 	int m_about_player = 0;
 	bool m_news_shown = false;         // the News screen was built with a release to show
 	void ui_show(ui::screen &s);
@@ -3296,12 +3298,25 @@ void app::net_menu_frame()
 		else if (what == 3) kbd_open(ui::layout::text, "Your nickname online", start, netplay::NICK_MAX);
 		else kbd_open(ui::layout::number, "UDP port (1024 to 65535)", start, 5);
 	};
+	// the first time online: a nickname has to be chosen, then the game is hosted or joined
+	auto need_name = [&](after_name then)
+	{
+		if (!m_cfg.net_name.empty()) return false;
+		m_edit_what = 3; m_edit_join = false;
+		kbd_open(ui::layout::text, "Choose a nickname to play online", "", netplay::NICK_MAX);
+		m_after_name = then;
+		return true;
+	};
 	if (m_online_scr.tabs.empty()) m_online_scr = ui::make_online(state());
-	bool join_now = false;
+	bool join_now = false, host_now = false;
 	if (m_editing)
 	{
 		// the address or the port, on the on-screen keyboard or typed
-		if (kbd_step() == 1)
+		const int typed = kbd_step();
+		const after_name then = m_after_name;
+		if (typed) m_after_name = after_name::nothing;
+		if (typed == 2 && then != after_name::nothing) message("Choose a nickname to play online", 4000);
+		if (typed == 1)
 		{
 			if (m_edit_what == 1) { m_cfg.net_host = m_edit; join_now = m_edit_join && !m_edit.empty(); }
 			else if (m_edit_what == 3)
@@ -3309,7 +3324,10 @@ void app::net_menu_frame()
 				m_cfg.net_name = netplay::clean_name(m_edit);
 				save_config(m_cfgpath, m_cfg);
 				SDL_Log("online: nickname \"%s\"", m_cfg.net_name.c_str());
-				message(m_cfg.net_name.empty() ? "No nickname: the others see \"Player n\"" : "Nickname: " + m_cfg.net_name, 3000);
+				if (!m_cfg.net_name.empty()) message("Nickname: " + m_cfg.net_name, 3000);
+				else message(then == after_name::nothing ? "No nickname: you choose one when you host or join" : "Type a nickname first", 4000);
+				host_now = then == after_name::host;
+				join_now = then == after_name::join;     // still without a name: asked again below
 			}
 			else
 			{
@@ -3338,15 +3356,14 @@ void app::net_menu_frame()
 			if (r.what != ui::result::activated) continue;
 			if (r.id == ui::on_host)
 			{
-				std::string err;
 				if (!m_avail[size_t(m_sel)]) message(m_why[size_t(m_sel)], 6000);
-				else if ((m_net.set_nickname(m_cfg.net_name), !m_net.host(u16(m_cfg.net_port), err))) { SDL_Log("online: cannot host on port %d: %s", m_cfg.net_port, err.c_str()); message("Network: " + err, 6000); }
-				else { SDL_Log("online: hosting %s on UDP port %d, delay %d, UPnP %d, STUN %d", g.id, m_cfg.net_port, m_cfg.net_delay, int(m_cfg.net_upnp), int(m_cfg.net_stun)); net_traversal_start(); m_lobby_scr = ui::screen(); m_screen = screen::net_lobby; return; }
+				else { host_now = true; break; }
 			}
 			else if (r.id == ui::on_join)
 			{
 				if (m_cfg.net_host.empty()) { type(1, "", true); break; }
 				join_now = true;
+				break;
 			}
 			else if (r.id == ui::on_address) { type(1, m_cfg.net_host, false); break; }
 			else if (r.id == ui::on_port) { type(2, std::to_string(m_cfg.net_port), false); break; }
@@ -3355,10 +3372,25 @@ void app::net_menu_frame()
 			{
 				m_cfg.net_host = m_cfg.net_recent[size_t(r.id - ui::on_recent0)];
 				join_now = true;
+				break;
 			}
 		}
 	}
-	if (join_now)
+	if (host_now && !need_name(after_name::host))
+	{
+		std::string err;
+		m_net.set_nickname(m_cfg.net_name);
+		if (!m_net.host(u16(m_cfg.net_port), err)) { SDL_Log("online: cannot host on port %d: %s", m_cfg.net_port, err.c_str()); message("Network: " + err, 6000); }
+		else
+		{
+			SDL_Log("online: hosting %s on UDP port %d, delay %d, UPnP %d, STUN %d", g.id, m_cfg.net_port, m_cfg.net_delay, int(m_cfg.net_upnp), int(m_cfg.net_stun));
+			net_traversal_start();
+			m_lobby_scr = ui::screen();
+			m_screen = screen::net_lobby;
+			return;
+		}
+	}
+	if (join_now && !need_name(after_name::join))
 	{
 		std::string err;
 		m_net.set_nickname(m_cfg.net_name);
