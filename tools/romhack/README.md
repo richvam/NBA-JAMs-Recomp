@@ -72,3 +72,12 @@ prints the next n instruction addresses after the CPU reaches pc (disassemble th
 NBA JAM's `plyr_startjmp` picks its own move from the distance and the direction: the receiver
 logs "sequence 56, jump 0" where T.E. logs a dunk sequence, but pictures show him flying to the
 rim with the ball and dunking it.
+
+## Hot zones (Maximum Hangtime 1.3)
+
+`build_hot_zones.py <nba-hangtime-main> <1.3 program.lo> <1.3 program.hi> <out.lua>` writes
+`mods/lib/hot_zones_mht13.lua` for `mods/hot_zones.lua`: twelve new words that add 1.03's hot spot
+bonus to a shot (hooked at the `calla ball_convfmprel` of the shot code), and each player's spot from
+1.03's `PLYRAT.ASM`. It checks every address and record against the ROM before it writes.
+`tools/modtests/hot_zones.expect` shoots 15 times from a spot and needs 13 good ones (measured: 32
+of 33 with the bonus, 10 of 22 with the added 800 patched to 0).

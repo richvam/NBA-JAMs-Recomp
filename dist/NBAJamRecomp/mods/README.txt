@@ -33,11 +33,11 @@ nothing in an online game (it says so in the log); all the others run online too
   hitboxes.lua       T.E., SE                the game's collision boxes on the overlay.
   hitboxes_hangtime.lua Hangtime, Max. Hangtime  the same boxes for the two Hangtime games.
   hot_spots.lua      Max. Hangtime 1.03      each player's hidden hot spot on the court.
-  no_select_timer.lua all five                no countdown on team select (and initials).
+  hot_zones.lua      Max. Hangtime 1.3       adds 1.03's hot spots, with their shooting bonus.
+  no_select_timer.lua all five                no countdown on team select (and initials). On by default.
   operator_settings.lua T.E., SE                the service menu adjustments, as options.
   panel_info.lua     all five                second screen: box score (not 1993), clock.
-  practice.lua       all five                the game clock and shot clock stand still.
-  shootaround.lua    all five                1 player, one team or 2-on-2, no clocks. Not online.
+  practice.lua       all five                practice or shootaround: 1 player, one team or all, no clocks.
   quarter_length.lua all five                the length of a quarter.
   random_matchup.lua T.E., SE                random teams and player pairs. Not online.
   rules.lua          T.E., SE                shot clock, goaltending and injuries.

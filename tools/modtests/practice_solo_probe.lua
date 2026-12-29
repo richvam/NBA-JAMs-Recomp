@@ -1,9 +1,9 @@
--- shootaround_probe.lua - loaded next to shootaround.lua by shootaround.expect. In play it logs
+-- practice_solo_probe.lua - loaded next to practice.lua by practice_solo.expect. In play it logs
 -- "sat-out player held the ball" when ballpnum names a player other than P1 for more than 2
 -- frames in a row outside an inbound (inbound < 0, clock_active 0, no player with plyr_autoctrl
 -- (+0x3c0) set: the receiver of the inbound pass keeps the ball until the inbound ends), "sat-out player moved" when one of P2-P4 is more than 8 units from where he
 -- stood the frame before, and every 2000 frames "clock <game_time hex> quarter <gmqrtr>".
-mod = { name = "Shootaround probe" }
+mod = { name = "Practice solo probe" }
 local gs, objs, pnum, gt, q, inb, ca, procs, last, run = nil, nil, nil, nil, nil, nil, nil, nil, {}, 0
 local function s16(v) return v >= 0x8000 and v - 0x10000 or v end
 function on_load()

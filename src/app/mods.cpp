@@ -18,6 +18,7 @@ extern "C" {
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <set>
 #include <sstream>
 
 namespace fs = std::filesystem;
@@ -1301,6 +1302,9 @@ void mod_manager::scan(const std::string &dir, const std::string &ini)
 //   enabled=1
 //   games=all            (or a comma separated list of game ids)
 //   minutes=5            (option values, by value)
+// The scripts in kOnByDefault are on until the player switches them off. Their section also has
+// on_by_default=1; a section without it was written before the script was on by default, when
+// enabled=0 was only the default, so the script is switched on that one time.
 // ---------------------------------------------------------------------------
 static std::string trim(std::string s)
 {
@@ -1308,10 +1312,19 @@ static std::string trim(std::string s)
 	return a == std::string::npos ? std::string() : s.substr(a, b - a + 1);
 }
 
+static bool on_by_default(const std::string &file)
+{
+	static const char *const kOnByDefault[] = { "no_select_timer.lua" };
+	for (const char *n : kOnByDefault) if (file == n) return true;
+	return false;
+}
+
 void mod_manager::load_settings()
 {
+	for (auto &m : m_mods) if (on_by_default(m.file)) m.enabled = true;
 	std::ifstream f(P(m_ini));
 	if (!f) return;
+	std::set<std::string> off;               // on by default, but switched off by the player
 	std::string line;
 	mod_script *cur = nullptr;
 	while (std::getline(f, line))
@@ -1329,7 +1342,8 @@ void mod_manager::load_settings()
 		auto eq = line.find('=');
 		if (eq == std::string::npos) continue;
 		std::string k = trim(line.substr(0, eq)), v = trim(line.substr(eq + 1));
-		if (k == "enabled") cur->enabled = atoi(v.c_str()) != 0;
+		if (k == "enabled") { if (!on_by_default(cur->file)) cur->enabled = atoi(v.c_str()) != 0; else if (atoi(v.c_str()) == 0) off.insert(cur->file); }
+		else if (k == "on_by_default") cur->enabled = !off.count(cur->file);    // written after enabled=
 		else if (k == "games")
 		{
 			cur->all_games = v == "all" || v.empty();
@@ -1359,7 +1373,7 @@ void mod_manager::save() const
 	g << "# NBA JAM Recomp - Lua mods (scripts in mods/). games=all or a list: nbajam,nbajamte,nbajamse,nbahangt,nbamht\n";
 	for (const auto &m : m_mods)
 	{
-		g << "\n[" << m.file << "]\nenabled=" << (m.enabled ? 1 : 0) << "\ngames=";
+		g << "\n[" << m.file << "]\nenabled=" << (m.enabled ? 1 : 0) << (on_by_default(m.file) ? "\non_by_default=1" : "") << "\ngames=";
 		if (m.all_games) g << "all";
 		else for (size_t i = 0; i < m.games.size(); i++) g << (i ? "," : "") << m.games[i];
 		g << "\n";
@@ -1370,18 +1384,19 @@ void mod_manager::save() const
 // ---------------------------------------------------------------------------
 // game session
 // ---------------------------------------------------------------------------
-void mod_manager::report(const mod_script &m, const std::string &s)
+void mod_manager::report(const mod_script &m, const std::string &s, bool error)
 {
 	std::string line = "[" + m.name + "] " + s;
 	if (g_mod_log) g_mod_log(("mod: " + line).c_str());
 	else fprintf(stderr, "mod: %s\n", line.c_str());
-	m_log.push_back(line);
+	m_log.emplace_back(error, line);
 }
 
-std::vector<std::string> mod_manager::take_log()
+std::vector<std::string> mod_manager::take_log(bool errors_only)
 {
 	std::vector<std::string> r;
-	r.swap(m_log);
+	for (auto &l : m_log) if (l.first || !errors_only) r.push_back(std::move(l.second));
+	m_log.clear();
 	return r;
 }
 
@@ -1402,7 +1417,7 @@ bool mod_manager::open_script(mod_script &m, bool as_view, running &out)
 	}
 	if (!ok)
 	{
-		report(m, "error: " + err);
+		report(m, "error: " + err, true);
 		lua_close(L);
 		return false;
 	}
@@ -1439,7 +1454,7 @@ bool mod_manager::run_view(size_t i)
 	std::string err;
 	if (!call(v.r.L, 1, kFrameBudget, err))
 	{
-		report(*v.r.mod, "error, mod stopped: " + err);
+		report(*v.r.mod, "error, mod stopped: " + err, true);
 		lua_close(v.r.L);
 		m_draw.resize(from);
 		m_views.erase(m_views.begin() + long(i));
@@ -1545,7 +1560,7 @@ void mod_manager::frame()
 			std::string err;
 			if (!call(r.L, 1, kFrameBudget, err))
 			{
-				report(*r.mod, "error, mod stopped: " + err);
+				report(*r.mod, "error, mod stopped: " + err, true);
 				lua_close(r.L);
 				m_running.erase(m_running.begin() + long(i));
 				continue;
@@ -1587,7 +1602,7 @@ void mod_manager::options_changed(mod_script &m, const std::map<std::string, int
 			std::string err;
 			if (!call(r.L, 2, kFrameBudget, err))
 			{
-				report(m, "error, mod stopped: " + err);
+				report(m, "error, mod stopped: " + err, true);
 				lua_close(r.L);
 				m_running.erase(m_running.begin() + long(i));
 				return;

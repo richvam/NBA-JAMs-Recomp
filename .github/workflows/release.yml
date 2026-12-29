@@ -300,7 +300,6 @@ jobs:
 
       - name: App bundle (R6.2)
         run: |
-          brew list librsvg >/dev/null 2>&1 || brew install librsvg
           mkdir -p dist-out
           tools/ci/mac_bundle.sh build/NBAJamRecomp-mac "$(build/NBAJamRecomp-mac --version)" dist-out
           plutil -p "dist-out/NBA JAM Recomp.app/Contents/Info.plist" | grep -E "Identifier|ShortVersion|HighResolution"

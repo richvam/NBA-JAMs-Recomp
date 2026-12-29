@@ -1507,6 +1507,11 @@ int main(int argc, char **argv)
 		show_settings(s, a);
 		read_settings(s, b);
 		CHECK(s.find(st_perf_hud) && b.perf_hud, "Settings: the frame time display switch round-trips");
+		CHECK(!settings_state().mod_messages, "Settings: mod messages are hidden by default");
+		a.mod_messages = true;
+		show_settings(s, a);
+		read_settings(s, b);
+		CHECK(s.find(st_mod_messages) && b.mod_messages, "Settings: the mod messages switch round-trips");
 		{
 			online_state ns;
 			ns.nickname = "Rich";

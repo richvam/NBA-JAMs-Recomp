@@ -784,6 +784,31 @@ end
 		for (auto *m : rm.view_mods("nbajam")) jam += m->file + " ";
 		CHECK(te == "b.lua " && jam.empty(), "views: only a script that draws and neither writes nor saves, for the games it is for");
 	}
+	// ---- scripts that are on by default, and the log without what scripts report ----
+	{
+		fs::path od = dir / "ondef";
+		fs::create_directories(od);
+		std::string oini = (od / "mods.ini").string();
+		write_file(od / "no_select_timer.lua", "mod = { name = 'Timer' }\n");
+		write_file(od / "other.lua", "mod = { name = 'Other' }\nfunction on_load() nba.log('hello') end\nfunction on_frame() error('broken') end\n");
+		auto on = [&](const char *file) { mod_manager om; om.scan(od.string(), oini); for (auto &s : om.mods()) if (s.file == file) return s.enabled; return false; };
+		CHECK(on("no_select_timer.lua") && !on("other.lua"), "on by default: without a mods.ini only the scripts on the list");
+		write_file(od / "mods.ini", "[no_select_timer.lua]\nenabled=0\ngames=all\n[other.lua]\nenabled=0\ngames=all\n");
+		CHECK(on("no_select_timer.lua") && !on("other.lua"), "on by default: a mods.ini from before switches it on once");
+		{ mod_manager om; om.scan(od.string(), oini); for (auto &s : om.mods()) s.enabled = s.file == "other.lua"; om.save(); }
+		CHECK(!on("no_select_timer.lua") && on("other.lua"), "on by default: switched off by the player, it stays off");
+		tunit_roms r;
+		r.program.assign(0x100000, 0); r.gfx.assign(0xc00000, 0);
+		r.snd_u3.assign(0x20000, 0xff); r.snd_u12.assign(0x80000, 0xff); r.snd_u13.assign(0x80000, 0xff);
+		tunit_machine om_m(std::move(r), tunit_protection::nbajamte);
+		mod_manager om;
+		om.scan(od.string(), oini);
+		om.start("nbajamte", om_m);
+		auto quiet = om.take_log(true);
+		om.frame();
+		auto err = om.take_log(true);
+		CHECK(quiet.empty() && err.size() == 1 && err[0].find("broken") != std::string::npos, "log: errors only leaves out what a script reports, not that it stopped");
+	}
 	fs::remove_all(dir);
 	printf("\n%d checks, %d failed\n", g_run, g_fail);
 	return g_fail ? 1 : 0;
