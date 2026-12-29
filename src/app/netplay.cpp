@@ -106,7 +106,8 @@ bool udp_socket::open(u16 port, std::string &err, u32 bind_ip)
 	m_fd = udp_new(AF_INET);
 	if (m_fd < 0) { err = "could not create the socket"; return false; }
 	int one = 1;
-	setsockopt(sock_fd(m_fd), SOL_SOCKET, SO_REUSEADDR, (const char *)&one, sizeof(one));
+	// only for a port that was asked for: with it Linux may give two sockets the same free port
+	if (port) setsockopt(sock_fd(m_fd), SOL_SOCKET, SO_REUSEADDR, (const char *)&one, sizeof(one));
 	setsockopt(sock_fd(m_fd), SOL_SOCKET, SO_BROADCAST, (const char *)&one, sizeof(one));   // the home-network search
 	sockaddr_in a{};
 	a.sin_family = AF_INET;
