@@ -358,6 +358,8 @@ and special combos do nothing there.
 
 Good to know:
 
+* The first time you host or join, you choose a nickname (up to 16 characters): it is what the
+  others see. It is kept; change it with **Nickname** on the Online screen.
 * Everybody plays with their own player 1 keys or first controller.
 * Everybody needs the same ROMs and the same version of the program; you are told if they differ.
 * Over the internet no router settings are needed in most homes. When hosting, the program
