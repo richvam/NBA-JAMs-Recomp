@@ -987,7 +987,7 @@ int main(int argc, char **argv)
 		       netplay::conn_name(a.host), netplay::conn_name(a.player), a.ping_h, a.ping_c, a.jit_c);
 		CHECK(a.host == ct::moderate && a.player == ct::strict && a.host_fw == ct::open,
 		      "report: a restricted router is moderate, a symmetric one strict, a forwarded port open");
-		// GitHub's Apple Silicon runner adds delay and jitter of its own (5 to 7 ms of jitter with or
+		// GitHub's Mac runners (Apple Silicon and Intel) add delay and jitter of their own (5 to 90 ms of jitter with or
 		// without the spread, pings past 75 ms at times), so there the timing means little:
 		// NATTEST_LOOSE_TIMING=1 keeps only a wide bound on the ping and skips the jitter comparison
 		const bool loose = getenv("NATTEST_LOOSE_TIMING") != nullptr;
@@ -997,7 +997,7 @@ int main(int argc, char **argv)
 		report_result b = report(full_cone, restricted, 10, 10, 30);
 		printf("  full cone host, restricted player, 10 + 10 ms, 0..30 ms spread: host %s, player %s, ping %d ms, jitter %d ms (and %d without spread)\n",
 		       netplay::conn_name(b.host), netplay::conn_name(b.player), b.ping_c, b.jit_c, a.jit_c);
-		CHECK(b.host == ct::moderate && b.player == ct::moderate && (loose || (b.jit_c >= 4 && a.jit_c <= 4)) && b.jit_c <= 30,
+		CHECK(b.host == ct::moderate && b.player == ct::moderate && (loose || (b.jit_c >= 4 && b.jit_c <= 30 && a.jit_c <= 4)),
 		      "report: cone routers are moderate; jitter follows the spread the router adds (about 10 ms for 0..30) and is near 0 without");
 		if (loose) printf("  (NATTEST_LOOSE_TIMING: the jitter is printed, not compared, and pings up to 150 ms pass; this machine's own noise is as large)\n");
 	}
@@ -1058,7 +1058,7 @@ int main(int argc, char **argv)
 		mesh_result hub = run(false), mesh = run(true);
 		printf("  four peers, 40/5/40/5 ms: through the host %.0f ms per 4 frames, with the mesh %.0f ms (%u frames merged by players)\n", hub.ms_per4, mesh.ms_per4, mesh.mesh_frames);
 		CHECK(hub.ok && mesh.ok, "mesh: four players play 300 frames of lockstep without a desync, with and without the mesh");
-		// the Apple Silicon runner's own delay (NATTEST_LOOSE_TIMING) can push the mesh past 60 ms:
+		// the Mac runners' own delay (NATTEST_LOOSE_TIMING) can push the mesh past 60 ms:
 		// there it only has to be clearly faster than through the host
 		const bool loose_mesh = getenv("NATTEST_LOOSE_TIMING") != nullptr;
 		CHECK(mesh.ms_per4 >= 30 && (loose_mesh ? mesh.ms_per4 < hub.ms_per4 - 15 : mesh.ms_per4 <= 60) && hub.ms_per4 >= 70 && mesh.mesh_frames > 0,
