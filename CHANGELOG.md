@@ -165,6 +165,7 @@ Sections, in this order: **Added**, **Changed**, **Fixed**, **Online**, **Known 
 - New Lua mod cpu_vs_cpu.lua (every game): whole games between two computer teams, one after another, for watching.
 
 ### Changed
+- Test builds between releases are named after the date of their newest change, for example 2026.12.29-375-ge4e3f80, not after the last release (2026.11.06). This is the version in About, on the main menu, in the log and in the Android file name.
 - No countdown on the team select screen in all five games: the Lua mod no_select_timer.lua is now on by default, once also for existing installs. Switch it off in the Lua mods menu to bring the countdown back.
 - The README is shorter and laid out like other recomp projects; the full detail moved to docs/GUIDE.md. The project is now named as a fork of Pocket_lucho's NBA JAM Recompiled, and the support link was removed from the README, README.txt and the About screen.
 - The README files and the in-app help describe Android: installing, adding ROMs, touch controls, and playing online against computers.

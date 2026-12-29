@@ -52,8 +52,10 @@ tools/ci/package.sh windows build/NBAJamRecomp.exe   NBAJamRecomp-dev-windows-x6
 The Makefile targets behind those scripts are `linux-app` (`SDL2L=<dir>`) and `win`
 (`SDL2W=<dir>`), plus `build/<target>/libcore.a` and `liblua.a`.
 
-The version shown by the program comes from the nearest `v*` git tag
-(`make print-version`); outside a git checkout it is `dev`.
+The version shown by the program is the `v*` git tag on a release. Between releases it is the
+date (UTC) of the newest commit, the commits since the release and the commit, for example
+`2026.12.29-375-ge4e3f80` (`make print-version`, `tools/ci/version.sh`); outside a git checkout
+it is `dev`.
 
 ## Tests
 
