@@ -85,7 +85,17 @@ public:
 	phase stage() const { return m_phase; }
 	bool active() const { return m_mode != mode::off; }
 	int local_slot() const { return m_slot; }
-	int players() const { return m_nplayers; }
+	int players() const { return m_nplayers; }     // seats of the table; those of players who left stay
+	// --- a player leaves during the game ---
+	// The others play on, the seat with nothing pressed. Everybody must stop using the leaver's
+	// inputs at the same frame, and with the mesh each may have heard a different last one: the
+	// host asks every player what it has ('G'), takes all of it ('g') and names the first frame
+	// without inputs. When the host leaves, the player in the lowest seat left becomes the host
+	// and does the same for the old host's seat.
+	bool gone(int slot) const { return slot >= 0 && slot < 4 && m_gone[slot].on; }
+	int here() const { int n = 0; for (int s = 0; s < m_nplayers; s++) n += !gone(s); return n; }
+	bool joined() const { return m_joined; }       // came in as a player, even if it is the host by now
+	std::vector<std::string> take_notices() { auto v = std::move(m_notices); m_notices.clear(); return v; }   // to show
 	std::vector<std::string> peer_list() const;   // host: one line per connected client
 	// R8.1: what each seat plays on (0 unknown, then Windows, Linux, macOS, Android), as the
 	// players said when joining; the host sends the list to everyone in the lobby
@@ -238,6 +248,20 @@ private:
 	void tick_client(u32 now);
 	void try_merge();
 	u16 input_of(int slot, u32 f) const;
+	struct gone_t { bool on = false, final = false; u32 end = 0; u8 waiting = 0; net_addr was; };   // end: the first frame without inputs, once final; waiting: seats still to answer
+	gone_t m_gone[4];
+	std::vector<std::string> m_notices;
+	bool m_joined = false;
+	int m_host_slot = 0;
+	bool m_host_left = false, m_host_bye = false;   // player: the host is gone; it said so
+	bool m_unsure = false;                          // took over from a silent host and nobody has answered yet
+	u32 m_host_left_t = 0;
+	u8 live_mask() const;
+	void lose(int slot, const std::string &how);    // host
+	void settle();                                  // host: fix the end of the seats everybody answered for
+	void host_gone(bool bye, u32 now);              // player
+	void become_host(u32 now);
+	void put_gone_answer(std::vector<u8> &b, u32 base) const;
 	bool has_input(int slot, u32 f) const;
 
 	udp_socket m_sock;
@@ -289,6 +313,7 @@ private:
 	u32 m_key = 0, m_moved_t = 0;
 	int m_moves = 0;
 	void send_moved(const net_addr &to, int slot, u32 now);
+	void send_too_late(const net_addr &to, u32 now);   // to a player the others went on without
 	dip_settings m_dips;
 	std::vector<u8> m_nv;          // the NVRAM, then the mods description (m_nvlen bytes of NVRAM)
 	size_t m_nvlen = 0;

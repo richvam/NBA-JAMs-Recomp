@@ -12,6 +12,8 @@
 // same in both netcodes for the same script.
 // REPLAY=1 (rollback): the final frames are recorded as the app does, and the recording is
 // then played on a new machine; exit code 4 when it does not run as the game did.
+// LEAVE=<frame>: this peer quits at that frame, as from the pause menu; VANISH=<frame>: it stops
+// without a word. The others must go on with the same hashes.
 // usage: nettest <base> <game> host <port> <frames> <delay> [loss]
 //        nettest <base> <game> client <ip> <port> <frames> [loss]
 #include "games.h"
@@ -60,6 +62,17 @@ static u32 symbol(const std::string &file, const std::string &name)
 		if (v == "{" && a != std::string::npos) return u32(strtoul(l.c_str() + a + 7, nullptr, 16));
 	}
 	return 0;
+}
+
+static bool leave_now(netplay &np, const std::string &role)
+{
+	static const char *l = getenv("LEAVE"), *v = getenv("VANISH");
+	for (const std::string &s : np.take_notices()) fprintf(stderr, "%s: frame %u: %s\n", role.c_str(), np.frame(), s.c_str());
+	if (v && np.frame() >= u32(atoi(v))) { fflush(stdout); _Exit(0); }
+	if (!l || np.frame() < u32(atoi(l))) return false;
+	np.stop();
+	fprintf(stderr, "%s: left at frame %u\n", role.c_str(), np.frame());
+	return true;
 }
 
 static void sleep_ms(int ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
@@ -198,6 +211,7 @@ int main(int argc, char **argv)
 		while (np.frame() < u32(frames))
 		{
 			np.poll();
+			if (leave_now(np, role)) return 0;
 			if (!np.active()) { fprintf(stderr, "%s: ended: %s at frame %u\n", role.c_str(), np.error().c_str(), np.frame()); return 1; }
 			if (np.stage() != netplay::phase::running) { sleep_ms(1); continue; }
 			const u32 due = t0 + u32(ticks * tick);
@@ -269,6 +283,7 @@ int main(int argc, char **argv)
 	while (np.frame() < u32(frames))
 	{
 		np.poll();
+		if (leave_now(np, role)) return 0;
 		if (!np.active()) { fprintf(stderr, "%s: ended: %s at frame %u\n", role.c_str(), np.error().c_str(), np.frame()); return 1; }
 		if (!np.can_run()) { stalls++; sleep_ms(1); continue; }
 		cabinet_inputs::player local = script(np.local_slot(), np.frame());

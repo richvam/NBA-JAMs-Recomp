@@ -374,8 +374,13 @@ Good to know:
 * The pause menu opens online too, but the game goes on for everybody while it is open.
 * If a player's network changes during a game (a phone moving from Wi-Fi to mobile data), the
   game goes on at the new address, as long as the other side's router lets it in; otherwise
-  the game ends after 10 seconds. On Android, switching to another app leaves the online game,
+  the game goes on without that player after 10 seconds. On Android, switching to another app leaves the online game,
   so the others are not left waiting.
+* When a player leaves, the others play on; the leaver's player stays on the court with nothing
+  pressed. When the host leaves, the next player becomes the host. Nobody can come back into, or
+  join, a game that has started.
+* Players 1 and 2 are one team, players 3 and 4 the other. For two players against each other on
+  Hangtime, the host turns off "Four players" (Settings, Game) before starting.
 * If "DESYNC" appears, leave (pause menu, "Leave the online game") and host the game again.
 * Lua mods: the host's mods run on every computer, with the host's options, whatever each
   player has switched on (their own settings come back afterwards). The lobby lists them.

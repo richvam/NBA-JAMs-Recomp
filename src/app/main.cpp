@@ -1750,7 +1750,7 @@ void app::panel_tick()
 			for (const netplay::link_info &l : m_net.links())
 				m_panel_online.push_back(m_net.name_of(l.slot) + ": " + std::to_string(l.ping) + " ms" + (l.jitter > 4 ? " (+/-" + std::to_string(l.jitter) + ")" : "") + (l.relayed ? ", relayed" : ""));
 			if (m_net.links().empty() && !host) m_panel_online.push_back("Ping: " + std::to_string(m_net.ping_ms()) + " ms");
-			m_panel_online.push_back("Players: " + std::to_string(m_net.players()) + "   Input delay: " + std::to_string(m_net.delay()) + " frames   Netcode: " + netplay::netcode_name(m_net.code()));
+			m_panel_online.push_back("Players: " + std::to_string(m_net.here()) + "   Input delay: " + std::to_string(m_net.delay()) + " frames   Netcode: " + netplay::netcode_name(m_net.code()));
 			if (m_net.desynced()) m_panel_online.push_back("DESYNC: restart the online game");
 		}
 	}
@@ -2283,7 +2283,7 @@ void app::stop_game(bool keep_resume)
 	m_presenting_wide = false;
 	// a netplay client never overwrites its own NVRAM with the host's
 	// (nor with the one of a replay)
-	bool save = !m_guest && !(m_net_game && m_net.role() == netplay::mode::client);
+	bool save = !m_guest && !(m_net_game && m_net.joined());
 	if (m_mach && m_cur_game >= 0 && save)
 		write_whole_file(nv_path(game_list()[size_t(m_cur_game)]), m_mach->nvram());
 	m_mods.stop();
@@ -3689,6 +3689,7 @@ bool app::step_game(bool menu_open)
 	if (m_net_game)
 	{
 		m_net.poll();
+		for (const std::string &l : m_net.take_notices()) message(l, 5000);
 		if (!m_net.active()) { stop_game(); return false; }
 		if (m_net.code() == netplay::netcode::rollback)
 		{
@@ -3962,7 +3963,7 @@ void app::rec_begin()
 		m_rec.started_at = int64_t(std::time(nullptr));
 		m_rec.online = m_net_game;
 		m_rec.players = u8(m_net_game ? m_net.players() : 1);
-		m_rec.dips = m_net_game && m_net.role() == netplay::mode::client ? m_net.start_dips() : m_cfg.dips;
+		m_rec.dips = m_net_game && m_net.joined() ? m_net.start_dips() : m_cfg.dips;
 		m_rec.nvram = m_mach->nvram();
 		m_rec.fingerprint = m_mach->fingerprint();
 	}

@@ -33,6 +33,14 @@ frames are compared every 30 frames, so a desync is caught the same way in both.
 | Time sync (GGPO): a computer ahead of the slowest player, by its own and the others' newest inputs plus half the round trip, lets every other frame pass until it is no longer ahead | `rollback_sync::frame_advantage`, `netplay::rtt_ms` |
 | Lua mods | The host's scripts run on every computer, as under lockstep (each player needs the same files). See below. |
 
+### A player leaves
+
+The others go on with that seat at nothing pressed, in both netcodes
+(`netplay::lose`, `settle`, `become_host`). The host first asks every player which of the
+leaver's inputs it has, since with the mesh each may have heard a different last one, then
+names the first frame without inputs. When the host leaves, the lowest seat left takes over
+and does the same.
+
 ### Lua mods
 
 * **State.** Under rollback each script's interpreter gets all its memory from a
