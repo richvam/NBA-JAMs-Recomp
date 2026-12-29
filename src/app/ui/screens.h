@@ -276,6 +276,23 @@ std::string clock_text(int seconds);                       // 1:05, 1:02:05
 screen make_watch(const watch_state &st);
 void update_watch(screen &s, const watch_state &st);
 
+// Taking over a replay: which player, for how long, and the count before it starts. The same
+// screen asks before (setup), is the menu while playing on (paused) and comes up when the
+// time is over (over).
+struct takeover_state
+{
+	enum when_t { setup, paused, over } when = setup;
+	std::string game;
+	int player = 0;                      // 0-3
+	unsigned people = 0;                 // a bit a player: who was played by a person
+	int limit = 1, count = 1;            // index into takeover_limits() and takeover_counts()
+	int left = 0;                        // seconds left (paused)
+};
+enum takeover_id { to_start = 1, to_resume, to_retry, to_back, to_keep, to_player, to_limit, to_count, to_quit };
+const std::vector<int> &takeover_limits();                 // seconds; 0: no limit
+const std::vector<int> &takeover_counts();                 // seconds; 0: at once
+screen make_takeover(const takeover_state &st);
+
 // How Shoot, Pass and Turbo are drawn for a player: S P T, or the buttons of a controller. Which
 // button each one is on comes from the player's control profile, by SDL's names for them ("a",
 // "leftshoulder", "+righttrigger"); one that has no picture is drawn as its letter.

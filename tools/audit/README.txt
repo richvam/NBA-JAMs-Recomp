@@ -24,7 +24,8 @@ src/app/pad_script.h.
   i_replay.pad   replays (N5.4): a game recorded, watched to its end ("as recorded"),
                  stepped, sought, exported
   i_replay_take.pad  REPLAY=<a .njr file> in the environment: dropped on the window,
-                 watched, taken over, the new recording watched to its end
+                 watched, taken over for 15 s, tried again, back in the replay at the
+                 same moment, taken over with no limit, the new recording watched
   k_nickname.pad the first time online, with no nickname in the data folder's ini: asked for
                  when hosting, Back and an empty one do not host, asked for once
 

@@ -867,6 +867,53 @@ std::string clock_text(int s)
 	return b;
 }
 
+const std::vector<int> &takeover_limits() { static const std::vector<int> n = { 15, 30, 60, 0 }; return n; }
+const std::vector<int> &takeover_counts() { static const std::vector<int> n = { 0, 3, 5, 10 }; return n; }
+
+screen make_takeover(const takeover_state &st)
+{
+	screen s;
+	const bool setup = st.when == takeover_state::setup, over = st.when == takeover_state::over;
+	s.title = setup ? "TAKE OVER" : over ? "TIME IS UP" : "TAKEN OVER";
+	tab t;
+	t.name = st.game;
+	std::vector<std::string> who, limits, counts;
+	for (int i = 0; i < 4; i++) who.push_back("P" + std::to_string(i + 1) + (st.people >> i & 1 ? "" : ", computer"));
+	for (int n : takeover_limits()) limits.push_back(n ? std::to_string(n) + " s" : "No limit");
+	for (int n : takeover_counts()) counts.push_back(n ? std::to_string(n) + " s" : "At once");
+	panel p;
+	p.title = setup ? "Play from here" : over ? "What now?" : st.left > 0 ? clock_text(st.left) + " left" : "No limit";
+	p.r = { 0.0f, 0.0f, 0.56f, 1.0f };
+	if (setup) p.items = { button(to_start, "Start") };
+	else
+	{
+		if (!over) p.items.push_back(button(to_resume, "Resume"));
+		p.items.push_back(button(to_retry, "Retry"));
+	}
+	p.items.push_back(button(to_back, "Back to the replay"));
+	if (!setup && (over || takeover_limits()[size_t(st.limit)])) p.items.push_back(button(to_keep, "Keep playing, no limit"));
+	p.items.push_back(header(setup ? "" : "FOR THE NEXT TRY"));
+	p.items.push_back(picker(to_player, "Play as", who, st.player));
+	p.items.push_back(picker(to_limit, "Time", limits, st.limit));
+	p.items.push_back(picker(to_count, "Count down", counts, st.count));
+	if (!setup) { p.items.push_back(header("")); p.items.push_back(button(to_quit, "Back to the replays")); }
+	panel help;
+	help.title = "How it works";
+	help.r = { 0.58f, 0.0f, 0.42f, 1.0f };
+	const int px = int(screen::kW * 0.42f) - 40;
+	for (const char *l : { "You play one player from here, with any controller. For a computer's player, press Start to join.", "The others repeat what they pressed.",
+	                       "Retry starts again from the same moment.", "Only a game with no limit is saved as a new replay." })
+	{
+		add_text(help.items, l, px, 6);
+		help.items.push_back(header(""));
+	}
+	help.items.pop_back();
+	t.panels = { p, help };
+	s.tabs = { t };
+	s.fix_focus();
+	return s;
+}
+
 screen make_watch(const watch_state &st)
 {
 	screen s;

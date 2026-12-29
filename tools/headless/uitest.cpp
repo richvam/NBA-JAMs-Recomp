@@ -1329,6 +1329,17 @@ int main(int argc, char **argv)
 			l.handle(ev(act::right));
 			CHECK(w.what == result::activated && w.id == rp_item0 && second == 1 && off, "Replays: Confirm on one watches it; without its ROMs it can be exported and deleted, not watched");
 			CHECK(l.cur_panel == 2 && replays_index(l, 2) == 2 && l.tabs[0].panels[2].title == "Imported replay" && !l.find(rp_watch)->disabled, "Replays: right of the list is the page of the replay last highlighted");
+			for (int k = 0; k < 3; k++)
+			{
+				takeover_state ts;
+				ts.when = takeover_state::when_t(k); ts.game = "NBA JAM"; ts.people = 5; ts.left = 12;
+				screen to = make_takeover(ts);
+				CHECK((to.find(to_start) != nullptr) == (k == 0) && (to.find(to_resume) != nullptr) == (k == 1) && (to.find(to_retry) != nullptr) == (k > 0) && (to.find(to_keep) != nullptr) == (k > 0) && to.find(to_back) &&
+				      to.find(to_player)->choice == 0 && takeover_limits()[size_t(to.find(to_limit)->choice)] == 30 && takeover_counts()[size_t(to.find(to_count)->choice)] == 3, "Take over: the screen before, during and after");
+				canvas tc(screen::kW, screen::kH);
+				to.draw(tc, theme(), device::xbox, 0);
+				if (!out.empty()) write_png(out, "takeover_" + std::to_string(k) + ".png", tc);
+			}
 			watch_state ws;
 			ws.game = "NBA JAM"; ws.pos = 65; ws.length = 3725;
 			screen m = make_watch(ws);

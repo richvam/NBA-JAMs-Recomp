@@ -94,6 +94,12 @@ public:
 	// The recording up to here, as it ran on this machine, for the player who goes on from here
 	replay up_to_here() const;
 
+	// Taking over for a while: the game is kept exactly as it is here, outside code then runs
+	// the machine with other inputs, and back_to_held() puts everything back as it was, so the
+	// replay can be tried again from the same frame or watched on. Seeking forgets nothing.
+	bool hold(std::string &why);
+	bool back_to_held(std::string &why);
+
 private:
 	struct mark { uint32_t frame; size_t answers; std::vector<uint8_t> mach, scripts; };
 	void add_mark();
@@ -105,6 +111,8 @@ private:
 	bool m_seeking = false;
 	int64_t m_drift = -1;
 	std::vector<uint32_t> m_seen;            // the checks as they came out here
+	mark m_held;                             // where it was taken over
+	bool m_has_held = false;
 	std::vector<mark> m_marks;               // by frame; close together near the position, sparse far away
 	size_t m_max_marks = 0;
 	std::string m_no_marks;                  // why no save state can be made

@@ -195,8 +195,14 @@ that only draw, such as Hitboxes (Tournament Edition and Special Edition) or Hit
 watching, even if they were off in the game. They cannot change the replay. They start afresh
 when you go back.
 
-**Take over** ends the replay and puts you in the game at that moment, offline. What you play
-is saved as a new replay, with everything that led up to it.
+**Take over** puts you in the game at that moment, to try something else and then go back. It asks
+which player you play, for how long (15, 30 or 60 seconds, or no limit) and how long it counts
+down first (at once, 3, 5 or 10 seconds); your choices are kept. Any controller plays the player
+you picked, and the others repeat what they pressed in the replay. Nobody plays a computer's
+player until you press Start for him. When the time is up: **Retry** from the very same moment,
+**Back to the replay**, or **Keep playing** with no limit. The menu (Esc, Start) has the same while you
+play. A game with no limit is saved as a new replay, with everything that led up to it; short
+tries are not kept.
 
 Loading a save state made in the same game keeps the recording going from that point. Loading
 one from another day ends it, because there is no way back to how that game started. Sound is

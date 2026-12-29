@@ -272,6 +272,35 @@ static void rom_tests(const std::string &base, const game_info &g, int frames)
 	go(n * 3 / 4 + 11, "forward");
 	run_to_end("after all that, on to the end as recorded");
 
+	// taken over for a while: other inputs, then back to the very same moment, twice, and on as recorded
+	{
+		go(n / 3 + 5, "to where it is tried");
+		std::string w;
+		const uint32_t at = p.pos(), before = s.m->state_hash();
+		check(p.hold(w), "the moment is kept " + w);
+		uint32_t other[2] = {};
+		for (int k = 0; k < 2; k++)
+		{
+			s.mods->outside().list.resize(s.mods->outside().at);
+			s.mods->outside().mode = mod_outside::record;
+			for (uint32_t f = 0; f < 700; f++)
+			{
+				bool reset;
+				cabinet_inputs in = rp.at(at + f, reset);
+				in.p[0] = {};
+				in.p[0].right = f % 50 < 30; in.p[0].turbo = true; in.p[0].shoot = f % 40 < 4;
+				s.mods->apply_presses(in);
+				s.mods->take_inputs(in);
+				s.m->set_inputs(in); s.m->run_frame(); s.mods->frame();
+				a.clear(); s.m->take_audio(a);
+			}
+			other[k] = s.m->state_hash();
+			check(p.back_to_held(w) && p.pos() == at && s.m->state_hash() == before, "back at the same moment " + w);
+		}
+		check(other[0] == other[1] && other[0] != ref[at + 700], "the same try twice ends the same, and not as recorded");
+		run_to_end("and the replay goes on to its end as recorded");
+	}
+
 	// taken over in the middle: the recording goes on with other inputs, and plays again
 	go(n / 2, "to where it is taken over");
 	replay mine = p.up_to_here();
