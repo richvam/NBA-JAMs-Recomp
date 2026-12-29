@@ -49,6 +49,7 @@ struct replay
 	// while recording: the frame about to run on m, with the inputs it gets (before
 	// mod_manager::take_inputs); reset: the game was reset just before it (F3)
 	void record(const cabinet_inputs &in, bool reset, const arcade_machine &m);
+	void record(const cabinet_inputs &in, bool reset, uint32_t hash_before);   // the same, with the state's hash at hand (rollback)
 	void add(const cabinet_inputs &in, bool reset);
 	cabinet_inputs at(uint32_t frame, bool &reset) const;
 	void cut(uint32_t frames_kept, size_t answers_kept);

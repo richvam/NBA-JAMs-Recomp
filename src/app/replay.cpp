@@ -70,6 +70,12 @@ void replay::record(const cabinet_inputs &in, bool reset, const arcade_machine &
 	add(in, reset);
 }
 
+void replay::record(const cabinet_inputs &in, bool reset, uint32_t hash_before)
+{
+	if (count() % kCheckEvery == 0) checks.push_back(hash_before);
+	add(in, reset);
+}
+
 void replay::add(const cabinet_inputs &in, bool reset)
 {
 	for (const auto &p : in.p) { uint16_t v = pack(p); frames.push_back(uint8_t(v)); frames.push_back(uint8_t(v >> 8)); }
@@ -120,7 +126,7 @@ void replay::cut(uint32_t frames_kept, size_t answers_kept)
 std::vector<uint8_t> replay::encode() const
 {
 	writer body;
-	body.num(uint64_t(dips.free_play | dips.four_players << 1 | dips.video_clips << 2 | dips.powerup_test << 3 | dips.test_switch << 4), 1);
+	body.num(uint64_t(dips.free_play | dips.four_players << 1 | dips.video_clips << 2 | dips.powerup_test << 3 | dips.test_switch << 4 | 1 << 5), 1);   // bit 5: Hangtime ran with the four-players switch
 	body.num(uint64_t(dips.country), 1);
 	body.num(seed, 4);
 	body.bytes(nvram);
@@ -179,6 +185,8 @@ bool replay::decode(const std::vector<uint8_t> &file, replay &out, std::string &
 	const unsigned sw = unsigned(b.num(1));
 	rp.dips.free_play = sw & 1; rp.dips.four_players = sw >> 1 & 1; rp.dips.video_clips = sw >> 2 & 1;
 	rp.dips.powerup_test = sw >> 3 & 1; rp.dips.test_switch = sw >> 4 & 1;
+	// before that bit Hangtime always ran as the two-player cabinet, whatever the switch said
+	if (!(sw >> 5 & 1) && (rp.game == "nbahangt" || rp.game == "nbamht")) rp.dips.four_players = false;
 	rp.dips.country = std::min(int(b.num(1)), 2);
 	rp.seed = uint32_t(b.num(4));
 	rp.nvram = b.bytes();

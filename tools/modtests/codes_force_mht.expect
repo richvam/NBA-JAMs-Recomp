@@ -11,6 +11,7 @@ script dist/NBAJamRecomp/mods/codes_mht.lua
 extra codes_probe_mht.lua
 game nbamht nbahangt nbahangt:nbahangt13 nbamht:nbamht103
 frames 5000
+env CABINET=2
 env PLAY=1
 run baby=0
 run baby=1 no_music=1 goaltend=1 max_block=1 max_steal=1 max_power=1 max_speed=1 hyper_speed=1 stealth_turbo=1 infinite_turbo=1 no_push=1 fast_pass=1

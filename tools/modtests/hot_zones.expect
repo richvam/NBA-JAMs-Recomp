@@ -7,6 +7,7 @@ extra ../../dist/NBAJamRecomp/mods/practice.lua
 extra hot_zones_probe.lua
 game nbamht:nbamht103 nbamht
 frames 13001
+env CABINET=2
 env PLAY=1
 env NOPICK=1
 env SHOT=13000:/dev/null

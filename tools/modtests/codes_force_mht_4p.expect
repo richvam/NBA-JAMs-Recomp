@@ -1,0 +1,12 @@
+# As codes_force_mht.expect on the four-player cabinet ("Four players" on, the default): cabinet
+# players 1 and 2 are the game's player slots 0 and 1, so their bits are 1 and 2.
+script dist/NBAJamRecomp/mods/codes_mht.lua
+extra codes_probe_mht.lua
+game nbamht nbahangt nbahangt:nbahangt13 nbamht:nbamht103
+frames 5000
+env PLAY=1
+run big_head=1 shot_percent=1 no_tag=1 no_drift=2 no_assistance=1 aba_ball=1 outdoor_court=1
+run tournament=1 baby=1 huge_head=1
+big_head=1: once late 240: bighead=1 showshotper=1 notag=1 nodrift=2 noassistance=1 aba=1 court=1
+big_head=1: once late 1200: bighead=1 showshotper=1 notag=1 nodrift=2 noassistance=1 aba=1 court=1
+tournament=1: once late 240: tournament=F hugehead=1

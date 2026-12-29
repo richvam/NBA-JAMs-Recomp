@@ -8,6 +8,11 @@
 //     merged input of every frame; nobody runs frame f before it has the merged input.
 // Packets carry redundant history so lost datagrams are recovered by the next one.
 // State hashes are exchanged every 30 frames to detect desyncs.
+//
+// Rollback (roadmap N9.2) uses the same packets: the host chooses it for the table, and then
+// every peer runs ahead of the merged inputs with guesses (rollback.h) and treats the merged
+// inputs as the confirmation of what it ran. A frame counts as done for this class (frame(),
+// frame_done(), the hashes) only once it is confirmed.
 #pragma once
 #include "machine.h"
 #include <cstdint>
@@ -45,6 +50,9 @@ public:
 	static bool resolve(const std::string &host, u16 port, net_addr &out, std::string &err);
 	u16 local_port() const;
 	double loss = 0.0;                             // test hook: drop this fraction of sends
+	// test hook (netstudy, nettest LAG=): hold each send for lag_ms plus up to jitter_ms
+	// (random), as a long or unsteady path would; held packets leave on a later send or recv
+	int lag_ms = 0, jitter_ms = 0;
 	// test hook (the NAT simulator in nattest): when set, every packet goes to `via` with the
 	// real destination in front (6 bytes), and packets from `via` carry the real source.
 	// Packets to 127.0.0.1 go straight there: in the simulator that is the home network.
@@ -52,6 +60,9 @@ public:
 private:
 	long long m_fd = -1, m_fd6 = -1;
 	u32 m_lossrng = 12345;
+	struct held { u32 due; net_addr to; std::vector<u8> b; };
+	std::vector<held> m_held;
+	void release_held();
 };
 
 class netplay
@@ -74,7 +85,17 @@ public:
 	phase stage() const { return m_phase; }
 	bool active() const { return m_mode != mode::off; }
 	int local_slot() const { return m_slot; }
-	int players() const { return m_nplayers; }
+	int players() const { return m_nplayers; }     // seats of the table; those of players who left stay
+	// --- a player leaves during the game ---
+	// The others play on, the seat with nothing pressed. Everybody must stop using the leaver's
+	// inputs at the same frame, and with the mesh each may have heard a different last one: the
+	// host asks every player what it has ('G'), takes all of it ('g') and names the first frame
+	// without inputs. When the host leaves, the player in the lowest seat left becomes the host
+	// and does the same for the old host's seat.
+	bool gone(int slot) const { return slot >= 0 && slot < 4 && m_gone[slot].on; }
+	int here() const { int n = 0; for (int s = 0; s < m_nplayers; s++) n += !gone(s); return n; }
+	bool joined() const { return m_joined; }       // came in as a player, even if it is the host by now
+	std::vector<std::string> take_notices() { auto v = std::move(m_notices); m_notices.clear(); return v; }   // to show
 	std::vector<std::string> peer_list() const;   // host: one line per connected client
 	// R8.1: what each seat plays on (0 unknown, then Windows, Linux, macOS, Android), as the
 	// players said when joining; the host sends the list to everyone in the lobby
@@ -96,11 +117,16 @@ public:
 	void (*on_log)(const char *line) = nullptr;
 	std::string error() const { return m_error; }
 	int ping_ms() const { return m_ping; }
+	// the round trip to the farthest player (a player: to the host; the host: its slowest player)
+	int rtt_ms() const { int r = m_ping; for (auto &p : m_peers) r = std::max(r, m_mode == mode::host ? p.ping : 0); return r; }
 	bool desynced() const { return m_desync; }
 
 	// --- host: start the session (game must be loaded locally) ---
 	// mods: the Lua mods the clients must run (mod_manager::net_description; roadmap 1.7)
-	void host_start(const std::string &game_id, u32 fingerprint, const dip_settings &dips, const std::vector<u8> &nvram, int delay, const std::string &mods = "");
+	enum class netcode : u8 { lockstep = 0, rollback = 1 };
+	void host_start(const std::string &game_id, u32 fingerprint, const dip_settings &dips, const std::vector<u8> &nvram, int delay, const std::string &mods = "", netcode code = netcode::lockstep);
+	netcode code() const { return m_code; }               // the table's, as the host chose it
+	static const char *netcode_name(netcode c) { return c == netcode::rollback ? "rollback" : "lockstep"; }
 	void set_lobby_mods(const std::string &names) { m_lobby_mods = names; }   // host: shown in the players' lobby
 	const std::string &lobby_mods() const { return m_lobby_mods; }
 	bool all_ready() const;                       // host: every client confirmed
@@ -122,6 +148,16 @@ public:
 	void frame_done(u32 hash);                     // after running the frame
 	u32 stall_ms() const;
 	int buffered() const;                          // merged frames ready beyond the current one
+
+	// --- running, rollback (N9.2) ---
+	// The rollback loop records its own input for a frame of its choosing (head + delay),
+	// reads every input it knows (its own, the others' sent straight to it or merged by the
+	// host), and calls frame_done(hash) for frame() once that frame is confirmed: when
+	// can_run() and the rollback has run it with these inputs.
+	void set_local_input(u32 f, const cabinet_inputs::player &p);
+	bool slot_input(int slot, u32 f, u16 &v) const;
+	u64 merged_input(u32 f) const;                 // the merged input of frame f (0 if not in)
+	void flush();                                  // send the inputs now instead of at the next poll
 
 	udp_socket &socket() { return m_sock; }
 
@@ -212,6 +248,24 @@ private:
 	void tick_client(u32 now);
 	void try_merge();
 	u16 input_of(int slot, u32 f) const;
+	// end: the first frame without inputs, once final. Host: waiting: the seats still to answer; settled: this
+	// host has every input anybody has of the seat (a new host asks again, even for a seat with a final end)
+	struct gone_t { bool on = false, final = false; u32 end = 0; u8 waiting = 0; net_addr was; bool settled = false; };
+	gone_t m_gone[4];
+	std::vector<std::string> m_notices;
+	bool m_joined = false;
+	int m_host_slot = 0;
+	bool m_host_left = false, m_host_bye = false;   // player: the host is gone; it said so
+	bool m_unsure = false;                          // took over from a silent host and nobody has answered yet
+	u32 m_host_left_t = 0;
+	u8 m_passed = 0;                                // player: seats that did not take over in time; they may still be there
+	u8 m_said_bye = 0;                              // player: seats that said goodbye to us, not only to the host
+	u8 live_mask() const;
+	void lose(int slot, const std::string &how);    // host
+	void settle();                                  // host: fix the end of the seats everybody answered for
+	void host_gone(bool bye, u32 now);              // player
+	void become_host(u32 now);
+	void put_gone_answer(std::vector<u8> &b, u32 base) const;
 	bool has_input(int slot, u32 f) const;
 
 	udp_socket m_sock;
@@ -263,6 +317,7 @@ private:
 	u32 m_key = 0, m_moved_t = 0;
 	int m_moves = 0;
 	void send_moved(const net_addr &to, int slot, u32 now);
+	void send_too_late(const net_addr &to, u32 now);   // to a player the others went on without
 	dip_settings m_dips;
 	std::vector<u8> m_nv;          // the NVRAM, then the mods description (m_nvlen bytes of NVRAM)
 	size_t m_nvlen = 0;
@@ -272,6 +327,7 @@ private:
 	bool m_client_ready_sent = false, m_client_ok = false;
 	std::string m_client_why;
 	int m_delay = 4;
+	netcode m_code = netcode::lockstep;
 
 	// lockstep
 	u32 m_frame = 0;                         // next frame to run

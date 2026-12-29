@@ -31,6 +31,7 @@
 // creates the file), up to 64 MB a file. nba.date() is the local date and time (nil online).
 #pragma once
 #include "panel.h"
+#include "lua_arena.h"
 #include "machine.h"
 #include <map>
 #include <memory>
@@ -155,8 +156,17 @@ public:
 	// the scripts' state. On false nothing has changed, and err says why.
 	bool save_state(std::vector<u8> &out, std::string &err) const;
 	bool load_state(const std::vector<u8> &in, std::string &err, const std::function<bool()> &between = {});
+	// Rollback (roadmap N9.2, rollback_machine.h). set_rollback(true) before start(): the scripts
+	// then keep their memory where rb_save() can copy it every frame, whatever they hold.
+	// rb_load() puts it back within the same game, and a script stopped by an error in a frame
+	// that is run again runs again. nba.save and messages wait until rb_confirm(n) says that the
+	// first n frames are final; what was only guessed is dropped by rb_load(), stop() or never done.
+	void set_rollback(bool on) { m_rollback = on; }
+	void rb_save(std::vector<u8> &out) const;
+	bool rb_load(const std::vector<u8> &in);
+	void rb_confirm(u32 frames);
 	std::vector<std::string> take_log(bool errors_only = false);  // messages for the UI since the last call; errors_only: without what scripts log themselves
-	int active_count() const { return int(m_running.size()); }
+	int active_count() const { int n = 0; for (const auto &r : m_running) n += !r.dead; return n; }
 
 	// Online games (roadmap 1.7; replaces the 0.3 guard). The host sends net_description()
 	// with the game start: one line per script it runs for the game, with a hash of the
@@ -166,6 +176,11 @@ public:
 	// net_restore() puts them back after the game. set_netplay(true) gives scripts
 	// nba.netplay = true.
 	std::string net_description(const std::string &game_id) const;
+	// For a rollback table with Lua mods: a line after the description that net_apply() skips and
+	// that a version without scripts under rollback takes for a script it does not have, so its
+	// player is refused with that name instead of playing on without what the others run.
+	static constexpr const char *kRollbackLine = "(rollback with Lua mods: needs a newer NBA JAM Recomp)";
+	static std::string rollback_description(const std::string &d) { return d.empty() ? d : d + kRollbackLine + "\t0\t\n"; }
 	std::vector<std::string> active_names(const std::string &game_id) const;
 	// whose: who the set comes from, in the messages ("the host", "the replay")
 	bool net_apply(const std::string &game_id, const std::string &desc, std::string &err, const char *whose = "the host");
@@ -209,7 +224,16 @@ private:
 		mod_script *mod;
 		lua_State *L;
 		bool has_frame;
+		bool dead = false;                     // rollback: stopped by an error, kept in case the frame is run again
+		std::shared_ptr<lua_arena> arena;      // rollback: L's memory (freed after lua_close)
 	};
+	// rollback: what a script did outside the game in a frame that may still be run again
+	struct effect { u32 frame; bool save, error; std::string text, name, header; bool append; const mod_script *mod; };
+	std::vector<effect> m_effects;
+	bool m_rollback = false;
+	bool holding() const { return m_rollback && m_frame > 0; }
+	bool write_save(const std::string &name, const std::string &text, bool append, const std::string &header, bool &too_big);
+	void put_log(bool error, const std::string &line);
 	std::vector<mod_script> m_mods;
 	std::vector<running> m_running;
 	struct view { running r; std::vector<mod_draw> draws; };
@@ -242,7 +266,7 @@ private:
 	struct saved { bool enabled, all_games; std::vector<std::string> games; std::map<std::string, int> opt; };
 	std::vector<saved> m_saved;      // a player's own settings during an online game
 
-	lua_State *new_state(mod_script *mod, bool with_game, bool as_view = false);
+	lua_State *new_state(mod_script *mod, bool with_game, bool as_view = false, lua_arena *arena = nullptr);
 	bool open_script(mod_script &m, bool as_view, running &out);
 	bool run_view(size_t i);
 	bool load_meta(mod_script &m);
