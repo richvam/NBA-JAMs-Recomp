@@ -320,6 +320,26 @@ the wide camera stops short of the game's), and the other 1993 revisions.
   GPU times mean nothing. Not checked: a real 4K or 5120 x 1440 monitor and integrated graphics.
   By pixel count those would be about 0.25 ms on the owner's card.
 
+## Phase W7: the whole court and photo mode
+
+Asked for by the owner on 2026-12-30.
+
+| ID | Model | Task |
+|---|---|---|
+| W7.1 | Opus | An experiment: a fourth Shape, "Full court", with both baskets in view and a camera that stays still. Its own shape with bars by default, or stretched to the window's height. |
+| W7.2 | Opus | An experiment: photo mode. Freeze an offline game or a replay, and slide and zoom a flat camera to any point on the court. Hide the score and names, step frame by frame, pick a look. |
+
+**Status:**
+* **W7.1:** the view is as wide as the court's art: 1020 columns on the three JAM games, 1148 on
+  the two Hangtime games. The blitter addresses 1024, so the picture is drawn in two halves and
+  joined. The camera stays at mid-court and the arrows that point at players outside the screen
+  are left out, as nobody is outside. Only play is drawn this way; the rest stays 4:3. The game
+  itself still runs its own camera, so online play and replays are not touched. Checks:
+  `WIDETEST_COLS=full widetest` on all five games (3000 frames each: same frame hashes as without
+  the view, no empty column, the camera does not move); 70 of 70 pictures at 1000 columns are
+  the same bytes as before the change. The far Hangtime hoop that W5.1 below 1000 columns could
+  not show is drawn: it was outside the view, not removed by the game.
+
 ## Phase W6: release
 
 | ID | Model | Task |

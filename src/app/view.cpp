@@ -28,7 +28,7 @@ view_rect compute_view(int win_w, int win_h, int src_w, int src_h, view_shape sh
 		// The 400-column picture is a 4:3 picture. A game that draws more columns itself
 		// (true widescreen) keeps the same pixel shape, so its picture is wider by that much.
 		double aspect = kOriginalAspect;
-		if (shape == view_shape::widescreen && true_wide) aspect = kOriginalAspect * src_w / 400.0;
+		if ((shape == view_shape::widescreen || shape == view_shape::full_court) && true_wide) aspect = kOriginalAspect * src_w / 400.0;
 		best_fit(win_w, win_h, aspect, fw, fh);
 	}
 	r.w = fw; r.h = fh;
@@ -52,6 +52,7 @@ const char *view_shape_name(view_shape s)
 	{
 	case view_shape::original: return "Original 4:3";
 	case view_shape::widescreen: return "Widescreen";
+	case view_shape::full_court: return "Full court";
 	default: return "Stretch";
 	}
 }
@@ -66,12 +67,12 @@ const char *view_scaling_name(view_scaling s)
 	}
 }
 
-const char *view_shape_id(view_shape s) { return s == view_shape::original ? "original" : s == view_shape::widescreen ? "widescreen" : "stretch"; }
+const char *view_shape_id(view_shape s) { return s == view_shape::original ? "original" : s == view_shape::widescreen ? "widescreen" : s == view_shape::full_court ? "fullcourt" : "stretch"; }
 const char *view_scaling_id(view_scaling s) { return s == view_scaling::integer ? "integer" : s == view_scaling::fit ? "fit" : "smooth"; }
 
 bool view_shape_from_id(const char *id, view_shape &out)
 {
-	for (view_shape s : { view_shape::original, view_shape::widescreen, view_shape::stretch })
+	for (view_shape s : { view_shape::original, view_shape::widescreen, view_shape::stretch, view_shape::full_court })
 		if (!strcmp(id, view_shape_id(s))) { out = s; return true; }
 	return false;
 }

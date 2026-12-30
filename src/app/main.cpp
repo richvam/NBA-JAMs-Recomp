@@ -274,7 +274,8 @@ struct config
 	int side_fill = 0;            // F8: around a 4:3 picture on a wider screen: 0 black, 1 blurred picture, 2 an overlay
 	std::string overlay;          // name of the chosen overlay (overlays/ in the data folder)
 	float overlay_opacity = 1.0f; // of overlays with a transparent opening
-	view_shape shape = view_shape::original;      // F7: original 4:3, widescreen, stretch (view.h)
+	view_shape shape = view_shape::original;      // F7: original 4:3, widescreen, full court, stretch (view.h)
+	bool full_tall = false;                       // Full court stretched to the height of the window
 	bool use_opengl = true;
 	float volume = 0.8f;
 	bool news = true;             // ask the Releases feed for the latest version at start (R2.3)
@@ -327,7 +328,8 @@ static void save_config(const std::string &path, config &c)
 	std::ofstream f(path);
 	f << "# NBA JAM Recomp - configuration\n[general]\n# news=1 asks github.com once at start for the latest release (only to tell you; nothing is downloaded)\nnews=" << c.news << "\n# pause_button: held on a controller for the pause menu (Esc and Guide always work): start (one second; a quick press still goes to the game), start+back or l3+r3 (half a second)\npause_button=" << (c.pause_buttons == 2 ? "l3+r3" : c.pause_buttons == 1 ? "start+back" : "start") << "\n# quick_save_pad: controller shortcut for save and load while playing offline: off, back+l3r3 (hold Back, click the left stick to save, the right stick to load) or back+rstick (hold Back, push the right stick left to save, right to load)\nquick_save_pad=" << (c.quick_pad == 2 ? "back+rstick" : c.quick_pad == 1 ? "back+l3r3" : "off") << "\n# save_states=1 adds Save and Load (three slots per game) to the pause menu of an offline game\nsave_states=" << c.save_states << "\n# mht_version: the Maximum Hangtime to play when both are in roms/: 1.3 (built from the source zip) or 1.03 (MAME nbamht.zip, which has the hot spots)\nmht_version=" << (c.mht_version == 1 ? "1.03" : "1.3") << "\n# the menus play the highlighted game's own music and sounds, from its ROMs\nmenu_music=" << c.menu_music << "\nmenu_sounds=" << c.menu_sounds << "\nmenu_volume=" << c.menu_volume << "\n\n[video]\n# scale: size of the window in multiples of 400x300; 0 = chosen from the screen size\nscale=" << c.scale << "\nfullscreen=" << c.fullscreen << "\n# tv_margins=1 keeps the menus 5% in from each edge, for TVs that cut the edges off\ntv_margins=" << c.tv_margins
 	  << "\n# shader: 0 sharp, 1 smooth, 2 scanlines, 3 CRT, 4 curved CRT\nshader=" << c.shader
-	  << "\n# view: original (4:3), widescreen (more of the court in play; all five games) or stretch (fills the window, distorted).\nview=" << view_shape_id(c.shape)
+	  << "\n# view: original (4:3), widescreen (more of the court in play; all five games) fullcourt (the whole court in play) or stretch (fills the window, distorted).\nview=" << view_shape_id(c.shape)
+	  << "\n# full_court_height: true (its own shape, bars above and below) or stretched (as high as the window; the players look tall)\nfull_court_height=" << (c.full_tall ? "stretched" : "true")
 	  << "\n# scaling: integer (whole multiples of the game's lines), fit (fills the height, crisp pixels), smooth (fills the height, filtered)\nscaling=" << view_scaling_id(c.scaling) << "\n# frame_time_log=1 writes how long each 120 game frames took to draw to frame_times.log in the data folder\nframe_time_log=" << c.frame_log << "\n# frame_rate: original (the game's own rate, about 54.7 frames a second), display (one game frame each screen refresh, with vsync: on a 60 Hz screen the game runs about 10% faster), smooth (with vsync, at the screen's rate, neighbouring game frames blended; same game speed). Online games always use original\nframe_rate=" << (c.frame_rate == 1 ? "display" : c.frame_rate == 2 ? "smooth" : "original") << "\n# perf_hud=1 shows the frame rate and frame times over the game (F10 switches it)\nperf_hud=" << c.perf_hud << "\n# mod_messages=1 shows what Lua mods report (an alley-oop scored...) at the bottom of the game; the log file has it either way, and script errors always show\nmod_messages=" << c.mod_messages << "\n# player_names: the players' names over online games and their replays: off, top (in the middle under the score) or seats (under each player's plate)\nplayer_names=" << kNamesIds[c.player_names] << "\n# replay_inputs=1 shows what each player pressed at the sides while a replay plays (I switches it)\nreplay_inputs=" << c.replay_inputs << "\n# replay_buttons: letters (S shoot, P pass, T turbo), xbox or playstation (the buttons they are on in each player's control profile)\nreplay_buttons=" << kButtonStyleIds[c.replay_buttons] << "\n# takeover_time: how long you play when you take over a replay, in seconds: 15, 30, 60 or 0 (no limit)\ntakeover_time=" << ui::takeover_limits()[size_t(c.take_limit)] << "\n# takeover_countdown: the count before it starts, in seconds: 0, 3, 5 or 10\ntakeover_countdown=" << ui::takeover_counts()[size_t(c.take_count)] << "\n# replay_views: Lua mods that only show something (hitboxes.lua...), shown over every replay of a game they are for\nreplay_views=" << joined_names(c.replay_views) << "\n# max_view_width: the widest the Widescreen view gets: widest (as wide as the window, up to 1000 columns), 16:9 or 21:9; a wider window gets sides\nmax_view_width=" << (c.max_wide == 1 ? "16:9" : c.max_wide == 2 ? "21:9" : "widest") << "\n# side_fill: around a 4:3 picture on a wider screen: black, blur (the picture, blurred and dimmed), overlay (an image from overlays/ in the data folder)\nside_fill=" << (c.side_fill == 1 ? "blur" : c.side_fill == 2 ? "overlay" : "black") << "\noverlay=" << c.overlay << "\n# overlay_opacity: 0.1 to 1, for overlays with a transparent opening\noverlay_opacity=" << c.overlay_opacity << "\nscanline_strength=" << c.scan_strength
 	  << "\n# opengl=0 uses the basic SDL renderer (no shaders)\nopengl=" << c.use_opengl
 	  << "\n\n[touch]\n# touch_controls: auto (on a touch screen while no controller is connected), on or off\ntouch_controls=" << (c.touch_mode == 1 ? "on" : c.touch_mode == 2 ? "off" : "auto")
@@ -397,6 +399,7 @@ static void load_config(const std::string &path, config &c)
 		else if (k == "smooth") c.smooth = atoi(v.c_str()) != 0;
 		else if (k == "scanlines") c.scanlines = atoi(v.c_str()) != 0;
 		else if (k == "shader") c.shader = std::clamp(atoi(v.c_str()), 0, kNumShaders - 1);
+		else if (k == "full_court_height") c.full_tall = v == "stretched";
 		else if (k == "view") { view_shape_from_id(v.c_str(), c.shape); have_view = true; }
 		else if (k == "scaling") view_scaling_from_id(v.c_str(), c.scaling);
 		else if (k == "side_fill") { c.side_fill = v == "blur" ? 1 : (v == "overlay" || v == "bezel") ? 2 : 0; if (v == "bezel" && c.overlay.empty()) c.overlay = "bezel"; }
@@ -697,7 +700,8 @@ private:
 	// where the picture goes: the game uses the player's settings, menus are always 4:3 and fitted
 	view_rect view_for(int win_w, int win_h, int w, int h, bool game) const
 	{
-		if (game) return compute_view(win_w, win_h, w, h, m_cfg.shape, m_cfg.scaling, m_presenting_wide);
+		const bool tall = m_cfg.shape == view_shape::full_court && m_cfg.full_tall && m_presenting_wide;
+		if (game) return compute_view(win_w, win_h, w, h, tall ? view_shape::stretch : m_cfg.shape, m_cfg.scaling, m_presenting_wide);
 		return menu_rect(win_w, win_h, w, h);
 	}
 	// R7.8: the edges a phone's rounded corners or camera cut into, in drawable pixels
@@ -1162,8 +1166,10 @@ void app::next_shape()
 	// Tournament Edition 4.0 and Special Edition. On the others F7 goes between
 	// Original 4:3 and Stretch; calling a 4:3 picture "Widescreen" would be a lie.
 	const bool wide_ok = m_wide_possible;
+	// and the same for Full court.
 	if (m_cfg.shape == view_shape::original) m_cfg.shape = wide_ok ? view_shape::widescreen : view_shape::stretch;
-	else if (m_cfg.shape == view_shape::widescreen) m_cfg.shape = view_shape::stretch;
+	else if (m_cfg.shape == view_shape::widescreen) m_cfg.shape = wide_ok ? view_shape::full_court : view_shape::stretch;
+	else if (m_cfg.shape == view_shape::full_court) m_cfg.shape = view_shape::stretch;
 	else m_cfg.shape = view_shape::original;
 	say_view(false);
 }
@@ -2212,13 +2218,14 @@ int app::wide_columns() const
 
 void app::update_wide()
 {
-	if (!m_mach || !m_wide_possible || m_cfg.shape != view_shape::widescreen) { m_wide.reset(); return; }
-	int const cols = wide_columns();
+	const bool full = m_cfg.shape == view_shape::full_court;
+	if (!m_mach || !m_wide_possible || (m_cfg.shape != view_shape::widescreen && !full)) { m_wide.reset(); return; }
+	const wide_game *wg = m_cur_game >= 0 ? wide_game_for(game_list()[size_t(m_cur_game)].id) : nullptr;
+	int const cols = full && wg ? wide_view::full_court_columns(*wg) : wide_columns();
 	if (m_wide && m_wide->columns() == cols) return;
 	wide_symbols ws;
 	if (!wide_symbols_of(ws)) { m_wide_possible = false; m_wide.reset(); return; }
 	m_wide.reset();
-	const wide_game *wg = m_cur_game >= 0 ? wide_game_for(game_list()[size_t(m_cur_game)].id) : nullptr;
 	if (!wg) { m_wide_possible = false; return; }
 	m_wide = std::make_unique<wide_view>(*m_mach, ws, cols, *wg);
 	m_wide->set_clock([this] { return m_mods.frame_count(); });
@@ -2279,7 +2286,7 @@ bool app::start_game(int index, bool net_client, const replay *from)
 		std::string const id = g.id;
 		m_wide_possible = wide_game_for(id.c_str()) && wide_symbols_of(ws);
 	}
-	bool const wide_missing = m_cfg.shape == view_shape::widescreen && !m_wide_possible;
+	bool const wide_missing = (m_cfg.shape == view_shape::widescreen || m_cfg.shape == view_shape::full_court) && !m_wide_possible;
 	m_join = audio_join();
 	m_mach->reset();
 	m_cur_game = index;
@@ -2289,7 +2296,7 @@ bool app::start_game(int index, bool net_client, const replay *from)
 	if (m_msound) m_msound->silence();
 	SDL_SetWindowTitle(m_win, (std::string("NBA JAM Recomp - ") + g.title + (m_net_game ? "   [ONLINE]" : "   [Esc: pause menu  F1: help]")).c_str());
 	SDL_ClearQueuedAudio(m_audio);
-	if (wide_missing) message("Widescreen is not available for this game: 4:3", 4000);
+	if (wide_missing) message(std::string(view_shape_name(m_cfg.shape)) + " is not available for this game: 4:3", 4000);
 #ifdef __ANDROID__
 	else if (!m_net_game) message("Back gesture: pause menu", 3000);
 #else
@@ -2417,7 +2424,7 @@ void app::draw_overlay(canvas &cv)
 		line("F4   video: sharp/smooth/scanl./CRT", 0xffa0e0ff);
 		line("F5   scaling: integer/fit/smooth", 0xffa0e0ff);
 		line("F6   scanline strength", 0xffa0e0ff);
-		line(m_wide_possible ? "F7   shape: 4:3 / widescreen / stretch" : "F7   shape: original 4:3 / stretch", 0xffa0e0ff);
+		line(m_wide_possible ? "F7   shape: 4:3 / wide / full court / stretch" : "F7   shape: original 4:3 / stretch", 0xffa0e0ff);
 		line("F8   sides: black / blur / overlays", 0xffa0e0ff);
 		line("F10  frame times (FPS)", 0xffa0e0ff);
 		line("F11  fullscreen            - / +  volume", 0xffa0e0ff);
@@ -2747,7 +2754,8 @@ void app::menu_frame()
 ui::settings_state app::settings_now()
 {
 	ui::settings_state st;
-	st.shape = m_cfg.shape == view_shape::stretch ? 2 : m_cfg.shape == view_shape::widescreen ? 1 : 0;
+	st.shape = m_cfg.shape == view_shape::stretch ? 3 : m_cfg.shape == view_shape::full_court ? 2 : m_cfg.shape == view_shape::widescreen ? 1 : 0;
+	st.full_height = m_cfg.full_tall ? 1 : 0;
 	st.max_wide = m_cfg.max_wide;
 	st.scaling = int(m_cfg.scaling);
 	st.shader = m_cfg.shader;
@@ -2784,7 +2792,8 @@ ui::settings_state app::settings_now()
 void app::apply_settings(const ui::settings_state &want)
 {
 	const ui::settings_state had = settings_now();
-	m_cfg.shape = want.shape == 2 ? view_shape::stretch : want.shape == 1 ? view_shape::widescreen : view_shape::original;
+	m_cfg.full_tall = want.full_height == 1;
+	m_cfg.shape = want.shape == 3 ? view_shape::stretch : want.shape == 2 ? view_shape::full_court : want.shape == 1 ? view_shape::widescreen : view_shape::original;
 	m_cfg.max_wide = std::clamp(want.max_wide, 0, 2);
 	m_cfg.scaling = view_scaling(std::clamp(want.scaling, 0, 2));
 	if (want.shader != had.shader) m_guard.reset();

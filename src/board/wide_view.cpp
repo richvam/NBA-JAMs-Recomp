@@ -40,10 +40,23 @@ const wide_game *wide_game_for(const char *id)
 	return nullptr;
 }
 
-wide_view::wide_view(arcade_machine &mach, const wide_symbols &sym, int columns, const wide_game &game)
-	: m(mach), s(sym), g(game), m_cols(std::clamp(columns & ~1, 400, 1000)), m_left(((PITCH - m_cols) / 2) & ~1),
-	  m_work(size_t(PITCH) * ROWS, 0), m_done(size_t(PITCH) * ROWS, 0)
+// the same distance both ways from mid-court, a multiple of 4 (each half has an even width)
+int wide_view::full_court_columns(const wide_game &g)
 {
+	return 2 * std::min({ -g.art_left, g.art_right, g.game_edge }) & ~3;
+}
+
+wide_view::wide_view(arcade_machine &mach, const wide_symbols &sym, int columns, const wide_game &game)
+	: m(mach), s(sym), g(game), m_cols(std::clamp(columns & ~1, 400, std::max(int(MAX_ONE), full_court_columns(game)))),
+	  m_left(((PITCH - std::min(m_cols, int(MAX_ONE))) / 2) & ~1)
+{
+	m_full = m_cols == full_court_columns(g);
+	m_tiles = m_cols > MAX_ONE ? 2 : 1;
+	m_tile_w = m_cols / m_tiles;
+	m_tile_left = m_tiles == 1 ? m_left : ((PITCH - m_tile_w) / 2) & ~1;
+	m_work.assign(size_t(PITCH) * ROWS * m_tiles, 0);
+	m_done = m_work;
+	if (m_tiles > 1) m_joined.assign(size_t(m_cols) * HEIGHT, 0);
 	m.watch_pc(s.display, [this]() { frame_start(); });
 	m.observe_dma([this](const u16 *regs) { on_dma(regs); });
 }
@@ -83,6 +96,11 @@ void wide_view::frame_start()
 		m_done_own = m_own;
 		m_frames++;
 		if (m_clock) m_done_at = m_clock();
+		if (m_tiles > 1)
+			for (int y = 0; y < HEIGHT; y++)
+				for (int t = 0; t < m_tiles; t++)
+					memcpy(&m_joined[size_t(y) * m_cols + size_t(t) * m_tile_w],
+					       &m_done[(size_t(t) * ROWS + m_done_page + y) * PITCH + m_tile_left], size_t(m_tile_w) * sizeof(u16));
 	}
 	m_started = true;
 	std::fill(m_work.begin(), m_work.end(), 0);
@@ -94,7 +112,7 @@ void wide_view::frame_start()
 	m_gc = m_gndx >> 16;
 	int const half = m_cols / 2;
 	int const lo = std::max(g.art_left, -g.game_edge) + half, hi = std::min(g.art_right, g.game_edge) - half;
-	m_rc = !m_wide ? m_gc : lo <= hi ? std::clamp(m_gc, lo, hi) : (lo + hi) / 2;
+	m_rc = !m_wide ? m_gc : m_full ? 0 : lo <= hi ? std::clamp(m_gc, lo, hi) : (lo + hi) / 2;
 	// board column 56 is the game's screen x 0. m_base moves the game's 400 columns to the middle
 	// of the view; a world object also moves by the difference between the two cameras.
 	m_base = m_left - LEFT + half - 200;
@@ -153,6 +171,9 @@ void wide_view::frame_start()
 		k.ofs = r16(o + OFSET);
 		k.img = r32(o + OSAG);
 		k.img_end = k.img + u32(w) * u32(h) * u32(bits_per_pixel(ctrl));
+		// Full court: every player is in the view, so the arrows that point to a player off the
+		// game's own screen are left out (the one 28 x 16 picture the games fix to the screen)
+		if (m_full && (flags & M_SCRNREL) && w == 28 && h == 16) k.skip = true;
 		int q = -1;                    // quick perspective: the gndpos_t entry
 		if (flags & M_SCRNREL)
 			k.shift = hud_shift(s16(r16(o + OXPOS)) + (ctrl & M_FLIPH ? 0 : w / 2), s16(r16(o + OYPOS)) + (ctrl & M_FLIPV ? 0 : h - 1));   // names, turbo bars, messages
@@ -283,6 +304,24 @@ void wide_view::frame_start()
 // blitter wraps past column 1023 or row 511 lands outside these and is not drawn.
 void wide_view::blit(u16 *regs)
 {
+	for (int t = 0; t < m_tiles; t++) blit_tile(regs, t);
+}
+
+// A command of the game's holds 10 bits of its column. With two halves the view's columns go past
+// 1023, so what starts left of the board's picture (it slides in from there) is told apart here.
+int wide_view::game_x(u16 xstart) const
+{
+	if (m_tiles == 1) return s16(xstart);
+	int const x = xstart & 0x3ff;
+	return x >= 768 ? x - 1024 : x;
+}
+
+void wide_view::blit_tile(const u16 *in, int tile)
+{
+	u16 regs[18];
+	memcpy(regs, in, sizeof regs);
+	int const left = m_tile_left, right = m_tile_left + m_tile_w - 1;
+	if (m_tiles > 1) regs[R_XSTART] = u16(s16(regs[R_XSTART]) - m_left - tile * m_tile_w + left);
 	// Cut the command at the view's left and right edges as the game cuts at its screen edge
 	// (dma_objlst: start the source further in and skip the same count at the end of each row),
 	// so nothing reaches column 1023 and wraps round to the other side. A zero-compressed image
@@ -299,7 +338,7 @@ void wide_view::blit(u16 *regs)
 		if (dw <= 0) return;
 		// a scaled image is cut only where it would wrap: cut at the view's edges its pixels could
 		// land one column off the blitter's own clipping
-		int const lo = step == 0x100 ? m_left : 0, hi = step == 0x100 ? m_left + m_cols - 1 : 0x3ff;
+		int const lo = step == 0x100 ? left : 0, hi = step == 0x100 ? right : 0x3ff;
 		bool const flip = cmd & M_FLIPH;
 		int const first = flip ? x - dw + 1 : x, last = flip ? x : x + dw - 1;
 		if (last < lo || first > hi) return;
@@ -318,12 +357,37 @@ void wide_view::blit(u16 *regs)
 			regs[R_XSTART] = u16(x);
 		}
 	}
+	else if (m_tiles > 1)
+	{
+		// wholly outside this half: it must not wrap round into it
+		int const step = regs[R_SCALE_X] ? regs[R_SCALE_X] : 0x100, w0 = regs[R_WIDTH] & 0x3ff;
+		int const x = s16(regs[R_XSTART]), w = std::max(w0, w0 * 0x100 / step);
+		int const first = cmd & M_FLIPH ? x - w + 1 : x;
+		if (first > right || first + w <= left) return;
+	}
 	regs[R_XSTART] &= 0x3ff;
 	regs[R_TOPCLIP] = u16(m_page);
 	regs[R_BOTCLIP] = u16(m_page + HEIGHT - 1);
-	regs[R_LEFTCLIP] = u16(m_left);
-	regs[R_RIGHTCLIP] = u16(m_left + m_cols - 1);
-	m.wide_blit(regs, m_work.data(), PITCH);
+	regs[R_LEFTCLIP] = u16(left);
+	regs[R_RIGHTCLIP] = u16(right);
+	m.wide_blit(regs, m_work.data() + size_t(tile) * ROWS * PITCH, PITCH);
+}
+
+// One line of the court picture, sx its first column in the view: a tile at a time, since the
+// blitter's width has 10 bits
+void wide_view::floor_line(const u16 *in, u32 line_start, int bpp, int sx)
+{
+	for (int t = 0; t < m_tiles; t++)
+	{
+		u16 regs[18];
+		memcpy(regs, in, sizeof regs);
+		u32 const sag = line_start + u32(s32(sx + t * m_tile_w) * bpp);
+		regs[R_OFFSETLO] = u16(sag);
+		regs[R_OFFSETHI] = u16(sag >> 16);
+		regs[R_XSTART] = u16(m_left + t * m_tile_w);
+		regs[R_WIDTH] = u16(m_tile_w);
+		blit_tile(regs, t);
+	}
 }
 
 void wide_view::draw_flat()
@@ -372,14 +436,14 @@ bool wide_view::draw_object(u16 *regs)
 				blit(k.regs);
 				return true;
 			}
-			regs[R_XSTART] = u16(regs[R_XSTART] + k.shift);
+			regs[R_XSTART] = u16(game_x(regs[R_XSTART]) + k.shift);
 			blit(regs);
 			return true;
 		}
 	}
 	// the game's extra queue (messages, arrows): placed like the on-screen text
 	int const x = int(regs[R_XSTART] & 0x3ff) - LEFT, w = regs[R_WIDTH] & 0x3ff;
-	regs[R_XSTART] = u16(regs[R_XSTART] + hud_shift(regs[R_COMMAND] & M_FLIPH ? x - w / 2 : x + w / 2,
+	regs[R_XSTART] = u16(game_x(regs[R_XSTART]) + hud_shift(regs[R_COMMAND] & M_FLIPH ? x - w / 2 : x + w / 2,
 	                                                         int(regs[R_YSTART] & 0x1ff) - m_page + (regs[R_COMMAND] & M_FLIPV ? 0 : (regs[R_HEIGHT] & 0x3ff) - 1)));
 	blit(regs);
 	return false;
@@ -433,18 +497,13 @@ void wide_view::on_dma(const u16 *in)
 		// like the game's own lines at the court's ends, a line may read a little past its
 		// picture line into the next; the wide camera never goes further out than the game's
 		if (sx >= 0 && sx + m_cols <= g.gndi_w) m_floor_full++;
-		u32 const nsag = start + u32(s32(sx) * bpp);
-		regs[R_OFFSETLO] = u16(nsag);
-		regs[R_OFFSETHI] = u16(nsag >> 16);
-		regs[R_XSTART] = u16(m_left);
-		regs[R_WIDTH] = u16(m_cols);
-		blit(regs);
+		floor_line(regs, start, bpp, sx);
 		return;
 	}
 	if (!m_wide)
 	{
 		// fixed screen: the game's 400 columns, centred (W3.3 decides what the sides show)
-		regs[R_XSTART] = u16(regs[R_XSTART] + m_base);
+		regs[R_XSTART] = u16(game_x(regs[R_XSTART]) + m_base);
 		blit(regs);
 		return;
 	}
