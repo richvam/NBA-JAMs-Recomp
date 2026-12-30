@@ -375,6 +375,9 @@ Good to know:
 * **Come in at any time with the code**, also while a game runs: the game stops for a moment
   for everybody, you watch, and **Start** takes an open seat (one nobody plays, even when the
   computer has it), as at a cabinet. When all four are taken you watch.
+* The players' names are shown over the game: each under that player's plate (one
+  too long for it scrolls), or in one line at the top centre. **Player names** in Settings, Game (and in the pause menu, and while watching a
+  replay of an online game) switches between the two and off.
 * A code is 7 letters, like `ABC-DEFG`, when the host's port is the usual one (7845), and 10
   when the router uses another. If it does not connect, the host sends the one from **Copy a
   backup code** (long, to be pasted).

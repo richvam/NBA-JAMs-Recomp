@@ -121,6 +121,20 @@ void replay::cut(uint32_t frames_kept, size_t answers_kept)
 	frames.resize(std::min(frames.size(), size_t(frames_kept) * kFrameBytes));
 	checks.resize(std::min(checks.size(), checks_for(count())));
 	answers.resize(std::min(answers.size(), answers_kept));
+	while (!names.empty() && names.back().frame > frames_kept) names.pop_back();
+}
+
+void replay::note_name(int seat, const std::string &name)
+{
+	if (seat < 0 || seat > 3 || names.size() >= 1000 || name_at(seat, count()) == name) return;
+	names.push_back({ count(), uint8_t(seat), name.substr(0, 40) });
+}
+
+std::string replay::name_at(int seat, uint32_t frame) const
+{
+	std::string n;
+	for (const seat_name &s : names) if (s.seat == seat && s.frame <= frame) n = s.name;
+	return n;
 }
 
 std::vector<uint8_t> replay::encode() const
@@ -136,6 +150,11 @@ std::vector<uint8_t> replay::encode() const
 	body.num(end_hash, 4);
 	body.num(answers.size(), 4);
 	for (const mod_answer &a : answers) { body.num(a.ok, 1); body.str(a.text); }
+	if (!names.empty())
+	{
+		body.num(names.size(), 4);
+		for (const seat_name &s : names) { body.num(s.frame, 4); body.num(s.seat, 1); body.str(s.name); }
+	}
 	if (body.b.size() > kMaxRaw) return {};
 
 	writer w;
@@ -198,6 +217,12 @@ bool replay::decode(const std::vector<uint8_t> &file, replay &out, std::string &
 	const size_t na = size_t(b.num(4));
 	if (!b.need(na * 5)) return false;                       // each is at least 5 bytes
 	for (size_t i = 0; i < na && b.ok; i++) { mod_answer a; a.ok = b.num(1) != 0; a.text = b.str(); rp.answers.push_back(std::move(a)); }
+	if (b.ok && b.left)
+	{
+		const size_t nn = size_t(b.num(4));
+		if (nn > 1000) return false;
+		for (size_t i = 0; i < nn && b.ok; i++) { seat_name s; s.frame = uint32_t(b.num(4)); s.seat = uint8_t(b.num(1)); s.name = b.str(); if (s.seat > 3 || s.name.size() > 40) return false; rp.names.push_back(std::move(s)); }
+	}
 	if (!b.ok || b.left || rp.frames.size() % kFrameBytes || rp.count() != rp.length || !rp.count() || rp.checks.size() != checks_for(rp.count())) return false;
 	err.clear();
 	out = std::move(rp);

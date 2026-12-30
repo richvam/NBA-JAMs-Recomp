@@ -41,6 +41,13 @@ struct replay
 	// what it was given
 	std::vector<uint8_t> frames;             // kFrameBytes a frame
 	std::vector<mod_answer> answers;         // to the mods, in the order they asked
+	// online: who had which seat, each change with the frame it was seen at ("" nobody any more).
+	// Only to be shown. Written at the end of the file when there are any, so a replay without
+	// names is the same file as before
+	struct seat_name { uint32_t frame = 0; uint8_t seat = 0; std::string name; };
+	std::vector<seat_name> names;
+	void note_name(int seat, const std::string &name);         // while recording: noted when it changed
+	std::string name_at(int seat, uint32_t frame) const;
 	// how it went
 	std::vector<uint32_t> checks;            // the state hash before frame 0, kCheckEvery, 2 * kCheckEvery...
 	uint32_t end_hash = 0;                   // and after the last one
