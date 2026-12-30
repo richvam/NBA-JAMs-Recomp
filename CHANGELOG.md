@@ -165,6 +165,7 @@ Sections, in this order: **Added**, **Changed**, **Fixed**, **Online**, **Known 
 - New Lua mod cpu_vs_cpu.lua (every game): whole games between two computer teams, one after another, for watching.
 
 ### Changed
+- Replays: Take over is now for practice. Pick a player, 15, 30 or 60 seconds (or no limit) and a count down of 0, 3, 5 or 10 seconds; the other players repeat what they pressed. When the time is up: Retry from the same moment, Back to the replay, or Keep playing.
 - Test builds between releases are named after the date of their newest change, for example 2026.12.29-375-ge4e3f80, not after the last release (2026.11.06). This is the version in About, on the main menu, in the log and in the Android file name.
 - No countdown on the team select screen in all five games: the Lua mod no_select_timer.lua is now on by default, once also for existing installs. Switch it off in the Lua mods menu to bring the countdown back.
 - The README is shorter and laid out like other recomp projects; the full detail moved to docs/GUIDE.md. The project is now named as a fork of Pocket_lucho's NBA JAM Recompiled, and the support link was removed from the README, README.txt and the About screen.

@@ -305,6 +305,39 @@ bool replay_player::seek_step()
 	return ran;
 }
 
+bool replay_player::hold(std::string &why)
+{
+	m_has_held = false;
+	if (!m_mach || m_seeking) { why = "the replay is on its way to another place"; return false; }
+	mark k;
+	k.frame = m_pos;
+	k.answers = m_mods->outside().at;
+	if (!m_mach->save_state_to(k.mach)) { why = m_mach->state_error(); return false; }
+	if (!m_mods->save_state(k.scripts, why)) { if (why.empty()) why = "a Lua mod's state cannot be saved"; return false; }
+	m_held = std::move(k);
+	m_has_held = true;
+	return true;
+}
+
+bool replay_player::back_to_held(std::string &why)
+{
+	if (!m_mach || !m_has_held) { why = "there is no way back"; return false; }
+	bool mach_ok = true;
+	if (!m_mods->load_state(m_held.scripts, why, [&] { mach_ok = m_mach->load_state(m_held.mach); return mach_ok; }))
+	{
+		if (!mach_ok) why = m_mach->state_error();
+		return false;
+	}
+	mod_outside &o = m_mods->outside();      // the mods get the recorded answers again
+	o.mode = mod_outside::play;
+	o.list = m_rp.answers;
+	o.at = m_held.answers;
+	m_pos = m_held.frame;
+	m_target = m_pos;
+	m_seeking = false;
+	return true;
+}
+
 replay replay_player::up_to_here() const
 {
 	replay r = m_rp;

@@ -262,6 +262,7 @@ struct config
 	float scan_strength = 0.6f;
 	int frame_rate = 0;           // 0 original (the game's own ~54.7 Hz), 1 match the display (vsync, a game frame a refresh), 2 smooth (vsync, frames blended)
 	bool replay_inputs = true;    // replay_inputs=1: what the players press, at the sides of a replay
+	int take_limit = 1, take_count = 1;   // takeover_time, takeover_countdown: seconds, as indexes into ui::takeover_limits() and _counts()
 	int replay_buttons = 0;       // replay_buttons=letters, xbox or playstation: how those are drawn (ui::button_style)
 	std::vector<std::string> replay_views;   // replay_views=a.lua,b.lua: Lua mods shown over a replay that was recorded without them
 	bool perf_hud = false;        // perf_hud=1: frame rate and frame times over the game (F10)
@@ -325,7 +326,7 @@ static void save_config(const std::string &path, config &c)
 	f << "# NBA JAM Recomp - configuration\n[general]\n# news=1 asks github.com once at start for the latest release (only to tell you; nothing is downloaded)\nnews=" << c.news << "\n# pause_button: held on a controller for the pause menu (Esc and Guide always work): start (one second; a quick press still goes to the game), start+back or l3+r3 (half a second)\npause_button=" << (c.pause_buttons == 2 ? "l3+r3" : c.pause_buttons == 1 ? "start+back" : "start") << "\n# quick_save_pad: controller shortcut for save and load while playing offline: off, back+l3r3 (hold Back, click the left stick to save, the right stick to load) or back+rstick (hold Back, push the right stick left to save, right to load)\nquick_save_pad=" << (c.quick_pad == 2 ? "back+rstick" : c.quick_pad == 1 ? "back+l3r3" : "off") << "\n# save_states=1 adds Save and Load (three slots per game) to the pause menu of an offline game\nsave_states=" << c.save_states << "\n# mht_version: the Maximum Hangtime to play when both are in roms/: 1.3 (built from the source zip) or 1.03 (MAME nbamht.zip, which has the hot spots)\nmht_version=" << (c.mht_version == 1 ? "1.03" : "1.3") << "\n# the menus play the highlighted game's own music and sounds, from its ROMs\nmenu_music=" << c.menu_music << "\nmenu_sounds=" << c.menu_sounds << "\nmenu_volume=" << c.menu_volume << "\n\n[video]\n# scale: size of the window in multiples of 400x300; 0 = chosen from the screen size\nscale=" << c.scale << "\nfullscreen=" << c.fullscreen << "\n# tv_margins=1 keeps the menus 5% in from each edge, for TVs that cut the edges off\ntv_margins=" << c.tv_margins
 	  << "\n# shader: 0 sharp, 1 smooth, 2 scanlines, 3 CRT, 4 curved CRT\nshader=" << c.shader
 	  << "\n# view: original (4:3), widescreen (more of the court in play; all five games) or stretch (fills the window, distorted).\nview=" << view_shape_id(c.shape)
-	  << "\n# scaling: integer (whole multiples of the game's lines), fit (fills the height, crisp pixels), smooth (fills the height, filtered)\nscaling=" << view_scaling_id(c.scaling) << "\n# frame_time_log=1 writes how long each 120 game frames took to draw to frame_times.log in the data folder\nframe_time_log=" << c.frame_log << "\n# frame_rate: original (the game's own rate, about 54.7 frames a second), display (one game frame each screen refresh, with vsync: on a 60 Hz screen the game runs about 10% faster), smooth (with vsync, at the screen's rate, neighbouring game frames blended; same game speed). Online games always use original\nframe_rate=" << (c.frame_rate == 1 ? "display" : c.frame_rate == 2 ? "smooth" : "original") << "\n# perf_hud=1 shows the frame rate and frame times over the game (F10 switches it)\nperf_hud=" << c.perf_hud << "\n# mod_messages=1 shows what Lua mods report (an alley-oop scored...) at the bottom of the game; the log file has it either way, and script errors always show\nmod_messages=" << c.mod_messages << "\n# replay_inputs=1 shows what each player pressed at the sides while a replay plays (I switches it)\nreplay_inputs=" << c.replay_inputs << "\n# replay_buttons: letters (S shoot, P pass, T turbo), xbox or playstation (the buttons they are on in each player's control profile)\nreplay_buttons=" << kButtonStyleIds[c.replay_buttons] << "\n# replay_views: Lua mods that only show something (hitboxes.lua...), shown over every replay of a game they are for\nreplay_views=" << joined_names(c.replay_views) << "\n# max_view_width: the widest the Widescreen view gets: widest (as wide as the window, up to 1000 columns), 16:9 or 21:9; a wider window gets sides\nmax_view_width=" << (c.max_wide == 1 ? "16:9" : c.max_wide == 2 ? "21:9" : "widest") << "\n# side_fill: around a 4:3 picture on a wider screen: black, blur (the picture, blurred and dimmed), overlay (an image from overlays/ in the data folder)\nside_fill=" << (c.side_fill == 1 ? "blur" : c.side_fill == 2 ? "overlay" : "black") << "\noverlay=" << c.overlay << "\n# overlay_opacity: 0.1 to 1, for overlays with a transparent opening\noverlay_opacity=" << c.overlay_opacity << "\nscanline_strength=" << c.scan_strength
+	  << "\n# scaling: integer (whole multiples of the game's lines), fit (fills the height, crisp pixels), smooth (fills the height, filtered)\nscaling=" << view_scaling_id(c.scaling) << "\n# frame_time_log=1 writes how long each 120 game frames took to draw to frame_times.log in the data folder\nframe_time_log=" << c.frame_log << "\n# frame_rate: original (the game's own rate, about 54.7 frames a second), display (one game frame each screen refresh, with vsync: on a 60 Hz screen the game runs about 10% faster), smooth (with vsync, at the screen's rate, neighbouring game frames blended; same game speed). Online games always use original\nframe_rate=" << (c.frame_rate == 1 ? "display" : c.frame_rate == 2 ? "smooth" : "original") << "\n# perf_hud=1 shows the frame rate and frame times over the game (F10 switches it)\nperf_hud=" << c.perf_hud << "\n# mod_messages=1 shows what Lua mods report (an alley-oop scored...) at the bottom of the game; the log file has it either way, and script errors always show\nmod_messages=" << c.mod_messages << "\n# replay_inputs=1 shows what each player pressed at the sides while a replay plays (I switches it)\nreplay_inputs=" << c.replay_inputs << "\n# replay_buttons: letters (S shoot, P pass, T turbo), xbox or playstation (the buttons they are on in each player's control profile)\nreplay_buttons=" << kButtonStyleIds[c.replay_buttons] << "\n# takeover_time: how long you play when you take over a replay, in seconds: 15, 30, 60 or 0 (no limit)\ntakeover_time=" << ui::takeover_limits()[size_t(c.take_limit)] << "\n# takeover_countdown: the count before it starts, in seconds: 0, 3, 5 or 10\ntakeover_countdown=" << ui::takeover_counts()[size_t(c.take_count)] << "\n# replay_views: Lua mods that only show something (hitboxes.lua...), shown over every replay of a game they are for\nreplay_views=" << joined_names(c.replay_views) << "\n# max_view_width: the widest the Widescreen view gets: widest (as wide as the window, up to 1000 columns), 16:9 or 21:9; a wider window gets sides\nmax_view_width=" << (c.max_wide == 1 ? "16:9" : c.max_wide == 2 ? "21:9" : "widest") << "\n# side_fill: around a 4:3 picture on a wider screen: black, blur (the picture, blurred and dimmed), overlay (an image from overlays/ in the data folder)\nside_fill=" << (c.side_fill == 1 ? "blur" : c.side_fill == 2 ? "overlay" : "black") << "\noverlay=" << c.overlay << "\n# overlay_opacity: 0.1 to 1, for overlays with a transparent opening\noverlay_opacity=" << c.overlay_opacity << "\nscanline_strength=" << c.scan_strength
 	  << "\n# opengl=0 uses the basic SDL renderer (no shaders)\nopengl=" << c.use_opengl
 	  << "\n\n[touch]\n# touch_controls: auto (on a touch screen while no controller is connected), on or off\ntouch_controls=" << (c.touch_mode == 1 ? "on" : c.touch_mode == 2 ? "off" : "auto")
 	  << "\n\n[screens]\n# dual_screen (Android with two screens): auto (the game on the larger screen), this (the screen the app opens on), other, off (one screen only)\ndual_screen=" << (c.dual_screen == 1 ? "this" : c.dual_screen == 2 ? "other" : c.dual_screen == 3 ? "off" : "auto")
@@ -383,6 +384,8 @@ static void load_config(const std::string &path, config &c)
 		else if (k == "perf_hud") c.perf_hud = atoi(v.c_str()) != 0;
 		else if (k == "mod_messages") c.mod_messages = atoi(v.c_str()) != 0;
 		else if (k == "replay_inputs") c.replay_inputs = atoi(v.c_str()) != 0;
+		else if (k == "takeover_time") { for (size_t i = 0; i < ui::takeover_limits().size(); i++) if (atoi(v.c_str()) == ui::takeover_limits()[i]) c.take_limit = int(i); }
+		else if (k == "takeover_countdown") { for (size_t i = 0; i < ui::takeover_counts().size(); i++) if (atoi(v.c_str()) == ui::takeover_counts()[i]) c.take_count = int(i); }
 		else if (k == "replay_views") { c.replay_views.clear(); std::stringstream vs(v); for (std::string n; std::getline(vs, n, ',');) if (!n.empty()) c.replay_views.push_back(n); }
 		else if (k == "replay_buttons") { for (int i = 0; i < ui::kButtonStyles; i++) if (v == kButtonStyleIds[i]) c.replay_buttons = i; }
 		else if (k == "frame_rate") c.frame_rate = v == "display" ? 1 : v == "smooth" ? 2 : 0;
@@ -626,7 +629,25 @@ private:
 	bool m_watch_bar = true;           // the controls are shown under the picture
 	std::vector<ui::bar_spot> m_watch_spots;
 	int m_watch_cw = 400, m_watch_ch = 254;            // the canvas the spots are on
+	// Taking over: the replay stays loaded (m_play holds the moment), the game runs with this
+	// player's inputs for one seat and the recorded ones for the others, and it can go back
+	enum class take { off, setup, count, playing, over } m_take = take::off;
+	int m_take_player = -1;            // 0-3; -1: not chosen yet for this replay
+	bool m_take_keep = false;          // Keep playing: this try has no limit any more
+	u32 m_take_frames = 0;             // played in this try
+	unsigned m_take_t = 0;             // when the count began, or the time was up
+	bool taking() const { return m_take == take::count || m_take == take::playing || m_take == take::over; }
+	bool watching() const { return m_play.active() && !taking(); }
+	bool take_unlimited() const { return m_take_keep || !ui::takeover_limits()[size_t(m_cfg.take_limit)]; }
+	double take_left() const { return ui::takeover_limits()[size_t(m_cfg.take_limit)] - m_take_frames / m_mach->refresh_hz(); }
+	unsigned replay_people();
 	void take_over();
+	void take_begin();
+	bool take_back(bool leave);
+	bool take_step();
+	void draw_take(canvas &cv);
+	ui::takeover_state take_state();
+	bool take_menu_frame();
 	void draw_watch(canvas &cv);
 	void draw_watch_inputs(canvas &cv);
 	ui::pad_names watch_names(int pad);
@@ -1479,7 +1500,7 @@ void app::poll_events()
 			if (ui::from_sdl(e, m_ui_shown, m_ui_ww, m_ui_wh, raw)) m_ui_in.feed(raw, SDL_GetTicks());
 		}
 		// a replay's bar shows the buttons of the device used last
-		if (m_play.active() && m_screen == screen::game)
+		if (watching() && m_screen == screen::game)
 		{
 			if (e.type == SDL_KEYDOWN) m_ui_in.saw(ui::device::keyboard);
 			if (e.type == SDL_CONTROLLERBUTTONDOWN) m_ui_in.saw(ui::pad_family(SDL_GameControllerFromInstanceID(e.cbutton.which)));
@@ -1516,7 +1537,7 @@ void app::poll_events()
 			case SDL_FINGERMOTION:
 			case SDL_FINGERUP:
 				// (a laptop's touchpad also sends finger events: only a touch screen counts)
-				if (m_play.active() && m_screen == screen::game && e.type == SDL_FINGERDOWN && SDL_GetTouchDeviceType(e.tfinger.touchId) == SDL_TOUCH_DEVICE_DIRECT)
+				if (watching() && m_screen == screen::game && e.type == SDL_FINGERDOWN && SDL_GetTouchDeviceType(e.tfinger.touchId) == SDL_TOUCH_DEVICE_DIRECT)
 				{
 					int ww = 1, wh = 1;
 					SDL_GetWindowSize(m_win, &ww, &wh);
@@ -1533,7 +1554,7 @@ void app::poll_events()
 				}
 				break;
 			case SDL_MOUSEBUTTONDOWN:
-				if (m_play.active() && m_screen == screen::game && e.button.button == SDL_BUTTON_LEFT && e.button.which != SDL_TOUCH_MOUSEID)
+				if (watching() && m_screen == screen::game && e.button.button == SDL_BUTTON_LEFT && e.button.which != SDL_TOUCH_MOUSEID)
 				{
 					watch_touch(float(e.button.x), float(e.button.y));
 				}
@@ -1615,7 +1636,7 @@ void app::poll_events()
 					break;
 				}
 				if (m_editing) break;          // the on-screen keyboard has the controller
-				if (m_play.active() && m_screen == screen::game && watch_button(e.cbutton.button)) break;
+				if (watching() && m_screen == screen::game && watch_button(e.cbutton.button)) break;
 				if (e.cbutton.button == SDL_CONTROLLER_BUTTON_X) m_menu_clear = true;
 				if (e.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_UP) m_menu_up = true;
 				if (e.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_DOWN) m_menu_down = true;
@@ -1655,7 +1676,7 @@ void app::poll_events()
 					if (k == SDLK_ESCAPE || k == SDLK_AC_BACK) m_menu_back = true;
 					break;
 				}
-				if (!fs_key && m_play.active() && m_screen == screen::game && watch_key(k, e.key.keysym.mod)) break;
+				if (!fs_key && watching() && m_screen == screen::game && watch_key(k, e.key.keysym.mod)) break;
 				if (k == SDLK_UP) m_menu_up = true;
 				if (k == SDLK_DOWN) m_menu_down = true;
 				if (k == SDLK_LEFT) m_menu_left = true;
@@ -1918,13 +1939,13 @@ const char *app::screen_name() const
 	case screen::settings: return "settings";
 	case screen::net_menu: return "online";
 	case screen::net_lobby: return "lobby";
-	case screen::game: return m_play.active() ? "watch" : "game";
+	case screen::game: return watching() ? "watch" : "game";
 	case screen::about: return "about";
 	case screen::mods: case screen::mod_detail: return "mods";
 	case screen::controls: return "controls";
 	case screen::news: return "news";
 	case screen::replays: return "replays";
-	case screen::pause: return m_play.active() ? "watch_menu" : "pause";
+	case screen::pause: return m_take != take::off ? "take_over" : m_play.active() ? "watch_menu" : "pause";
 	case screen::touch_arrange: return "touch_arrange";
 	}
 	return "?";
@@ -2078,7 +2099,7 @@ cabinet_inputs app::gather_inputs()
 // and its prompts take over); On and Off as set
 bool app::touch_shown() const
 {
-	if (m_cfg.touch_mode == 2 || m_scripted || m_play.active()) return false;
+	if (m_cfg.touch_mode == 2 || m_scripted || watching()) return false;
 	if (m_cfg.touch_mode == 1) return true;
 	return SDL_GetNumTouchDevices() > 0 && m_pads.empty();
 }
@@ -2277,6 +2298,7 @@ void app::stop_game(bool keep_resume)
 	m_rec = replay();
 	for (rec_slot &r : m_rec_slot) r = rec_slot();
 	m_play.end();
+	m_take = take::off;
 	m_watch_cmds.clear();
 	if (!keep_resume) std::remove(resume_path().c_str());
 	m_pic[0].clear(); m_pic[1].clear(); m_pic_pair = false;
@@ -2309,8 +2331,9 @@ void app::stop_game(bool keep_resume)
 
 void app::draw_overlay(canvas &cv)
 {
-	if (m_play.active()) { draw_watch_inputs(cv); draw_watch(cv); }
-	if (m_show_help && m_play.active())
+	if (watching()) { draw_watch_inputs(cv); draw_watch(cv); }
+	if (taking()) draw_take(cv);
+	if (m_show_help && watching())
 	{
 		cv.blend(0, 0, cv.w, cv.h, 0xff000000, 200);
 		int y = 20;
@@ -2369,7 +2392,7 @@ void app::draw_overlay(canvas &cv)
 	if (m_paused) { std::string pt = "PAUSED"; cv.text(cv.w / 2 - cv.text_w(pt, 2) / 2, cv.h / 2 - 8, pt, 0xffffff40, 2); }
 	if (!m_message.empty() && SDL_GetTicks() < m_message_until)
 	{
-		const int up = m_play.active() && !m_watch_spots.empty() ? ui::watch_bar_h(m_watch_bar) + 8 : 0;   // above a replay's bar
+		const int up = watching() && !m_watch_spots.empty() ? ui::watch_bar_h(m_watch_bar) + 8 : 0;   // above a replay's bar
 		cv.blend(0, cv.h - 14 - up, cv.w, 14, 0xff000000, 170);
 		cv.text(4, cv.h - 11 - up, m_message.substr(0, size_t(cv.w / 8)), 0xffffffff);
 	}
@@ -3742,6 +3765,7 @@ bool app::step_game(bool menu_open)
 			ran = true;
 		}
 	}
+	else if (taking()) { if (!m_paused && !menu_open) ran = take_step(); }
 	else if (m_play.active()) ran = watch_step();                             // N5.4
 	else if (!m_paused && !menu_open)
 	{
@@ -3761,7 +3785,7 @@ bool app::step_game(bool menu_open)
 		m_service_pulse = std::max(0, m_service_pulse - 1);
 		m_abuf.clear();
 		m_mach->take_audio(m_abuf);
-		if (m_play.active() && m_watch_quiet) { m_abuf.clear(); m_join.jump(); }   // sound at normal speed only
+		if (watching() && m_watch_quiet) { m_abuf.clear(); m_join.jump(); }   // sound at normal speed only
 		m_join.apply(m_abuf);
 		if (m_audio_ratio != 1.0 && m_abuf.size() > 1)
 		{
@@ -3831,7 +3855,7 @@ bool app::game_frame(int steps, float blend)
 {
 	// Esc, the Guide button, or the held shortcut: the pause menu (U5.1)
 	if (m_menu_back || pause_shortcut()) { open_pause(); return false; }
-	for (watch w : std::vector<watch>(std::exchange(m_watch_cmds, {}))) if (m_play.active() && m_screen == screen::game) do_watch(w);
+	for (watch w : std::vector<watch>(std::exchange(m_watch_cmds, {}))) if (watching() && m_screen == screen::game) do_watch(w);
 	if (m_screen != screen::game) return false;
 	bool ran = false;
 	for (int i = 0; i < steps; i++)
@@ -3857,9 +3881,11 @@ bool app::game_frame(int steps, float blend)
 		}
 	else
 		std::memcpy(cv.px.data(), cur.data(), size_t(w) * h * 4);
-	if (m_shot) save_screenshot(cur.data(), w, h);         // the game picture, without the overlay
+	const bool shot = m_shot;
+	if (shot && !m_scripted) save_screenshot(cur.data(), w, h);   // the game picture, without the overlay
 	draw_mod_overlay(cv, m_mods.draws(), (cv.w - 400) / 2, m_pic_age, m_pic_pan);   // nba.text / rect / line (1.6)
 	draw_overlay(cv);
+	if (shot && m_scripted) save_screenshot(cv.px.data(), cv.w, cv.h);   // a scripted run shows what the player sees
 	present(cv.px.data(), w, h, true);
 	return ran;
 }
@@ -4015,6 +4041,7 @@ static std::string utf8_of(const std::filesystem::path &p) { auto u = p.u8string
 void app::rec_save(u32 end_hash)
 {
 	if (!m_rec_on || m_cur_game < 0 || m_rec.count() < 600) return;
+	if (taking() && !take_unlimited()) return;       // a short try is not kept
 	m_rec.end_hash = end_hash;
 	m_rec.build = app_version();
 	m_rec.answers = m_mods.outside().list;
@@ -4082,6 +4109,8 @@ bool app::start_replay(const std::string &path)
 	m_watch_paused = m_watch_quiet = m_watch_drift_said = false;
 	m_watch_speed = 2;
 	m_watch_acc = 0;
+	m_take = take::off;
+	m_take_player = -1;
 	m_watch_cmds.clear();
 	m_watch_hud_until = SDL_GetTicks() + 4000;
 	SDL_SetWindowTitle(m_win, (std::string("NBA JAM Recomp - ") + game_list()[size_t(idx)].title + "   [REPLAY]").c_str());
@@ -4293,11 +4322,74 @@ bool app::watch_step()
 	return ran;
 }
 
-// The replay stops and the player goes on from here, offline. The recording goes on as well:
-// the replay's inputs up to here, then the player's
+// who a person plays at this moment, a bit a controller; the game itself knows (see draw_watch_inputs)
+unsigned app::replay_people()
+{
+	const auto &sy = m_mods.symbols();
+	const auto who = sy.find("PSTATUS"), kit = sy.find("TWOPLAYERS");
+	if (who == sy.end()) return 1;
+	const unsigned seats = m_mach->peek16(who->second) & 15;
+	return kit != sy.end() && m_mach->peek16(kit->second) ? seats >> 1 & 3 : seats;
+}
+
+// Asks which player, how long and the count; the replay waits meanwhile
 void app::take_over()
 {
 	if (m_play.seeking()) { message("Wait until it is there", 1500); return; }
+	std::string why;
+	if (!m_play.hold(why)) { message("Cannot take over: " + why, 5000); return; }
+	if (m_take_player < 0)
+	{
+		const unsigned people = replay_people();
+		m_take_player = 0;
+		for (int i = 3; i >= 0; i--) if (people >> i & 1) m_take_player = i;
+	}
+	m_watch_paused = true;
+	m_take = take::setup;
+	m_watch_scr = ui::make_takeover(take_state());
+	m_screen = screen::pause;
+	m_show_help = false;
+	SDL_ClearQueuedAudio(m_audio);
+}
+
+ui::takeover_state app::take_state()
+{
+	ui::takeover_state st;
+	st.when = m_take == take::setup ? ui::takeover_state::setup : m_take == take::over ? ui::takeover_state::over : ui::takeover_state::paused;
+	st.game = game_list()[size_t(m_cur_game)].title;
+	st.player = std::max(0, m_take_player);
+	st.people = replay_people();
+	st.limit = m_cfg.take_limit;
+	st.count = m_cfg.take_count;
+	st.left = take_unlimited() ? 0 : std::max(1, int(std::ceil(take_left())));
+	return st;
+}
+
+// The replay as it was at the moment it was taken over. leave: and it is watched again, paused
+bool app::take_back(bool leave)
+{
+	std::string why;
+	m_rec_on = false;
+	m_rec = replay();
+	if (!m_play.back_to_held(why)) { SDL_Log("replay: %s", why.c_str()); stop_game(); open_replays(m_watch_path); message("Cannot go back: " + why, 5000); return false; }
+	SDL_ClearQueuedAudio(m_audio);
+	m_join.jump();
+	SDL_Log("replay: back at frame %u, game state %08x", m_play.pos(), m_mach->state_hash());
+	if (leave)
+	{
+		m_take = take::off;
+		m_watch_paused = true;
+		m_watch_acc = 0;
+		m_watch_hud_until = SDL_GetTicks() + 4000;
+		SDL_SetWindowTitle(m_win, (std::string("NBA JAM Recomp - ") + game_list()[size_t(m_cur_game)].title + "   [REPLAY]").c_str());
+	}
+	return true;
+}
+
+// The game goes on from here, offline, with the player's inputs. The recording goes on as well:
+// the replay's inputs up to here, then what is played
+void app::take_begin()
+{
 	m_rec = m_play.up_to_here();
 	mod_outside &o = m_mods.outside();
 	o.list = m_rec.answers;
@@ -4306,14 +4398,138 @@ void app::take_over()
 	m_rec_path.clear();
 	m_rec_on = true;
 	m_rec_new = m_rec_reset = false;
-	SDL_Log("replay: taken over at frame %u, game state %08x", m_play.pos(), m_mach->state_hash());
-	m_play.end();
+	m_take_keep = false;
+	m_take_frames = 0;
+	m_take_t = SDL_GetTicks();
+	m_take = ui::takeover_counts()[size_t(m_cfg.take_count)] ? take::count : take::playing;
+	SDL_Log("replay: taken over at frame %u as P%d, %d s, count %d s, game state %08x", m_play.pos(), m_take_player + 1,
+	        ui::takeover_limits()[size_t(m_cfg.take_limit)], ui::takeover_counts()[size_t(m_cfg.take_count)], m_mach->state_hash());
 	m_test = m_paused = false;
 	for (int &c : m_coin_pulse) c = 0;
 	m_service_pulse = 0;
 	m_join.jump();
 	SDL_SetWindowTitle(m_win, (std::string("NBA JAM Recomp - ") + game_list()[size_t(m_cur_game)].title + "   [Esc: pause menu  F1: help]").c_str());
-	message("You are playing now", 2500);
+	m_screen = screen::game;
+}
+
+// one frame of a taken-over replay: this player's inputs for the seat he took, the recorded
+// ones for the others until the recording ends
+bool app::take_step()
+{
+	const unsigned now = SDL_GetTicks();
+	if (m_take == take::over) return false;
+	if (m_take == take::count)
+	{
+		if (now - m_take_t < unsigned(ui::takeover_counts()[size_t(m_cfg.take_count)]) * 1000u) return false;
+		m_take = take::playing;
+	}
+	if (!take_unlimited() && take_left() <= 0)
+	{
+		SDL_Log("replay: the time is up after %u frames, game state %08x", m_take_frames, m_mach->state_hash());
+		m_take = take::over;
+		m_take_t = now;
+		m_watch_scr = ui::make_takeover(take_state());
+		m_screen = screen::pause;
+		SDL_ClearQueuedAudio(m_audio);
+		return false;
+	}
+	cabinet_inputs mine = gather_inputs(), in{};
+	const u32 f = m_play.pos() + m_take_frames;
+	const size_t me = size_t(m_take_player);
+	auto add = [](cabinet_inputs::player &a, const cabinet_inputs::player &b) { net_unpack_input(u16(net_pack_input(a) | net_pack_input(b)), a); };
+	if (f < m_play.count())
+	{
+		bool reset = false;
+		in = m_play.recording().at(f, reset);
+		cabinet_inputs::player p{};
+		for (int s = 0; s < 4; s++) add(p, mine.p[s]);        // whichever controls he uses
+		mine.p[me] = p;
+	}
+	else if (me) { add(mine.p[me], mine.p[0]); mine.p[0] = {}; }
+	m_mods.apply_presses(mine);
+	if (f < m_play.count()) in.p[me] = mine.p[me]; else in = mine;
+	rec_frame(in);
+	m_mods.take_inputs(in);
+	m_mach->set_inputs(in);
+	m_mach->run_frame();
+	m_mods.frame();
+	m_take_frames++;
+	return true;
+}
+
+// the count in the middle, then who he is and the time left at the bottom
+void app::draw_take(canvas &cv)
+{
+	const ui::ink gold = ui::ink_of(0xffffd040), white = ui::ink_of(0xffffffff);
+	const std::string who = "PLAYER " + std::to_string(m_take_player + 1);
+	auto middle = [&](int y, const std::string &s, ui::face f, const ui::ink &k) { ui::draw_text(cv, (cv.w - ui::text_w(s, f)) / 2, y, s, f, k); };
+	if (m_take == take::count)
+	{
+		const int total = ui::takeover_counts()[size_t(m_cfg.take_count)] * 1000, gone = int(SDL_GetTicks() - m_take_t);
+		cv.blend(cv.w / 2 - 60, cv.h / 2 - 30, 120, 56, 0xff000000, 150);
+		middle(cv.h / 2 - 22, "YOU ARE " + who, ui::face::list, white);
+		middle(cv.h / 2 - 4, std::to_string(std::max(1, (total - gone + 999) / 1000)), ui::face::title, gold);
+		return;
+	}
+	if (m_take != take::playing) return;
+	const bool free = take_unlimited();
+	const std::string s = who + (free ? "" : "   " + ui::clock_text(std::max(0, int(std::ceil(take_left())))));
+	const int w = ui::text_w(s, ui::face::list) + 12;
+	cv.blend((cv.w - w) / 2, cv.h - 16, w, 13, 0xff000000, 150);
+	middle(cv.h - 13, s, ui::face::list, !free && take_left() < 5 ? gold : white);
+}
+
+// before, during and after: see ui::takeover_state
+bool app::take_menu_frame()
+{
+	ui_frame_begin();
+	// the time is up in the middle of a play: buttons still being pressed must not choose
+	const bool deaf = m_take == take::over && SDL_GetTicks() - m_take_t < 800;
+	if (!deaf && m_take != take::over && m_take != take::setup && (m_menu_guide || pause_shortcut())) { m_take_t = SDL_GetTicks(); resume_game(); return false; }
+	ui::event ev;
+	while (ui_next(ev))
+	{
+		if (deaf) continue;
+		const ui::result r = m_watch_scr.handle(ev);
+		const ui::item *it = m_watch_scr.find(r.id);
+		if (r.what == ui::result::back)
+		{
+			if (m_take == take::over) continue;
+			if (m_take == take::setup) m_take = take::off;
+			m_take_t = SDL_GetTicks();
+			resume_game();
+			return false;
+		}
+		if (r.what == ui::result::changed && it)
+		{
+			if (r.id == ui::to_player) m_take_player = std::clamp(it->choice, 0, 3);
+			if (r.id == ui::to_limit) m_cfg.take_limit = std::clamp(it->choice, 0, int(ui::takeover_limits().size()) - 1);
+			if (r.id == ui::to_count) m_cfg.take_count = std::clamp(it->choice, 0, int(ui::takeover_counts().size()) - 1);
+			save_config(m_cfgpath, m_cfg);
+		}
+		if (r.what != ui::result::activated) continue;
+		switch (r.id)
+		{
+			case ui::to_start: take_begin(); return false;
+			case ui::to_resume: m_take_t = SDL_GetTicks(); resume_game(); return false;
+			case ui::to_retry: if (take_back(false)) take_begin(); return false;
+			case ui::to_back:
+				if (m_take == take::setup) m_take = take::off;
+				else if (!take_back(true)) return false;
+				resume_game();
+				return false;
+			case ui::to_keep:
+				m_take_keep = true;
+				m_take = take::playing;
+				resume_game();
+				message("No limit. The menu goes back to the replay", 3000);
+				return false;
+			case ui::to_quit: stop_game(); open_replays(m_watch_path); return false;
+			default: break;
+		}
+	}
+	show_over_game(m_watch_scr);
+	return false;
 }
 
 // The button a player has Shoot, Pass and Turbo on: a recording only has the game's own buttons,
@@ -4429,7 +4645,7 @@ bool app::watch_menu_frame()
 		{
 			case ui::wt_resume: if (!m_play.at_end()) m_watch_paused = false; resume_game(); return ran;
 			case ui::wt_restart: watch_seek(0); m_watch_paused = false; resume_game(); return ran;
-			case ui::wt_take_over: take_over(); if (!m_play.active()) { resume_game(); return ran; } break;
+			case ui::wt_take_over: take_over(); if (m_take == take::setup) return ran; break;
 			case ui::wt_export: export_replay(m_watch_path); break;
 			case ui::wt_shot:
 			{
@@ -4769,7 +4985,7 @@ void app::open_pause()
 {
 	if (m_play.active())
 	{
-		m_watch_scr = ui::make_watch(watch_now());
+		m_watch_scr = taking() ? ui::make_takeover(take_state()) : ui::make_watch(watch_now());
 		m_screen = screen::pause;
 		m_show_help = false;
 		SDL_ClearQueuedAudio(m_audio);
@@ -4798,6 +5014,7 @@ void app::resume_game()
 
 bool app::pause_frame()
 {
+	if (m_take != take::off) return take_menu_frame();
 	if (m_play.active()) return watch_menu_frame();
 	ui_frame_begin();
 	const unsigned now = SDL_GetTicks();
