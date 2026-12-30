@@ -429,8 +429,14 @@ Good to know:
   game goes on at the new address, as long as the other side's router lets it in; otherwise
   the game goes on without that player after 10 seconds. On Android, switching to another app leaves the online game,
   so the others are not left waiting.
-* When a player leaves, the others play on; the leaver's player stays on the court with nothing
-  pressed, until somebody takes the seat. When the host leaves, the next player becomes the host.
+* When a player leaves, the others play on and the computer plays for the one who left, with the
+  game's own computer player, until somebody takes the seat with **Start**. Whoever quits is replaced at
+  once; for a lost connection it is after 10 seconds without a word (nobody moves that player until
+  then). Before the tip-off (team select) it starts at the tip-off. When the host leaves, the next
+  player becomes the host.
+  * It is the same as a free seat on the cabinet: when nobody who is left has a player in the
+    game, the game ends as it does there. On Hangtime the number over the player can stay until
+    the next tip-off.
 * Players 1 and 2 are one team, players 3 and 4 the other. For two players against each other on
   Hangtime, the host turns off "Four players" (Settings, Game) before starting.
 * If "DESYNC" appears, the host chooses **Back to the lobby** in the pause menu and starts the game again.

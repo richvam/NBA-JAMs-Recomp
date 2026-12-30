@@ -642,7 +642,8 @@ static bool wait_state(upnp_mapper &m, int ms)
 // ---- players who leave during the game ----
 // Tables of lockstep players with loss and lag, all run at once. Some leave at a frame, saying so
 // or falling silent; those who stay must play the same inputs in every frame up to the last one,
-// the leaver's own up to some frame and then nothing pressed.
+// the leaver's own up to some frame and then the computer's mark (CPU_SEAT), as on a seat nobody
+// ever had.
 struct leave_table
 {
 	const char *name;
@@ -724,6 +725,8 @@ struct leave_table
 		if (ref < 0) { ok = false; return; }
 		bool inputs = true;
 		std::string ends;
+		for (int s = n; s < 4 && !expect_end; s++)
+			for (u32 f = 4; f < ran[ref].size(); f++) inputs = inputs && u16(ran[ref][f] >> (16 * s)) == CPU_SEAT;
 		for (int s = 0; s < n && !expect_end; s++)
 		{
 			u32 last_f = 0, left_at = N;
@@ -732,9 +735,10 @@ struct leave_table
 			for (u32 f = 4; f < ran[ref].size(); f++)
 			{
 				u16 v = u16(ran[ref][f] >> (16 * s));
-				if (v) last_f = f;
-				if (!v) stopped = true;
-				inputs = inputs && (v == press(s, f) || (v == 0 && f + 12 >= left_at)) && !(stopped && v);
+				const bool cpu = v == CPU_SEAT;
+				if (!cpu) last_f = f;
+				if (cpu) stopped = true;
+				inputs = inputs && (cpu ? f + 12 >= left_at : v == press(s, f)) && !(stopped && !cpu);
 			}
 			if (left_at < N) ends += " P" + std::to_string(s + 1) + " to frame " + std::to_string(last_f);
 			else inputs = inputs && last_f == N - 1;

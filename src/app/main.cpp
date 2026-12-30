@@ -3802,7 +3802,7 @@ void app::net_lobby_frame()
 		const netplay::netcode code = m_cfg.net_rollback ? netplay::netcode::rollback : netplay::netcode::lockstep;
 		std::string mods = m_mods.net_description(g.id);
 		if (m_cfg.net_rollback) mods = mod_manager::rollback_description(mods);
-		m_net.host_start(g.id, m_mach->fingerprint(), m_cfg.dips, m_mach->nvram(), m_cfg.net_delay, mods, code);
+		m_net.host_start(g.id, m_mods.net_fingerprint(m_mach->fingerprint()), m_cfg.dips, m_mach->nvram(), m_cfg.net_delay, mods, code);
 		message("Online game: " + std::to_string(m_net.here()) + " players", 3000);
 		SDL_Log("online: game started, %d players, %d in the lobby, delay %d, %s, connection %s", m_net.here(), m_net.players(), m_cfg.net_delay, netplay::netcode_name(code), netplay::conn_name(m_net.connection(false)));
 		return;
@@ -3830,7 +3830,7 @@ void app::net_load()
 		m_net_game = true;
 		m_rb_on = false;
 		if (!start_game(idx, true)) why = "the game could not be loaded";
-		else if (m_mach->fingerprint() != m_net.start_fingerprint()) why = "the ROMs (or Lua mods) are not the same as the host's";
+		else if (m_mods.net_fingerprint(m_mach->fingerprint()) != m_net.start_fingerprint()) why = "the ROMs (or Lua mods) are not the same as the host's";
 	}
 	if (why.empty())
 	{

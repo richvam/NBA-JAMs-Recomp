@@ -26,6 +26,7 @@
 
 u16 net_pack_input(const cabinet_inputs::player &p);
 void net_unpack_input(u16 v, cabinet_inputs::player &p);
+constexpr u16 CPU_SEAT = 1 << 9;               // cabinet_inputs::player::cpu, packed
 
 // An IPv4 address (ip) or, when v6 is set, the IPv6 address in a6 (roadmap N2.2)
 struct net_addr

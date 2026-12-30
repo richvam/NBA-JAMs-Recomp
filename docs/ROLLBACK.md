@@ -35,7 +35,7 @@ frames are compared every 30 frames, so a desync is caught the same way in both.
 
 ### A player leaves
 
-The others go on with that seat at nothing pressed, in both netcodes
+The others go on with that seat played by the computer, in both netcodes
 (`netplay::lose`, `settle`, `become_host`). The host first asks every player which of the
 leaver's inputs it has, since with the mesh each may have heard a different last one, then
 names the first frame without inputs. When the host leaves, the lowest seat left takes over

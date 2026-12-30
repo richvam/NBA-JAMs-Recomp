@@ -14,6 +14,9 @@
 // then played on a new machine; exit code 4 when it does not run as the game did.
 // LEAVE=<frame>: this peer quits at that frame, as from the pause menu; VANISH=<frame>: it stops
 // without a word. The others must go on with the same hashes.
+// With MODS=<dir> (MODS_ON=none for no scripts) a line per seat says, for the frames in play, how
+// many the computer played it for a player who left, how many of those the game still took for a
+// person's (none), how far the player then ran, and how many a person was in the game after it.
 // usage: nettest <base> <game> host <port> <frames> <delay> [loss]
 //        nettest <base> <game> client <ip> <port> <frames> [loss]
 #include "state_file.h"
@@ -104,6 +107,40 @@ static bool leave_now(netplay &np, const std::string &role)
 	return true;
 }
 
+// what became of each seat, read from the running game after each frame
+struct seat_watch
+{
+	u32 gamstate = 0, pstatus = 0, objs = 0;
+	struct { u32 cpu = 0, wrong = 0, ran = 0, back = 0; int x = 0; bool have = false; } s[4];
+	void start(mod_manager &mods)
+	{
+		const auto &sy = mods.symbols();
+		auto at = [&](const char *n) { auto i = sy.find(n); return i == sy.end() ? 0u : i->second; };
+		gamstate = at("GAMSTATE"); pstatus = at("PSTATUS"); objs = at("plyrobj_t");
+	}
+	void frame(arcade_machine &m, const cabinet_inputs &in)
+	{
+		if (!gamstate || !pstatus || m.peek16(gamstate) != 3) return;
+		const u16 people = m.peek16(pstatus);
+		for (int k = 0; k < 4; k++)
+		{
+			auto &w = s[k];
+			if (!in.p[k].cpu) { if (w.cpu && people >> k & 1) w.back++; w.have = false; continue; }
+			w.cpu++; w.wrong += people >> k & 1;
+			if (!objs) continue;
+			const u32 o = m.peek16(objs + u32(k) * 32) | u32(m.peek16(objs + u32(k) * 32 + 16)) << 16;
+			if (!o) continue;
+			const int x = s16(m.peek16(o + 0x80 + 16));
+			if (w.have) w.ran += u32(std::abs(x - w.x));
+			w.x = x; w.have = true;
+		}
+	}
+	void say(const std::string &role) const
+	{
+		for (int k = 0; k < 4; k++) if (s[k].cpu) fprintf(stderr, "%s: seat %d: computer %u frames, %u as a person, ran %u, person again %u\n", role.c_str(), k + 1, s[k].cpu, s[k].wrong, s[k].ran, s[k].back);
+	}
+};
+
 static void sleep_ms(int ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
 
 int main(int argc, char **argv)
@@ -171,7 +208,7 @@ int main(int argc, char **argv)
 		mods.start(id, *m);
 		m->reset();
 		const std::string ds = mods.net_description(id);
-		np.host_start(id, m->fingerprint(), d, m->nvram(), delay, want_rb ? mod_manager::rollback_description(ds) : ds, want_rb ? netplay::netcode::rollback : netplay::netcode::lockstep);
+		np.host_start(id, mods.net_fingerprint(m->fingerprint()), d, m->nvram(), delay, want_rb ? mod_manager::rollback_description(ds) : ds, want_rb ? netplay::netcode::rollback : netplay::netcode::lockstep);
 	}
 	else
 	{
@@ -189,7 +226,7 @@ int main(int argc, char **argv)
 		fprintf(stderr, "client: running the host's Lua mods: %s\n", names.empty() ? "none" : names.c_str());
 		mods.set_rollback(np.code() == netplay::netcode::rollback);
 		mods.start(id, *m);
-		if (m->fingerprint() != np.start_fingerprint()) { np.client_ready(false, "different ROMs"); np.poll(); fprintf(stderr, "fingerprint mismatch\n"); return 1; }
+		if (mods.net_fingerprint(m->fingerprint()) != np.start_fingerprint()) { np.client_ready(false, "different ROMs"); np.poll(); fprintf(stderr, "fingerprint mismatch\n"); return 1; }
 		m->set_nvram(np.start_nvram());
 		m->set_dips(np.start_dips());
 		m->reset();
@@ -217,6 +254,8 @@ int main(int argc, char **argv)
 	}
 	fprintf(stderr, "%s: slot %d, players %d, start\n", role.c_str(), np.local_slot(), np.players());
 	u32 stalls = 0;
+	seat_watch seats;
+	seats.start(mods);
 	auto tstart = net_now_ms();
 	if (np.code() == netplay::netcode::rollback)
 	{
@@ -275,7 +314,13 @@ int main(int argc, char **argv)
 				cabinet_inputs::player local = me >= 0 ? script(me, tf - u32(dl)) : cabinet_inputs::player{};   // lockstep samples script(frame) for frame + delay
 				if (me >= 0 && !rb.has_input(me, tf)) { np.set_local_input(tf, local); rb.set_input(me, tf, net_pack_input(local)); }
 				if (!rb.advance(g)) stalls++;
-				else { sound.clear(); m->take_audio(sound); }
+				else
+				{
+					sound.clear(); m->take_audio(sound);
+					cabinet_inputs now{};
+					for (int s = 0; s < 4; s++) net_unpack_input(u16(rb.used_inputs(rb.head() - 1) >> (16 * s)), now.p[s]);
+					seats.frame(*m, now);
+				}
 			}
 			if (rb.failed()) { fprintf(stderr, "%s: rollback failed: %s\n", role.c_str(), g.why().c_str()); return 1; }
 			g.confirm(rb, &rec);
@@ -286,7 +331,7 @@ int main(int argc, char **argv)
 			{
 				const u32 f = np.frame();
 				if (np.merged_input(f) != rb.used_inputs(f)) wrong++;
-				for (int s = 0; s < 4; s++) if (np.merged_input(f) >> (16 * s) & 0xffff) pressed[s]++;
+				for (int s = 0; s < 4; s++) if (np.merged_input(f) >> (16 * s) & 0x1ff) pressed[s]++;
 				if (f % 300 == 0) printf("%u %08x\n", f, rb.hash_of(f));
 				np.frame_done(rb.hash_of(f));
 			}
@@ -298,6 +343,7 @@ int main(int argc, char **argv)
 			role.c_str(), frames, net_now_ms() - tstart, st.rollbacks, st.max_depth, st.resim_frames, stalls, waits, wrong, np.desynced(), np.ping_ms());
 		fprintf(stderr, "%s: a tick took %.2f ms on average, %.2f at worst\n", role.c_str(), busy / ticks, worst);
 		fprintf(stderr, "%s: frames with something pressed, per seat: %u %u %u %u\n", role.c_str(), pressed[0], pressed[1], pressed[2], pressed[3]);
+		seats.say(role);
 		const bool late = first != 0;
 		np.stop();
 		if (np.desynced() || wrong) return 2;
@@ -360,6 +406,7 @@ int main(int argc, char **argv)
 		m->run_frame();
 		std::vector<float> a; m->take_audio(a);
 		mods.frame();
+		seats.frame(*m, in);
 		if (wide && wide->show_wide()) wide_frames++;
 		u32 h = m->state_hash();
 		if (np.frame() % 300 == 0) printf("%u %08x\n", np.frame(), h);
@@ -369,6 +416,7 @@ int main(int argc, char **argv)
 	auto te = net_now_ms();
 	while (net_now_ms() - te < 1500) { np.poll(); sleep_ms(2); }
 	fprintf(stderr, "%s: done %d frames in %u ms, stall polls %u, desync=%d ping=%d\n", role.c_str(), frames, net_now_ms() - tstart, stalls, np.desynced(), np.ping_ms());
+	seats.say(role);
 	if (wide) fprintf(stderr, "%s: the wide view was shown in %ld frames\n", role.c_str(), wide_frames);
 	np.stop();
 	return np.desynced() ? 2 : 0;
