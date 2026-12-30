@@ -1,8 +1,9 @@
 // nat.h - reaching a player behind a home router without changing the router by hand
 // (roadmap N2.1 and the first part of N2.2, pulled forward).
 //
-//   * Connection codes: a public address and UDP port written as ten letters and digits,
-//     "ABCDE-FGHJK", so it can be read out or pasted into a chat.
+//   * Connection codes: a public address written as seven letters and digits, "ABC-DEFG", when
+//     the port is the usual one (7845), or ten with the port, "ABCDE-FGHJK", so it can be read
+//     out or typed. Fewer cannot hold an address: that would need a server that knows everybody.
 //   * STUN (RFC 5389 binding request): the address and port the internet sees for the game's
 //     own UDP socket. The packets go through that socket; see netplay::stun_begin.
 //   * UPnP IGD: asks the router to forward the host's UDP port and for its public address.
@@ -17,7 +18,8 @@
 #include <string>
 #include <thread>
 
-std::string net_code(const net_addr &a);                       // IPv4: "ABCDE-FGHJK"; IPv6: 29 characters
+std::string net_code(const net_addr &a);                       // IPv4: "ABC-DEFG" on the usual port, else "ABCDE-FGHJK"; IPv6: 29 characters
+std::string net_code_full(const net_addr &a);                  // always with the port, as in a code made of two
 std::string net_code_pair(const net_addr &v4, const net_addr &v6);   // both, IPv4 first (39 characters)
 // a code, dashes and case ignored; with both parts, out is the IPv4 one and also6 the IPv6 one
 // a host code followed by a member's code (20 characters) gives the member in relay (N2.3)

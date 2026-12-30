@@ -61,8 +61,8 @@ void update_picker(screen &s, const picker_state &st, int game)
 	const bool have = !st.games.empty();
 	bool any = false;
 	for (auto &g : st.games) any = any || g.available;
-	// left / right choose the online game
-	if (item *it = s.find(pk_online)) { it->value_text = have ? "< " + st.games[size_t(game)].title + " >" : ""; it->disabled = !have || !st.games[size_t(game)].available; }
+	// the game is chosen in the lobby
+	if (item *it = s.find(pk_online)) it->disabled = !any;
 	if (item *it = s.find(pk_mods)) it->value_text = std::to_string(st.mods_on) + " of " + std::to_string(st.mods_total) + " on";
 	if (item *it = s.find(pk_news)) it->value_text = !st.news_on ? "Off" : st.news_new ? "New version" : "";
 	s.fix_focus();
@@ -284,17 +284,6 @@ const std::vector<std::string> &pause_button_names()
 	return n;
 }
 
-// the longer code (IPv4 and IPv6), split in two so the whole of it shows
-static void add_long_code(std::vector<item> &i, const std::string &c)
-{
-	if (c.empty()) return;
-	i.push_back(label("If it fails, the longer code:"));
-	size_t cut = c.size() > 24 ? c.find('-', 18) : std::string::npos;
-	if (cut == std::string::npos) { i.push_back(label(" " + c)); return; }
-	i.push_back(label(" " + c.substr(0, cut + 1)));
-	i.push_back(label(" " + c.substr(cut + 1)));
-}
-
 // ---------------------------------------------------------------- Lua mods (U3.4)
 screen make_mods(const mods_state &st)
 {
@@ -495,7 +484,7 @@ screen make_online(const online_state &st)
 	t.name = "Play online";
 	panel play;
 	play.r = { 0.0f, 0.0f, 0.5f, 1.0f };
-	play.items = { button(on_host, "Host a game"), button(on_join, "Join a game"), header("CONNECTION"), button(on_address, "Address or code"),
+	play.items = { button(on_host, "Create a lobby"), button(on_join, "Join a lobby"), header("CONNECTION"), button(on_address, "Address or code"),
 	               button(on_port, "UDP port"), slider(on_delay, "Delay", float(st.delay), 1, 10, 1),
 	               toggle(on_upnp, "Open the port (UPnP, PCP)", st.upnp), toggle(on_stun, "Find my code (STUN)", st.stun), button(on_name, "Nickname") };
 	panel help;
@@ -511,7 +500,7 @@ screen make_online(const online_state &st)
 void update_online(screen &s, const online_state &st)
 {
 	if (s.tabs.empty() || s.tabs[0].panels.size() < 2) return;
-	s.tabs[0].panels[0].title = st.game;
+	s.tabs[0].panels[0].title = "Play online";
 	if (item *i = s.find(on_host)) { i->value_text = st.available ? "" : "No ROMs"; i->dim = !st.available; }
 	if (item *i = s.find(on_join)) i->value_text = st.address.empty() ? "no address yet" : "";
 	if (item *i = s.find(on_address)) i->value_text = st.typing == 1 ? st.typed + "_" : st.address.empty() ? "not set" : st.address;
@@ -523,7 +512,7 @@ void update_online(screen &s, const online_state &st)
 	panel &help = s.tabs[0].panels[1];
 	const int px = int(s.panel_rect(1).w) - 30;
 	std::vector<item> items;
-	add_text(items, "The host picks the game and plays as player 1. Everybody needs the same ROMs.", px);
+	add_text(items, "One creates a lobby, the others join it with its code. There you choose who is which player, and the host picks the games, one after the other. Everybody needs the same ROMs and the same version.", px);
 	items.push_back(header("THE HOST"));
 	add_text(items, "Tells the others a code. The router's port is opened by UPnP, PCP or NAT-PMP when it allows it; if not, the host lets each player in by the player's own code. With IPv6 the code is longer and needs no router. A player who still cannot connect can go through a player already in, with the longer code the lobby shows.", px);
 	items.push_back(header("JOINING"));
@@ -549,87 +538,135 @@ void update_online(screen &s, const online_state &st)
 screen make_lobby(const lobby_state &st)
 {
 	screen s;
-	s.title = "ONLINE GAME";
+	s.title = "LOBBY";
 	tab t;
 	t.name = st.host ? "Hosting" : "Joining";
-	panel who;
-	who.r = { 0.0f, 0.0f, 1.0f, 0.38f };
-	panel acts;
-	acts.r = { 0.0f, 0.4f, 0.5f, 0.6f };
-	if (st.host) acts.items = { slider(lb_delay, "Delay", float(st.delay), 1, 10, 1), toggle(lb_rollback, "Rollback", st.rollback), button(lb_start, "Start the game"), button(lb_invite, "Let a player in"),
-	                            button(lb_copy, "Copy my code"), button(lb_leave, "Close the game") };
-	else acts.items = { button(lb_copy, "Copy my code"), button(lb_leave, "Leave") };
-	panel info;
-	info.title = "This game";
-	info.r = { 0.52f, 0.4f, 0.48f, 0.6f };
+	panel who, acts, info;
+	who.r = { 0.0f, 0.0f, 0.53f, 0.55f };
+	acts.r = { 0.0f, 0.57f, 0.53f, 0.43f };
+	info.r = { 0.55f, 0.0f, 0.45f, 1.0f };
 	t.panels = { who, acts, info };
 	s.tabs = { t };
 	s.cur_panel = 1;
-	if (st.host) s.tabs[0].panels[1].focus = 2;         // on Start (after Delay and Rollback)
-	s.fix_focus();
 	update_lobby(s, st);
+	if (st.host) for (size_t i = 0; i < s.tabs[0].panels[1].items.size(); i++) if (s.tabs[0].panels[1].items[i].id == lb_start) s.tabs[0].panels[1].focus = int(i);
+	s.fix_focus();
 	return s;
 }
 
 void update_lobby(screen &s, const lobby_state &st)
 {
 	if (s.tabs.empty() || s.tabs[0].panels.size() < 3) return;
-	panel &who = s.tabs[0].panels[0], &info = s.tabs[0].panels[2];
-	const int px = int(s.panel_rect(2).w) - 30;
-	std::vector<item> w, i;
-	if (st.host)
+	panel &who = s.tabs[0].panels[0], &acts = s.tabs[0].panels[1], &info = s.tabs[0].panels[2];
+	const int px = int(s.panel_rect(2).w) - 30, wpx = int(s.panel_rect(0).w) - 30;
+	std::vector<item> w, a, i;
+	// the selection stays on the same thing when lines come and go
+	auto keep = [](panel &p, std::vector<item> &now)
 	{
-		who.title = "Players: " + std::to_string(st.players.size()) + " of 4";
-		if (!st.connection.empty()) w.push_back(row("Your connection", st.connection));
-		for (auto &p : st.players) w.push_back(label(p.name + "   " + p.status));
-		if (st.inviting) w.push_back(label("Letting in " + std::to_string(st.inviting) + (st.inviting == 1 ? " player" : " players") + " by code..."));
-		if (st.players.size() < 2) { w.push_back(label("")); add_text(w, "Nobody has joined yet. You can start alone to try it.", int(s.panel_rect(0).w) - 30, 3); }
-		if (item *d = s.find(lb_delay)) d->value = float(std::clamp(st.delay, 1, 10));
-		if (item *rb = s.find(lb_rollback)) rb->on = st.rollback;
-		i.push_back(header("GAME"));
-		add_text(i, st.game, px, 2);
-		add_text(i, "Lua mods: " + (st.mods.empty() ? std::string("none") : st.mods), px, 3);
-		add_text(i, st.rollback ? "Netcode: rollback (the delay is the input lag; the rest is hidden)" : "Netcode: lockstep", px, 3);
-		i.push_back(header("TELL THE OTHERS"));
-		i.push_back(label("Code: " + (st.code.empty() ? std::string("none") : st.code)));
-		add_text(i, st.code_note, px, 3);
-		add_long_code(i, st.code_long);
-		add_text(i, "Same network: " + joined(st.local_ips, "not known") + ", port " + std::to_string(st.port), px, 3);
+		const int id = p.focus >= 0 && p.focus < int(p.items.size()) ? p.items[size_t(p.focus)].id : 0;
+		p.items = std::move(now);
+		for (size_t k = 0; id && k < p.items.size(); k++) if (p.items[k].id == id) p.focus = int(k);
+	};
+	const int next = st.game >= 0 && st.game < int(st.games.size()) ? st.game : -1;
+	if (st.me < 0)
+	{
+		who.title = "Connection";
+		w.push_back(row("Host", st.address));
+		w.push_back(row("UDP port", std::to_string(st.port)));
+		w.push_back(label("Waiting for an answer..."));
+		if (st.no_answer) add_text(w, "No answer yet. Send the host your code: " + (st.code.empty() ? std::string("(none found)") : st.code) + ". They choose Let a player in.", wpx, 4);
 	}
 	else
 	{
-		who.title = "Connection";
-		// once in, the rows are the report (N2.4); the address and port were typed
-		if (st.slot < 0 || st.links.empty())
+		who.title = "In the lobby: " + std::to_string(st.people()) + " of 8";
+		auto person = [&](int k)
 		{
-			w.push_back(row("Host", st.address));
-			w.push_back(row("UDP port", std::to_string(st.port)));
-		}
-		if (st.slot < 0)
-		{
-			w.push_back(label("Waiting for an answer..."));
-			if (st.no_answer) add_text(w, "No answer yet. Send the host your code: " + (st.code.empty() ? std::string("(none found)") : st.code) + ". They choose Let a player in.", int(s.panel_rect(0).w) - 30, 3);
-		}
-		else
-		{
-			w.push_back(row("You are", "player " + std::to_string(st.slot + 1)));
-			if (!st.connection.empty()) w.push_back(row("Your connection", st.connection));
-			if (st.links.empty()) w.push_back(row("Ping", std::to_string(st.ping) + " ms"));
-			for (auto &l : st.links) w.push_back(row(l.name, l.status));
-			if (st.links.empty()) w.push_back(row("Players", std::to_string(st.count)));
-			w.push_back(label(st.receiving ? "Receiving the game data..." : "Waiting for the host to start..."));
-		}
-		i.push_back(header("GAME"));
-		add_text(i, "The host picks the game. It starts here when the host starts it.", px, 4);
-		if (st.slot >= 0) add_text(i, "Lua mods (the host's): " + (st.mods.empty() ? std::string("none") : st.mods), px, 3);
-		i.push_back(header("YOUR CODE"));
-		i.push_back(label(st.code.empty() ? std::string("none") : st.code));
-		add_text(i, st.code_note, px, 3);
-		add_long_code(i, st.code_long);
-		i.push_back(header("YOUR CONTROLS"));
-		add_text(i, "The player 1 keys, or the first controller.", px, 3);
+			const auto &p = st.place[k];
+			std::string l = k < st.SEATS ? "P" + std::to_string(k + 1) + "  " : std::string();
+			std::string v = p.status;
+			if (k == st.me) v = p.host ? "you, host" : "you";
+			if (st.vote && p.on) v = p.vote >= 0 ? "voted" : "...";
+			if (k == st.picked) v = "moving";
+			return button(lb_place0 + k, l + (p.on ? p.name : std::string(k < st.SEATS ? "-" : "Wait and watch")), p.on ? v : k < st.SEATS ? "open" : "");
+		};
+		w.push_back(header("LEFT TEAM"));
+		w.push_back(person(0)); w.push_back(person(1));
+		w.push_back(header("RIGHT TEAM"));
+		w.push_back(person(2)); w.push_back(person(3));
+		w.push_back(header("WAITING"));
+		for (int k = st.SEATS; k < st.PLACES; k++) if (st.place[k].on) w.push_back(person(k));
+		if (st.me < st.SEATS || st.picked >= 0)
+			for (int k = st.SEATS; k < st.PLACES; k++) if (!st.place[k].on) { w.push_back(person(k)); break; }
+		if (st.inviting) w.push_back(label("Letting in " + std::to_string(st.inviting) + (st.inviting == 1 ? " player" : " players") + " by code..."));
 	}
-	who.items = w;
+	keep(who, w);
+
+	acts.title = "";
+	if (st.picked >= 0 && st.picked < st.PLACES)
+	{
+		acts.title = "Moving " + st.place[st.picked].name;
+		add_text(a, "Choose their new place above.", wpx, 3);
+		a.push_back(button(lb_put, "Leave them there"));
+		if (st.picked != st.me) a.push_back(button(lb_kick, "Remove from the lobby"));
+	}
+	else if (st.vote && st.me >= 0)
+	{
+		acts.title = "Vote: " + std::to_string(st.vote_left) + " s left";
+		for (size_t g = 0; g < st.games.size(); g++)
+		{
+			if (!st.games[g].missing.empty()) continue;
+			int n = 0;
+			for (auto &p : st.place) n += p.on && p.vote == int(g);
+			a.push_back(button(lb_vote0 + int(g), (st.my_vote == int(g) ? "* " : "") + st.games[g].title, n ? std::to_string(n) : ""));
+		}
+		if (st.host) a.push_back(button(lb_count, "Count now"));
+	}
+	else if (st.host)
+	{
+		std::vector<std::string> titles;
+		for (auto &g : st.games) titles.push_back(g.title);
+		if (titles.empty()) titles.push_back("none");
+		a = { button(lb_start, "Start the game"), picker(lb_game, "Game", titles, std::max(next, 0)), button(lb_vote, "Let everybody vote"), slider(lb_delay, "Delay", float(std::clamp(st.delay, 1, 10)), 1, 10, 1),
+		      toggle(lb_rollback, "Rollback", st.rollback), button(lb_copy, "Copy my code"), button(lb_invite, "Let a player in"), button(lb_leave, "Close the lobby") };
+		if (!st.code_long.empty()) a.insert(a.end() - 1, button(lb_backup, "Copy a backup code"));
+	}
+	else
+	{
+		a = { button(lb_copy, "Copy my code"), button(lb_leave, "Leave the lobby") };
+		if (!st.code_long.empty()) a.insert(a.end() - 1, button(lb_backup, "Copy a backup code"));
+	}
+	keep(acts, a);
+
+	info.title = st.me < 0 ? "Joining" : "Next game";
+	if (st.me >= 0)
+	{
+		if (next >= 0)
+		{
+			add_text(i, st.games[size_t(next)].title, px, 2);
+			if (!st.games[size_t(next)].missing.empty()) add_text(i, "No ROMs, so they wait: " + st.games[size_t(next)].missing, px, 5);
+		}
+		if (st.receiving) i.push_back(label("Receiving the game..."));
+		else if (st.game_on) add_text(i, "A game is running. You come in to watch in a moment; Start takes an open seat.", px, 6);
+		else if (!st.host) add_text(i, "The host starts it. Choose an open place to be that player.", px, 5);
+		else add_text(i, "Choose a place, or a person to move them.", px, 3);
+		add_text(i, std::string(st.host ? "Lua mods: " : "Lua mods (the host's): ") + (st.mods.empty() ? std::string("none") : st.mods), px, 5);
+		if (st.host) add_text(i, st.rollback ? "Netcode: rollback" : "Netcode: lockstep", px, 1);
+	}
+	i.push_back(header(st.host ? "TELL THE OTHERS" : "YOUR CODE"));
+	i.push_back(label(st.host ? "Code: " + (st.code.empty() ? std::string("none") : st.code) : st.code.empty() ? std::string("none") : st.code));
+	add_text(i, st.code_note, px, 6);
+	if (st.host) add_text(i, "Same network: " + joined(st.local_ips, "not known") + ", port " + std::to_string(st.port), px, 4);
+	if (st.me >= 0 && (!st.connection.empty() || !st.links.empty()))
+	{
+		i.push_back(header("CONNECTION"));
+		if (!st.connection.empty()) i.push_back(row("Yours", st.connection));
+		for (auto &l : st.links) { i.push_back(label(l.name)); add_text(i, "  " + l.status, px, 2); }
+	}
+	if (!st.host)
+	{
+		i.push_back(header("YOUR CONTROLS"));
+		add_text(i, "The player 1 keys, or the first controller, whichever player you are.", px, 3);
+	}
 	info.items = i;
 	s.fix_focus();
 }
@@ -1332,13 +1369,24 @@ screen make_pause(const pause_state &st)
 	game.r = { 0.0f, 0.0f, 0.5f, 1.0f };
 	game.items = { button(ps_resume, "Resume"), slider(ps_volume, "Volume", st.volume, 0, 1, 0.1f), button(ps_shot, "Screenshot"),
 	               header("SETTINGS"), button(ps_video, "Video and sound"), button(ps_controls, "Controls"), button(ps_help, "Help: the controls"),
-	               header(""), button(ps_quit, st.online ? "Leave the online game" : "Quit to the game list") };
+	               header(""), button(ps_quit, st.online ? "Leave the lobby" : "Quit to the game list") };
+	if (st.online && st.can_kick) game.items.insert(game.items.end() - 1, button(ps_lobby, "Back to the lobby"));
 	panel coins;
 	coins.title = "Insert a coin";
 	coins.r = { 0.52f, 0.0f, 0.48f, 0.22f };
 	coins.cols = 2;
 	for (int i = 0; i < 4; i++) coins.items.push_back(button(ps_coin0 + i, "Player " + std::to_string(i + 1)));
 	panel cab;
+	if (st.online)
+	{
+		// who is there takes the place of what only works offline
+		cab.title = st.can_kick ? "Players: pick to remove" : "Players";
+		cab.r = { 0.52f, 0.24f, 0.48f, 0.76f };
+		t.panels = { game, coins, cab };
+		s.tabs = { t };
+		update_pause(s, st);
+		return s;
+	}
 	cab.title = "Cabinet";
 	cab.r = { 0.52f, 0.24f, 0.48f, 0.76f };
 	cab.items = { button(ps_service, "Service credit"), toggle(ps_test, "TEST switch", st.test), button(ps_reset, "Reset the game") };
@@ -1382,6 +1430,25 @@ void update_pause(screen &s, const pause_state &st)
 		if (item *i = s.find(ps_state_load)) { i->disabled = in.empty(); i->value_text = in.empty() ? "empty" : in; }
 	}
 	panel &cab = s.tabs[0].panels[2];
+	if (st.online)
+	{
+		const int px = int(s.panel_rect(2).w) - 30;
+		const int id = cab.focus >= 0 && cab.focus < int(cab.items.size()) ? cab.items[size_t(cab.focus)].id : 0;
+		cab.items.clear();
+		for (auto &p : st.people)
+		{
+			const std::string l = (p.place < 4 ? "P" + std::to_string(p.place + 1) + "  " : std::string("Watching: ")) + p.name;
+			item b = st.can_kick && !p.me ? button(ps_person0 + p.place, l, p.status) : row(l, p.me ? "you" : p.status);
+			cab.items.push_back(b);
+		}
+		if (st.watching)
+			for (int k = 0; k < 4; k++) if (st.open_seats >> k & 1) cab.items.push_back(button(ps_seat0 + k, "Play as P" + std::to_string(k + 1)));
+		cab.items.push_back(label(""));
+		add_text(cab.items, "Online, the game goes on while this menu is open. Greyed: offline only.", px, 5);
+		for (size_t k = 0; id && k < cab.items.size(); k++) if (cab.items[k].id == id) cab.focus = int(k);
+		s.fix_focus();
+		return;
+	}
 	while (cab.items.size() > (states ? 7u : 3u)) cab.items.pop_back();
 	cab.items.push_back(label(""));
 	const int px = int(s.panel_rect(2).w) - 30;

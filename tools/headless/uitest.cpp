@@ -681,13 +681,14 @@ int main(int argc, char **argv)
 		result r = pk.handle(ev(act::confirm));
 		CHECK(r.what == result::activated && r.id == pk_game0 + 3, "picker: pressing a game reports it, playable or not");
 		for (int i = 0; i < 2; i++) pk.handle(ev(act::down));
-		CHECK(pk.cur_panel == 1 && pk.focused()->id == pk_settings && picker_game_index(pk, at) == 3 && pk.find(pk_online)->disabled,
-		      "picker: below the list is the menu; it remembers the game, and Online is off for a game without ROMs");
+		CHECK(pk.cur_panel == 1 && pk.focused()->id == pk_online && picker_game_index(pk, at) == 3,
+		      "picker: below the list is the menu; it remembers the game, and Online is there whichever game is highlighted: a lobby picks its own");
 		CHECK(pk.find(pk_mods)->value_text == "1 of 2 on", "picker: the menu shows how many Lua mods are on");
 		picker_state none = st;
 		for (auto &g : none.games) g.available = false;
 		screen first = make_picker(none);
 		std::string fr = side(first);
+		CHECK(first.find(pk_online)->disabled, "picker: Online is off while no game has ROMs");
 		CHECK(fr.find("NO GAMES FOUND") != std::string::npos && fr.find("Look for ROMs again") != std::string::npos && fr.find("C:/Us") != std::string::npos,
 		      "picker: with no game playable it says where the ROM sets go");
 		picker_state news = st;
@@ -958,7 +959,7 @@ int main(int argc, char **argv)
 		screen on = make_online(os);
 		walk(on, "Online");
 		CHECK(on.focused()->id == on_host && on.find(on_address)->value_text == "not set" && on.find(on_port)->value_text == "7845" && on.find(on_delay)->value == 4 &&
-		      on.find(on_join)->value_text == "no address yet" && on.tabs[0].panels[0].title == os.game && text_of(on, 0, 0).find("192.168.1.20, 100.84.12.7") != std::string::npos,
+		      on.find(on_join)->value_text == "no address yet" && on.tabs[0].panels[0].title == "Play online" && text_of(on, 0, 0).find("192.168.1.20, 100.84.12.7") != std::string::npos,
 		      "Online: host and join, the address, port and delay, and the local addresses to tell the others");
 		on.cur_panel = 0; on.tabs[0].panels[0].focus = 0;
 		for (int i = 0; i < 4; i++) on.handle(ev(act::down));
@@ -976,69 +977,83 @@ int main(int argc, char **argv)
 		      "Online: opening the port (UPnP) and finding a code (STUN) can be switched off; the help says the STUN server sees your IP address");
 		// the lobby
 		lobby_state ls;
-		ls.game = os.game; ls.local_ips = os.local_ips;
-		ls.players = { { "Player 1", "you (host)" } };
+		ls.local_ips = os.local_ips;
+		ls.games = { { "NBA JAM", "" }, { "NBA JAM Tournament Edition", "" }, { "NBA Hangtime", "" } };
+		ls.game = 1; ls.me = 0;
+		ls.place[0].on = ls.place[0].host = true; ls.place[0].name = "Rich";
 		screen lb = make_lobby(ls);
 		walk(lb, "Lobby (host)");
-		CHECK(lb.focused()->id == lb_start && lb.tabs[0].panels[0].title == "Players: 1 of 4" && text_of(lb, 0, 0).find("start alone") != std::string::npos &&
-		      text_of(lb, 0, 2).find("Code: none") != std::string::npos && text_of(lb, 0, 2).find("port 7845") != std::string::npos && lb.find(lb_invite) && lb.find(lb_copy),
-		      "Lobby: the host starts on Start, alone if nobody joined, and sees what to tell the others");
+		CHECK(lb.focused()->id == lb_start && lb.tabs[0].panels[0].title == "In the lobby: 1 of 8" && lb.find(lb_place0)->label == "P1  Rich" && lb.find(lb_place0 + 2)->value_text == "open" &&
+		      text_of(lb, 0, 2).find("Code: none") != std::string::npos && text_of(lb, 0, 2).find("port 7845") != std::string::npos && lb.find(lb_invite) && lb.find(lb_copy) && lb.find(lb_game)->choice == 1,
+		      "Lobby: the host starts on Start, sees the four seats, the next game and what to tell the others");
 		ls.code = "6BR0E-7C2YD"; ls.code_note = "Players join with this code."; ls.inviting = 1;
 		update_lobby(lb, ls);
 		CHECK(text_of(lb, 0, 2).find("Code: 6BR0E-7C2YD") != std::string::npos && text_of(lb, 0, 2).find("Players join with this code") != std::string::npos &&
 		      text_of(lb, 0, 0).find("Letting in 1 player by code") != std::string::npos, "Lobby: the host's code and how it was found; a player being let in by code is shown");
-		ls.code.clear(); ls.code_note.clear(); ls.inviting = 0;
-		ls.players.push_back({ "Player 2", "192.168.1.31  12 ms  ready" });
-		ls.players.push_back({ "Player 3", "192.168.1.40  30 ms" });
+		CHECK(!lb.find(lb_backup), "Lobby: no backup code to copy when there is none");
+		ls.code_long = "6BR0E-7C2YD-0000000-LONG";
+		update_lobby(lb, ls);
+		CHECK(lb.find(lb_backup) && text_of(lb, 0, 2).find("LONG") == std::string::npos, "Lobby: a code too long to type is only copied, never shown");
+		ls.inviting = 0;
+		auto put = [](lobby_state &l, int k, const char *name, const char *status) { l.place[k].on = true; l.place[k].name = name; l.place[k].status = status; };
+		put(ls, 2, "KingKong", "41 ms"); put(ls, 4, "Dana", "30 ms"); put(ls, 5, "A name far long", "120 ms");
+		ls.games[1].missing = "Dana";
 		ls.delay = 6;
 		update_lobby(lb, ls);
-		CHECK(lb.tabs[0].panels[0].title == "Players: 3 of 4" && lb.find(lb_delay)->value == 6 && text_of(lb, 0, 0).find("Player 2   192.168.1.31  12 ms  ready") != std::string::npos && lb.focused()->id == lb_start,
-		      "Lobby: players who join are listed with their ping; focus stays where it was");
+		CHECK(lb.tabs[0].panels[0].title == "In the lobby: 4 of 8" && lb.find(lb_delay)->value == 6 && lb.find(lb_place0 + 2)->label == "P3  KingKong" && lb.find(lb_place0 + 2)->value_text == "41 ms" &&
+		      lb.find(lb_place0 + 4)->label == "Dana" && lb.find(lb_place0 + 6)->label == "Wait and watch" && lb.focused()->id == lb_start && text_of(lb, 0, 2).find("so they wait: Dana") != std::string::npos,
+		      "Lobby: who joins is in a place with the ping, who has no ROMs for the next game is named; focus stays where it was");
+		ls.picked = 2;
+		update_lobby(lb, ls);
+		CHECK(lb.tabs[0].panels[1].title == "Moving KingKong" && lb.find(lb_kick) && lb.find(lb_put) && !lb.find(lb_start) && lb.find(lb_place0 + 2)->value_text == "moving", "Lobby: the host picks somebody up to move or remove them");
+		canvas cpick(screen::kW, screen::kH);
+		lb.draw(cpick, th, device::xbox, 0);
+		write_png(out, "lobby_move.png", cpick);
+		ls.picked = -1; ls.vote = true; ls.vote_left = 23; ls.my_vote = 2; ls.place[0].vote = 2; ls.place[2].vote = 2; ls.place[4].vote = 0;
+		update_lobby(lb, ls);
+		CHECK(lb.tabs[0].panels[1].title == "Vote: 23 s left" && lb.find(lb_vote0) && !lb.find(lb_vote0 + 1) && lb.find(lb_vote0 + 2)->value_text == "2" && lb.find(lb_vote0 + 2)->label == "* NBA Hangtime" && lb.find(lb_count),
+		      "Lobby: a vote lists the games everybody has, with the votes and one's own");
+		canvas cvote(screen::kW, screen::kH);
+		lb.draw(cvote, th, device::xbox, 0);
+		write_png(out, "lobby_vote.png", cvote);
+		ls.vote = false;
 		lobby_state lj;
-		lj.host = false; lj.address = "203.0.113.9";
+		lj.host = false; lj.address = "203.0.113.9"; lj.games = ls.games; lj.game = 1;
 		screen jn = make_lobby(lj);
 		walk(jn, "Lobby (joining)");
 		bool waiting = text_of(jn, 0, 0).find("Waiting for an answer") != std::string::npos && jn.find(lb_leave) && jn.find(lb_copy) && !jn.find(lb_start) && !jn.find(lb_invite) &&
 		               text_of(jn, 0, 0).find("No answer yet") == std::string::npos;
 		lj.no_answer = true; lj.code = "6BR0E-7C2YD";
 		update_lobby(jn, lj);
-		CHECK(text_of(jn, 0, 0).find("No answer yet. Send the host your code: 6BR0E-7C2YD") != std::string::npos && text_of(jn, 0, 2).find("6BR0E-7C2YD") != std::string::npos,
+		CHECK(text_of(jn, 0, 0).find("No answer yet. Send the host your") != std::string::npos && text_of(jn, 0, 2).find("6BR0E-7C2YD") != std::string::npos,
 		      "Lobby: a player with no answer after a few seconds is told to send the host their code, and sees it");
 		lj.no_answer = false;
-		lj.slot = 2; lj.ping = 41; lj.count = 3;
+		for (int k = 0; k < 6; k++) lj.place[k] = ls.place[k];
+		lj.place[0].status = "host, 41 ms"; lj.me = 2;
 		update_lobby(jn, lj);
-		CHECK(waiting && text_of(jn, 0, 0).find("You are player 3") != std::string::npos && text_of(jn, 0, 0).find("41 ms") != std::string::npos && text_of(jn, 0, 0).find("Waiting for the host to start") != std::string::npos,
-		      "Lobby: a player who joins sees the answer arrive, which player they are and the ping; only the host can start");
+		CHECK(waiting && jn.find(lb_place0 + 2)->value_text == "you" && jn.find(lb_place0)->value_text == "host, 41 ms" && !jn.find(lb_start) && !jn.find(lb_game) && text_of(jn, 0, 2).find("The host starts it") != std::string::npos,
+		      "Lobby: a player who joins sees who is where and which player they are; only the host can start");
+		walk(jn, "Lobby (joined)");
 		// N2.4: the connection report
 		ls.connection = "moderate";
 		lj.connection = "strict";
-		lj.links = { { "Host", "41 ms, jitter 3, relayed" }, { "Player 2", "60 ms, jitter 5, via host" } };
+		lj.links = { { "Rich (Windows)", "41 ms, jitter 3, relayed" }, { "Dana (Linux)", "60 ms, jitter 5, via host" } };
+		ls.links = { { "KingKong (Windows)", "41 ms, jitter 3, direct" }, { "Dana (Linux)", "30 ms, jitter 1, via KingKong" } };
+		ls.mods = lj.mods = "Quarter length, Net RAM test";
 		update_lobby(lb, ls);
 		update_lobby(jn, lj);
-		CHECK(text_of(lb, 0, 0).find("Your connection") != std::string::npos && text_of(lb, 0, 0).find("moderate") != std::string::npos &&
-		      text_of(jn, 0, 0).find("strict") != std::string::npos && text_of(jn, 0, 0).find("41 ms, jitter 3, relayed") != std::string::npos &&
-		      text_of(jn, 0, 0).find("via host") != std::string::npos,
-		      "Lobby: each side sees its connection type; a player sees ping, jitter and the path to the host and to each other player (N2.4)");
+		CHECK(text_of(lb, 0, 2).find("moderate") != std::string::npos && text_of(jn, 0, 2).find("strict") != std::string::npos && text_of(jn, 0, 2).find("jitter 3, relayed") != std::string::npos &&
+		      text_of(jn, 0, 2).find("via host") != std::string::npos,
+		      "Lobby: each side sees its connection type; ping, jitter and the path to everybody else (N2.4)");
+		CHECK(text_of(lb, 0, 2).find("Lua mods: Quarter") != std::string::npos && text_of(jn, 0, 2).find("Lua mods (the host's): Quarter") != std::string::npos,
+		      "Lobby: the host's Lua mods are listed for the host and for the players (roadmap 1.7)");
 		{
-			// the report as nattest measured it (restricted host, symmetric player, 20 + 30 ms)
-			lobby_state h2 = ls, p2 = lj;
-			h2.players = { { "Player 1", "you (host)" }, { "Player 2", "55 ms, jitter 0, direct, ready" }, { "Player 3", "62 ms, jitter 7, via P2" } };
-			p2.links = { { "Host", "55 ms, jitter 0, direct" }, { "Player 3", "117 ms, jitter 7, via host" } };
-			p2.slot = 1;
-			screen hs = make_lobby(h2), ps = make_lobby(p2);
 			canvas c1(screen::kW, screen::kH), c2(screen::kW, screen::kH);
-			hs.draw(c1, th, device::xbox, 0);
-			ps.draw(c2, th, device::xbox, 0);
+			lb.draw(c1, th, device::xbox, 0);
+			jn.draw(c2, th, device::xbox, 0);
 			write_png(out, "lobby_report_host.png", c1);
 			write_png(out, "lobby_report_player.png", c2);
 		}
-		ls.mods = "Quarter length, Net RAM test";
-		update_lobby(lb, ls);
-		lj.mods = ls.mods;
-		update_lobby(jn, lj);
-		CHECK(text_of(lb, 0, 2).find("Lua mods: Quarter length, Net RAM test") != std::string::npos &&
-		      text_of(jn, 0, 2).find("Lua mods (the host's): Quarter length, Net RAM test") != std::string::npos,
-		      "Lobby: the host's Lua mods are listed for the host and for the players (roadmap 1.7)");
 
 		// About and help
 		about_state as;
@@ -1272,11 +1287,28 @@ int main(int argc, char **argv)
 		screen on = make_pause(po);
 		walk(on, "Pause menu (online)");
 		bool greyed = true;
-		for (int id : { (int)ps_reset, (int)ps_test, (int)ps_service, (int)ps_video, (int)ps_controls, (int)ps_help, ps_coin0 + 1, ps_coin0 + 2, ps_coin0 + 3 }) greyed = greyed && on.find(id)->disabled;
+		for (int id : { (int)ps_video, (int)ps_controls, (int)ps_help, ps_coin0 + 1, ps_coin0 + 2, ps_coin0 + 3 }) greyed = greyed && on.find(id)->disabled;
 		bool open = true;
 		for (int id : { (int)ps_resume, (int)ps_volume, (int)ps_shot, (int)ps_quit, (int)ps_coin0 }) open = open && !on.find(id)->disabled;
-		CHECK(greyed && open && on.find(ps_quit)->label == "Leave the online game" && on.find(ps_coin0)->label == "You" && on.tabs[0].panels[0].title == "Online game: still running",
-		      "Pause menu online: reset, TEST switch, mods, the full settings and the others' coins are greyed; resume, volume, screenshot, your coin and leave are not");
+		CHECK(greyed && open && on.find(ps_quit)->label == "Leave the lobby" && !on.find(ps_reset) && !on.find(ps_test) && !on.find(ps_service) && !on.find(ps_lobby) && on.find(ps_coin0)->label == "You" && on.tabs[0].panels[0].title == "Online game: still running",
+		      "Pause menu online: reset, TEST switch and service are not there, the full settings and the others' coins are greyed; resume, volume, screenshot, your coin and leave are not");
+		{
+			pause_state h = po;
+			h.can_kick = true;
+			h.people = { { 0, "Rich", "", true }, { 2, "KingKong", "41 ms", false }, { 4, "Dana", "30 ms", false } };
+			screen hp = make_pause(h);
+			walk(hp, "Pause menu (online, host)");
+			pause_state w = po;
+			w.watching = true; w.open_seats = 0b1010; w.people = h.people;
+			screen wp = make_pause(w);
+			CHECK(hp.find(ps_lobby) && hp.find(ps_person0 + 2) && hp.find(ps_person0 + 4) && !hp.find(ps_person0) && !hp.find(ps_seat0 + 1) && !wp.find(ps_person0 + 2) && !wp.find(ps_lobby) &&
+			      wp.find(ps_seat0 + 1) && wp.find(ps_seat0 + 3) && !wp.find(ps_seat0), "Pause menu online: the host ends the game or removes somebody; who watches can take an open seat");
+			canvas c1(screen::kW, screen::kH), c2(screen::kW, screen::kH);
+			hp.draw(c1, th, device::xbox, 0);
+			wp.draw(c2, th, device::xbox, 0);
+			write_png(out, "pause_online_host.png", c1);
+			write_png(out, "pause_online_watch.png", c2);
+		}
 		// N1.4: save states only when they are on, and never online
 		{
 			pause_state s0 = ps;

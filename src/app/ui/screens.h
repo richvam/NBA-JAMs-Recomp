@@ -178,28 +178,40 @@ void update_online(screen &s, const online_state &st);
 struct lobby_state
 {
 	bool host = true;
-	std::string game;
+	static constexpr int PLACES = 12, SEATS = 4;      // places 0..3 are the players 1..4, the others wait and watch
+	struct person
+	{
+		bool on = false, host = false, in_game = false;
+		std::string name, status;            // status: the ping, or "host"
+		int vote = -1;                       // the game it voted for, an index into games
+	};
+	person place[PLACES];
+	int me = -1, picked = -1;            // me: our place, -1 until the host answers; picked: whom the host is moving
+	struct game { std::string title, missing; };       // missing: who has no ROMs for it, "" nobody
+	std::vector<game> games;
+	int game = 0;                        // the next one, an index into games
+	bool vote = false, game_on = false;  // everybody chooses; a game is running (we wait)
+	int vote_left = 0, my_vote = -1;
 	std::vector<std::string> local_ips;
 	int port = 7845, delay = 4;
 	bool rollback = false;               // N9.2: the host's choice of netcode for this table
-	struct player { std::string name, status; };
-	std::vector<player> players;         // host: one per player, the host first
 	std::string address;                 // joining: the host's address
-	int slot = -1, ping = 0, count = 0;  // joining: slot -1 until the host answers
 	bool receiving = false;              // joining: the game data is coming
 	// N2: this computer's connection code, as the internet sees it, and how it was found
 	std::string code, code_note;
-	std::string code_long;                // IPv4 and IPv6 together, when both exist: for when the short code does not connect
+	std::string code_long;                // a backup for when the short code does not connect (with IPv6, or through a player): too long to show, only copied
 	int inviting = 0;                    // host: players being let in by their code
 	bool no_answer = false;              // joining: no answer for a few seconds
 	std::string mods;                    // the Lua mods the host runs (roadmap 1.7), "none"
-	// N2.4: this computer's connection type (open, moderate, strict), and for a player one
-	// line per opponent: ping, jitter and whether the path is direct or relayed
+	// N2.4: this computer's connection type (open, moderate, strict), and one line per
+	// other person: ping, jitter and whether the path is direct or relayed
 	std::string connection;
-	std::vector<player> links;
+	struct link { std::string name, status; };
+	std::vector<link> links;
+	int people() const { int n = 0; for (auto &p : place) n += p.on; return n; }
 };
 
-enum lobby_id { lb_start = 1, lb_delay, lb_leave, lb_invite, lb_copy, lb_rollback };
+enum lobby_id { lb_start = 1, lb_delay, lb_leave, lb_invite, lb_copy, lb_rollback, lb_game, lb_vote, lb_count, lb_kick, lb_put, lb_backup, lb_place0 = 20, lb_vote0 = 40 };
 
 screen make_lobby(const lobby_state &st);
 void update_lobby(screen &s, const lobby_state &st);
@@ -338,6 +350,12 @@ struct pause_state
 	bool test = false;                   // the cabinet's TEST switch
 	int coins[4] = { 0, 0, 0, 0 };       // coins waiting to go in when the game resumes
 	int service = 0;
+	// online: who is at the table (places 1..4 are the seats). can_kick: this is the host;
+	// watching: an open seat can be taken
+	struct person { int place = 0; std::string name, status; bool me = false; };
+	std::vector<person> people;
+	bool can_kick = false, watching = false;
+	int open_seats = 0;                  // a bit each
 	// save states (roadmap N1.4): shown only when they are on in the settings and the game
 	// is offline; slots[n] says what is in slot n ("" when it is empty)
 	bool states = false;
@@ -346,7 +364,7 @@ struct pause_state
 };
 
 enum pause_id { ps_resume = 1, ps_volume, ps_shot, ps_video, ps_controls, ps_mods, ps_help, ps_quit, ps_coin0 = 20, ps_service = 30, ps_test, ps_reset,
-                ps_slot = 40, ps_state_save, ps_state_load };
+                ps_slot = 40, ps_state_save, ps_state_load, ps_lobby = 50, ps_leave, ps_names, ps_seat0 = 60, ps_person0 = 70 };
 
 screen make_pause(const pause_state &st);
 void update_pause(screen &s, const pause_state &st);

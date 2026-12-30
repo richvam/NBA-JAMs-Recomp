@@ -364,6 +364,22 @@ and special combos do nothing there.
 
 Good to know:
 
+* **The lobby** comes first and stays from one game to the next. Up to 8 people can be in it:
+  four play, the others wait and watch.
+  * Choose an open place to be that player: P1 and P2 are the left team, P3 and P4 the right.
+    First come, first served; the host can choose a person and then their new place. Places
+    can change between games.
+  * The host picks the next game, or **Let everybody vote** (30 seconds, among the games
+    everybody has the ROMs for). Whoever has no ROMs for a game waits in the lobby.
+  * **Back to the lobby** in the host's pause menu ends the game for everybody and keeps the lobby.
+* **Come in at any time with the code**, also while a game runs: the game stops for a moment
+  for everybody, you watch, and **Start** takes an open seat (one nobody plays, even when the
+  computer has it), as at a cabinet. When all four are taken you watch.
+* A code is 7 letters, like `ABC-DEFG`, when the host's port is the usual one (7845), and 10
+  when the router uses another. If it does not connect, the host sends the one from **Copy a
+  backup code** (long, to be pasted).
+* Whoever has the code gets in without being asked for. The host removes somebody in the
+  lobby (choose the person) or in the pause menu; they cannot come back to that lobby.
 * The first time you host or join, you choose a nickname (up to 16 characters): it is what the
   others see. It is kept; change it with **Nickname** on the Online screen.
 * Everybody plays with their own player 1 keys or first controller.
@@ -385,11 +401,10 @@ Good to know:
   the game goes on without that player after 10 seconds. On Android, switching to another app leaves the online game,
   so the others are not left waiting.
 * When a player leaves, the others play on; the leaver's player stays on the court with nothing
-  pressed. When the host leaves, the next player becomes the host. Nobody can come back into, or
-  join, a game that has started.
+  pressed, until somebody takes the seat. When the host leaves, the next player becomes the host.
 * Players 1 and 2 are one team, players 3 and 4 the other. For two players against each other on
   Hangtime, the host turns off "Four players" (Settings, Game) before starting.
-* If "DESYNC" appears, leave (pause menu, "Leave the online game") and host the game again.
+* If "DESYNC" appears, the host chooses **Back to the lobby** in the pause menu and starts the game again.
 * Lua mods: the host's mods run on every computer, with the host's options, whatever each
   player has switched on (their own settings come back afterwards). The lobby lists them.
   Every player needs the same mod files; if one differs or is missing, that player is told

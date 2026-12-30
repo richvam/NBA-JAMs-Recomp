@@ -228,9 +228,12 @@ static int real_roms(const std::string &base, const std::string &out)
 		os.address = "192.168.1.20"; os.local_ips = { "192.168.1.31" }; os.recent = { "192.168.1.20", "100.84.12.7" };
 		lobby_state lh;
 		lh.local_ips = os.local_ips;
-		lh.players = { { "Player 1", "you (host)" }, { "Player 2", "192.168.1.20  12 ms  ready" } };
-		lobby_state lj;
-		lj.host = false; lj.address = "192.168.1.31"; lj.slot = 1; lj.ping = 12; lj.count = 2;
+		for (const game_info &g : game_list()) lh.games.push_back({ g.title, "" });
+		lh.me = 0;
+		lh.place[0].on = lh.place[0].host = true; lh.place[0].name = "Player 1"; lh.place[0].status = "host";
+		lh.place[2].on = true; lh.place[2].name = "Player 2"; lh.place[2].status = "12 ms";
+		lobby_state lj = lh;
+		lj.host = false; lj.address = "192.168.1.31"; lj.me = 2;
 		about_state as;
 		as.version = "test"; as.build = "test"; as.data_dir = base; as.player = 0; as.profile = "Default"; as.pad = "Xbox Wireless Controller";
 		for (int i = 0; i < 13; i++) as.controls.push_back({ an[i], i < 9 ? ak[i] : "", ab[i] });
@@ -244,7 +247,8 @@ static int real_roms(const std::string &base, const std::string &out)
 			roms r;
 			art_set set = cat.art_roms(g, r) ? read(r) : art_set();
 			theme t = make_theme(load_theme_spec(theme_id_for_game(g.id), ""), &set);
-			os.game = lh.game = g.title;
+			os.game = g.title;
+			lh.game = lj.game = int(gi);
 			as.game = g.title;
 			pause_state ps;
 			ps.game = g.title;
