@@ -6,6 +6,8 @@
 //   widescreen  true widescreen (more court, not a stretched picture) in play on the games
 //               that draw it (T.E., Hangtime, Maximum Hangtime: W3, W4); fixed screens and the other
 //               games: 4:3 centred
+//   full_court  the whole court at once in play, from a camera that stands still (wide_view);
+//               its shape is kept, so on most screens there are bars above and below it
 //   stretch     the picture is stretched to the whole window, whatever its shape
 // The target shape always comes from the window, never from a fixed list of ratios.
 //
@@ -16,7 +18,7 @@
 //   smooth      the same rectangle, plain bilinear filtering
 #pragma once
 
-enum class view_shape { original, widescreen, stretch };
+enum class view_shape { original, widescreen, stretch, full_court };
 enum class view_scaling { integer, fit, smooth };
 
 struct view_rect
@@ -41,7 +43,7 @@ view_rect menu_view(int win_w, int win_h, int menu_w, int menu_h, bool tv_margin
 
 const char *view_shape_name(view_shape s);       // for messages and the settings file
 const char *view_scaling_name(view_scaling s);
-const char *view_shape_id(view_shape s);         // "original", "widescreen", "stretch"
+const char *view_shape_id(view_shape s);         // "original", "widescreen", "stretch", "fullcourt"
 const char *view_scaling_id(view_scaling s);     // "integer", "fit", "smooth"
 bool view_shape_from_id(const char *id, view_shape &out);
 bool view_scaling_from_id(const char *id, view_scaling &out);

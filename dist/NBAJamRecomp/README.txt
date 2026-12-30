@@ -85,7 +85,7 @@ CONTROLS
   F4   picture: Sharp -> Smooth -> Scanlines -> CRT -> Curved CRT
   F5   scaling: Fit -> Smooth -> Integer
   F6   scanline strength
-  F7   shape: Original 4:3 -> Widescreen -> Stretch
+  F7   shape: Original 4:3 -> Widescreen -> Full court -> Stretch
   F8   around the 4:3 picture on a wide screen: black -> blurred picture -> overlays
   F10  frame times: frame rate, frame time and a graph (Settings, Video too)
   F11  fullscreen (or Alt+Enter; on a Mac also Ctrl+Cmd+F or Cmd+Return)
@@ -122,6 +122,10 @@ VIDEO (shaders)
                  the program tells you when they are large
   Shape (F7):
     Original 4:3 as the arcade monitor showed it
+    Full court   all five games: during play you see the whole court at once,
+                 both baskets, with a camera that stands still. True shape
+                 (bars above and below) or stretched to the full height:
+                 Settings, Video, Full court height.
     Widescreen   all five games: during play you see more of the court, as
                  wide as your window, nothing stretched: 16:9, 21:9 and wider
                  up to 1000 game columns (2.5 times the 400 of the arcade; a

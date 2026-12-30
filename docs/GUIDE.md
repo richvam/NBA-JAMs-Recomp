@@ -123,7 +123,7 @@ The keyboard also has shortcuts for what is in those menus:
 | F4 | picture: sharp, smooth, scanlines, CRT, curved CRT |
 | F5 | scaling: Fit (fills the height, crisp pixels), Smooth (the same, filtered), Integer (whole-number size, may leave borders) |
 | F6 | scanline strength |
-| F7 | shape: Original 4:3, Widescreen, or Stretch (fills the window, distorts the picture). Widescreen is true widescreen on all five games: during play you see more of the court, as wide as the window, nothing stretched; fixed screens stay 4:3, and the players' names and turbo bars spread out to the sides. It needs the game's symbol file in `mods/sym` (included); without it F7 skips Widescreen. |
+| F7 | shape: Original 4:3, Widescreen, Full court (the whole court at once), or Stretch (fills the window, distorts the picture). Widescreen is true widescreen on all five games: during play you see more of the court, as wide as the window, nothing stretched; fixed screens stay 4:3, and the players' names and turbo bars spread out to the sides. It needs the game's symbol file in `mods/sym` (included); without it F7 skips Widescreen. |
 | F8 | around the 4:3 picture on a wider screen: black, the picture blurred and dimmed, then each overlay in the `overlays` folder (see [Overlays](#overlays-and-borders)) |
 | F9 | quick save in the current slot while playing offline; Shift+F9 loads it, Ctrl+F9 changes the slot (1 to 3) |
 | Controller: hold Back, click the left stick (L3) to save, the right stick (R3) to load | the same quick save and load; Settings, Program, "Quick save on a controller" turns it off or switches it to Back + right stick left / right (`quick_save_pad` in the ini) |
@@ -254,6 +254,12 @@ Press F7 until it says "Widescreen" (or choose it in Settings, Video, Shape). Du
 | 32:9 | 5120x1440 | 1000 columns (the widest), thin sides |
 
 Menus, team select, halftime, the final stats and other fixed screens stay 4:3. The players' names and turbo bars move out towards the sides; popups and messages stay in the middle. At the ends of the court the wide view stops short of the game's own camera, because the arena art ends there. "Widest view" in Settings, Video (Window, 16:9 or 21:9; `max_view_width` in the ini) limits how wide it gets. If your graphics card cannot draw the chosen look (F4) fast enough, the program switches to a cheaper one by itself and says so; `frame_time_log=1` in the ini writes the timings to `frame_times.log`.
+
+### Full court
+
+Press F7 until it says "Full court" (or choose it in Settings, Video, Shape). During play you see the whole court, both baskets included, from a camera that stands still at mid-court. It works in all five games, and online it changes nothing for the others. Fixed screens stay 4:3, as in Widescreen.
+
+The whole court is 1020 game columns wide in NBA JAM, T.E. and SE and 1148 in the two Hangtime games, against 400 on the arcade screen. In its true shape it fills the width of a 16:9 screen and a little over half its height, so the players are small. "Full court height" in Settings, Video (`full_court_height` in the ini) chooses between **True shape** and **Stretched**, which uses the whole height of the window but makes everybody look tall and thin. With F8 on "blurred picture" the bars are filled. The arrows that point to a player off the screen are left out, since nobody is.
 
 ### Frame rate
 

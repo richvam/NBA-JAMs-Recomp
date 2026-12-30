@@ -46,7 +46,7 @@ static const int kSizes[][2] = {
 	{ 1024, 768 }, { 1280, 720 }, { 1280, 800 }, { 1920, 1080 }, { 1920, 1200 }, { 2560, 1080 },
 	{ 2560, 1440 }, { 2560, 1600 }, { 3440, 1440 }, { 3840, 1600 }, { 3840, 2160 }, { 5120, 1440 },
 };
-static const view_shape kShapes[] = { view_shape::original, view_shape::widescreen, view_shape::stretch };
+static const view_shape kShapes[] = { view_shape::original, view_shape::widescreen, view_shape::stretch, view_shape::full_court };
 static const view_scaling kScalings[] = { view_scaling::integer, view_scaling::fit, view_scaling::smooth };
 
 static int g_fail = 0, g_run = 0;
@@ -153,8 +153,14 @@ static int rects()
 	check(wide.h == 1080 && wide.w >= 1915, "true widescreen: 533 columns fill 16:9");
 	check(compute_view(1920, 1080, 533, kH, view_shape::original, view_scaling::fit, true).w == 1440, "the same game in Original stays 4:3");
 	// settings
+	// the whole court, 1020 columns: its own shape, as wide as the window; fixed screens stay 4:3
+	view_rect full = compute_view(1920, 1080, 1020, kH, view_shape::full_court, view_scaling::fit, true);
+	check(full.w == 1920 && full.h == 565 && full.y == (1080 - 565) / 2, "full court keeps its shape on a 16:9 window, with bars above and below");
+	check(compute_view(1920, 1080, kW, kH, view_shape::full_court, view_scaling::fit).w == 1440, "fixed screens are 4:3 in full court");
+
 	view_shape s; view_scaling c;
 	check(view_shape_from_id("widescreen", s) && s == view_shape::widescreen && !view_shape_from_id("16:9", s), "shape ids");
+	check(view_shape_from_id("fullcourt", s) && s == view_shape::full_court && !strcmp(view_shape_id(s), "fullcourt"), "the full court's id");
 	check(view_scaling_from_id("fit", c) && c == view_scaling::fit && !view_scaling_from_id("", c), "scaling ids");
 	check(view_shape_from_old_aspect(0) == view_shape::original && view_shape_from_old_aspect(1) == view_shape::stretch &&
 	      view_shape_from_old_aspect(2) == view_shape::stretch && view_shape_from_old_aspect(3) == view_shape::stretch, "old aspect= values map to the nearest new shape");
