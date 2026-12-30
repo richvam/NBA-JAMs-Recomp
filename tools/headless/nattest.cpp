@@ -1012,7 +1012,7 @@ int main(int argc, char **argv)
 					for (char x : std::string("0123456789ABCDEFGHJKMNPQRSTVWXYZ")) { std::string t = c; if (t[i] == '-' || t[i] == x) continue; t[i] = x; wrong += net_code_parse(t, b); }
 			}
 			CHECK(sh && net_code({ ip4(203, 0, 113, 7), 7846 }).size() == 11, "codes: on the usual port 7 letters are enough (ABC-DEFG), on another it takes 10");
-			CHECK(wrong < 3 * 7 * 31 / 5, "codes: most single typing mistakes in a short code are noticed (" + std::to_string(3 * 7 * 31 - wrong) + " of " + std::to_string(3 * 7 * 31) + ")");
+			CHECK(wrong < 3 * 7 * 31 / 5, ("codes: most single typing mistakes in a short code are noticed (" + std::to_string(3 * 7 * 31 - wrong) + " of " + std::to_string(3 * 7 * 31) + ")").c_str());
 			// the usual port, opened by hand in the router, when the code names another one
 			netplay h, g;
 			std::string err;
