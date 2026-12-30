@@ -33,9 +33,11 @@
 #include "panel.h"
 #include "lua_arena.h"
 #include "machine.h"
+#include "rom_art.h"
 #include <map>
 #include <memory>
 #include <string>
+#include <tuple>
 #include <vector>
 
 struct lua_State;
@@ -58,13 +60,14 @@ struct mod_option
 // touched. Drawn by draw_mod_overlay (mod_draw.h).
 struct mod_draw
 {
-	enum kind { text, rect, fill, line } type = text;
+	enum kind { text, rect, fill, line, image } type = text;
 	int x = 0, y = 0, x2 = 0, y2 = 0, scale = 1;   // rect/fill: x2, y2 are the width and height
 	u32 color = 0xffffffff;                        // 0xAARRGGBB
 	std::string s;
 	// a drawing on something in the arena (the depth arguments): how many pixels each end moves when
 	// the camera moves one. The wide view's camera is not always the game's (draw_mod_overlay)
 	float depth = 0, depth2 = 0;
+	std::shared_ptr<const rom_art::picture> pic;   // image: the picture, at the size it is drawn
 	int age = 0;                                   // nba.picture: only on a picture this many frames old; 0 = any
 };
 
@@ -260,6 +263,9 @@ private:
 	u32 m_seen[4] = {};      // each player's buttons this frame (nba.input)
 	int m_hold[4] = {};      // frames each player's buttons are still kept from the game (nba.hold)
 	std::vector<mod_draw> m_draw;
+	// nba.image: pictures read from the running game's ROMs, by header address and size; null = none there
+	using image_key = std::tuple<u32, int, int>;
+	std::map<image_key, std::shared_ptr<const rom_art::picture>> m_images;
 	int m_draw_age = 0;      // nba.picture, for the drawings that follow; 0 again before each on_frame
 	std::vector<panel_row> m_panel;
 	panel_box m_box;

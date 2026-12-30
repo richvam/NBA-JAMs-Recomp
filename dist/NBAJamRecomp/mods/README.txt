@@ -23,7 +23,7 @@ nothing in an online game (it says so in the log); all the others run online too
   codes_te.lua       T.E., SE                the cabinet codes, as options.
   cpu_difficulty.lua T.E., SE                the computer players' skill and catch-up.
   cpu_vs_cpu.lua     all five                whole games between computer teams. Not online.
-  fantasy_draft.lua  T.E., SE                a draft from every team; ladder, slots. Not online.
+  fantasy_draft.lua  T.E., SE                pick teams, then draft players (faces, ratings); ladder. Not online.
   fast_boot.lua      all five                skips the power-on tests.
   alley_oop.lua      NBA JAM, T.E., SE       a pass under the basket becomes a lob, caught and dunked (Hangtime style).
   spin_move.lua      NBA JAM, T.E., SE       double-tap turbo while running: Hangtime's spin move, with its frames (needs nbahangt.zip).
@@ -148,6 +148,14 @@ Buttons and drawing
                                of the court, and the drawing is moved by it. Without a depth
                                it stays where it is on the screen. A line has one for each
                                end (depth2 is depth1 when left out).
+  nba.image(x, y, header [, w, h])
+                               draws a picture of the running game's own ROMs (a face, a
+                               logo, a name) with its top left corner at x, y. header is the
+                               address of its image header in the program ROM, as the
+                               game's tables hold it (nba.rom_read16(header) is its width,
+                               the next word its height). With w and h it is drawn at that
+                               size. Returns true, or false when there is no picture there.
+                               See fantasy_draft.lua.
   nba.picture([age])           the picture is older than the memory on_frame reads: 2 frames,
                                or 1 in widescreen. The drawings after nba.picture(1) are
                                shown only on a picture 1 frame old, those after

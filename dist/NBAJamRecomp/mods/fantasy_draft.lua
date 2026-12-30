@@ -1,16 +1,23 @@
 -- fantasy_draft.lua - a draft of players in place of picking a team's pair (roadmap 6.F2, 6.F3).
 -- T.E. 4.0 and SE 5.02. Offline only for now.
 --
--- On the first team select of a game the players who have joined draft players, on the
--- overlay, with their own controls: up and down move (left and right a page), Shoot picks.
--- The order is a snake (1 2 3 4, then 4 3 2 1). Each player picks for himself and, if his
--- teammate has not joined, for the teammate's place too; a side with nobody on it keeps its
--- team's own players. Each pick has a timer; when it runs out the player under the cursor is
--- taken (or the next one that can be). While the draft is on the game does not see the
--- players' buttons (nba.hold), and the team select countdown is off (as no_select_timer.lua).
--- After the draft the players still choose the team they play as (its name, court and logo).
+-- On the first team select of a game each side first picks the team it plays as, as always (its
+-- name, court and logo). Then the players who have joined draft players, with their own controls,
+-- on a page of the overlay: every player of the pool with his face, and beside them the one under
+-- the cursor with his eight ratings. The stick moves, Turbo with up or down goes a page, Pass
+-- sorts (by team, name, all ratings together, or one of them) and Shoot picks. The order is a
+-- snake (1 2 3 4, then 4 3 2 1). Each player picks for himself and, if his teammate has not
+-- joined, for the teammate's place too; a side with nobody on it keeps its team's own players.
+-- Each pick has a timer (or none); when it runs out the player under the cursor is taken (or the
+-- next one that can be). The game waits on team select until the draft is over: team_selection
+-- goes on when exit_status is 0 (one bit for each side still choosing), so the script keeps a
+-- bit of its own set there. While the draft is on the game does not see the players' buttons
+-- (nba.hold), and the team select countdown is off (as no_select_timer.lua).
+-- The ratings are the game's own (player_attribs, the numbers under the names on team select),
+-- 0 to 10; the game has no picture of a 10 and shows it as 9. It shows none for the hidden
+-- players: theirs are worked out from the attribute table they play with, by the same scale.
 -- A drafted player takes the court through the game's name table player_names in the ROM: the
--- chosen team's first pair is made the drafted players (roadmap 6.F1: a player's ratings,
+-- chosen team's first pair (its second for the right side) is made the drafted players (roadmap 6.F1: a player's ratings,
 -- head, uniform and name calls all follow that entry); a hidden player through
 -- special_heads, as unlock_players.lua does. The table is put back after the game. A drafted
 -- game is kept out of the saved records ("Protect records").
@@ -47,10 +54,10 @@ local PLAYERS = nba.include("lib/draft_pool.lua")
 
 mod = {
   name = "Fantasy draft",
-  description = "Draft players from every team before the game, in snake order, with a pick timer.",
+  description = "Pick your team, then draft players from every team: faces, ratings, snake order, a pick timer.",
   games = { "nbajamte", "nbajamse" },
   options = {
-    { id = "timer", label = "Time for a pick", values = { 10, 20, 30, 60 }, labels = { "10 seconds", "20 seconds", "30 seconds", "60 seconds" }, default = 20 },
+    { id = "timer", label = "Time for a pick", values = { 10, 20, 30, 60, 0 }, labels = { "10 seconds", "20 seconds", "30 seconds", "60 seconds", "No limit" }, default = 20 },
     { id = "order", label = "Order", values = { 0, 1, 2 }, labels = { "Fixed", "Random", "Loser first" }, default = 0 },
     { id = "pool", label = "Pool", values = { 0, 1, 2 }, labels = { "Team rosters", "All players", "Everyone" }, default = 1 },
     { id = "twice", label = "Same player on both sides", type = "toggle", default = false },
@@ -63,17 +70,27 @@ mod = {
   },
 }
 
--- attribute table fields (PLYR.EQU), bits from the start of a player's table
--- (shooting is kept as about 1000 to 1150: shown divided by 10)
-local ATTR = { { "SHT", 0x30, 10 }, { "DNK", 0x40 }, { "BLK", 0x50 }, { "STL", 0x60 }, { "PAS", 0x140 }, { "POW", 0x150 } }
+-- the eight ratings in the order of player_attribs (SELECT2.ASM); at: the attribute table's field
+-- behind each (PLYR.EQU, bits from the start of a player's table)
+local ATTR = {
+  { "SPEED", at = 0x20, scale = { 4098, 4164, 4230, 4296, 4362, 4428, 4494, 4560, 4724, 4806, 4888 } },
+  { "3 PTS", at = 0x30, scale = { 860, 890, 920, 970, 1040, 1070, 1080, 1100, 1130, 1150, 1200 } },
+  { "DUNKS", at = 0x40 }, { "PASS", at = 0x140 }, { "POWER", at = 0x150 },
+  { "STEALS", at = 0x60 }, { "BLOCKS", at = 0x50 }, { "CLUTCH", at = 0x160 },
+}
 local PAT_SIZE = 368
-local ROWS = 12
+-- the page: a grid of faces and, right of it, the player under the cursor
+local COLS, ROWS = 5, 4
+local CELL_W, CELL_H, GRID_X, GRID_Y = 51, 47, 4, 27
+local CARD_X, CARD_W = 264, 132
+local HOLD_BIT = 0x100   -- the script's own bit of exit_status
 local HOLD = 60     -- frames after tip-off that special_heads is still written
 
-local gs, sel, q, pst, team, set, names, sort, atl, spec, sh, inm, sc, guard
-local POOL = {}      -- { kind = "r" (player list place) or "h" (hidden row), id, name, label }
+local gs, sel, q, pst, team, set, names, heads, sort, atl, shown, spec, sh, inm, sc, guard, exit
+local POOL = {}      -- { kind = "r" (player list place) or "h" (hidden row), id, name, label, from, r = 8 ratings, all, face, tag }
 local state = "idle" -- idle, wait, draft, done
-local wait, drafters, owner, order, turn, picks, taken, cursor, timer, prev, rep
+local settle, chosen, drafters, owner, order, turn, picks, taken, cursor, timer, prev, rep, sorted
+local VIEWS = {}             -- a way of sorting: { label, attr = which rating, [1..n] = POOL places from 0 }
 local patched = { {}, {} }   -- per side: ROM address -> original value
 local held_team = {}
 local after_tip, played = 0, false
@@ -116,40 +133,104 @@ local function countdown(off)
   countdown_is_off = off
 end
 
-local function entry(t, slot) return names + (t * 20) * 64 + slot * 32 end
+-- side s uses its team's pair s (from 0: the first or the second), so that two sides that play as
+-- the same team do not get each other's players
+local function entry(t, s, slot) return names + (t * 20 + s - 1) * 64 + slot * 32 end
+local function head_entry(t, s, slot) return heads + (t * 20 + s - 1) * 64 + slot * 32 end
+
+-- exit_status has no public name in the source: team1_cursor sets bit 0 of it when a player
+-- comes to choose (move @exit_status,a0 / ori 1,a0 / move a0,@exit_status / clr a0), and
+-- team2_cursor bit 1
+local function find_exit()
+  local function of(bit)
+    for _, a in ipairs(nba.rom_find({ 0x05A0, -1, -1, 0x0BA0, bit, 0, 0x0580, -1, -1, 0x5600 })) do
+      local v = nba.rom_read32(a + 16)
+      if v == nba.rom_read32(a + 7 * 16) and v >> 24 == 1 then return v end
+    end
+  end
+  local a = of(1)
+  return a and a == of(2) and a or nil
+end
+
+local function s16(v) return v >= 0x8000 and v - 0x10000 or v end
+
+-- a hidden player's rating from his attribute table: the nearest step of the game's own scale
+local function hidden_rating(row, a)
+  local v = s16(nba.rom_read16(spec + row * PAT_SIZE + a.at))
+  if not a.scale then return math.max(0, math.min(10, v)) end
+  local best = 1
+  for i, x in ipairs(a.scale) do if math.abs(x - v) < math.abs(a.scale[best] - v) then best = i end end
+  return best - 1
+end
 
 -- the pool for the Pool option
 local function make_pool()
   local pool = nba.option("pool")
-  local in_pairs = {}
-  if pool == 0 then
+  -- where the teams' pairs have each player: his face, and the first team that has him
+  local in_pairs, face, from = {}, {}, {}
+  for p = 0, 19 do
     for t = 0, 26 do
-      for p = 0, 5 do
-        for s = 0, 1 do in_pairs[nba.rom_read32(names + (t * 20 + p) * 64 + s * 32)] = true end
+      for s = 0, 1 do
+        local off = (t * 20 + p) * 64 + s * 32
+        local n = nba.rom_read32(names + off)
+        if n ~= 0 and not face[n] then face[n], from[n] = nba.rom_read32(heads + off), TEAMS[t + 1] end
+        if p <= 5 then in_pairs[n] = true end
       end
     end
   end
   for _, p in ipairs(PLAYERS) do
-    if pool ~= 0 or in_pairs[nba.rom_read32(sort + 32 * p.place)] then
-      POOL[#POOL + 1] = { kind = "r", id = p.place, name = p.name, label = p.label:gsub("_", " ") }
+    local n = nba.rom_read32(sort + 32 * p.place)
+    if pool ~= 0 or in_pairs[n] then
+      local e = { kind = "r", id = p.place, name = p.name, label = p.label:gsub("_", " "), from = from[n] or "", face = face[n], tag = n, r = {} }
+      for k = 1, #ATTR do e.r[k] = nba.rom_read16(shown + p.place * 128 + (k - 1) * 16) end
+      POOL[#POOL + 1] = e
     end
   end
   if pool == 2 and spec and sh then
+    local hf, hn = nba.sym("our_heads"), nba.sym("our_names")
     for n, name in ipairs(hidden.rows(nba.game)) do
-      POOL[#POOL + 1] = { kind = "h", id = n - 1, name = name, label = name:upper() }
+      local e = { kind = "h", id = n - 1, name = name, label = name:upper(), from = "HIDDEN PLAYER", r = {},
+        face = hf and nba.rom_read32(hf + 32 * (n - 1)), tag = hn and nba.rom_read32(hn + 32 * (n - 1)) }
+      for k, a in ipairs(ATTR) do e.r[k] = hidden_rating(n - 1, a) end
+      POOL[#POOL + 1] = e
     end
   end
+  for _, e in ipairs(POOL) do
+    e.all = 0
+    for _, v in ipairs(e.r) do e.all = e.all + v end
+  end
+end
+
+-- the ways of sorting: by team (the game's own list), by name, all ratings together, each rating
+local function make_views()
+  local function add(label, attr, before)
+    local v = { label = label, attr = attr }
+    for i = 1, #POOL do v[i] = i - 1 end
+    if before then
+      table.sort(v, function(a, b)
+        local x, y = before(POOL[a + 1]), before(POOL[b + 1])
+        if x ~= y then return x < y end
+        return a < b
+      end)
+    end
+    VIEWS[#VIEWS + 1] = v
+  end
+  add("TEAM")
+  add("NAME", nil, function(e) return e.name:match("(%S+)$"):upper() .. " " .. e.name:upper() end)
+  add("ALL RATINGS", 0, function(e) return -e.all end)
+  for k, a in ipairs(ATTR) do add(a[1], k, function(e) return -e.r[k] * 1000 - e.all end) end
 end
 
 function on_load()
   gs, sel, q, pst = nba.sym("GAMSTATE"), nba.sym("in_team_select"), nba.sym("gmqrtr"), nba.sym("PSTATUS")
   team = { nba.sym("team1"), nba.sym("team2") }
   set = { nba.sym("tm1set"), nba.sym("tm2set") }
-  names, sort, atl = nba.sym("player_names"), nba.sym("name_sort"), nba.sym("ATL_t")
+  names, heads, sort, atl = nba.sym("player_names"), nba.sym("player_heads"), nba.sym("name_sort"), nba.sym("ATL_t")
+  shown, exit = nba.sym("player_attribs"), find_exit()
   spec, sh, inm, sc = nba.sym("spechds_t"), nba.sym("special_heads"), nba.sym("inmatchup"), nba.sym("scores")
   guard = records.guard()
   if nba.netplay then gs = nil; nba.log("fantasy draft: not in an online game yet"); return end
-  if not (gs and sel and q and pst and team[2] and set[2] and names and sort and atl and inm) then
+  if not (gs and sel and q and pst and team[2] and set[2] and names and heads and sort and atl and shown and exit and inm) then
     gs = nil; nba.log("fantasy draft: not available on this game"); return
   end
   -- the player list must be the game's own name_sort, in order
@@ -162,6 +243,7 @@ function on_load()
   end
   if not gs then nba.log("fantasy draft: the player list does not match this game"); return end
   make_pool()
+  make_views()
   pdata = {}
   for k = 1, 4 do pdata[k] = nba.sym("player" .. k .. "_data") end
   local o = nba.rom_find({ 5, 7, 14, 26, 22, 15 })
@@ -175,12 +257,7 @@ function on_load()
   countdown(true)
 end
 
-local function s16(v) return v >= 0x8000 and v - 0x10000 or v end
-
-local function rating(e, off)
-  local base = e.kind == "r" and atl + e.id * PAT_SIZE or spec + e.id * PAT_SIZE
-  return s16(nba.read16(base + off))
-end
+local function side(k) return k <= 2 and 1 or 2 end
 
 local function patch(s, a, v)
   if patched[s][a] == nil then patched[s][a] = nba.rom_read32(a) end
@@ -191,8 +268,6 @@ local function restore(s)
   for a, v in pairs(patched[s]) do nba.rom_write32(a, v) end
   patched[s] = {}
 end
-
-local function side(k) return k <= 2 and 1 or 2 end
 
 -- can drafter d take pool entry i?
 local function can_take(d, i)
@@ -233,8 +308,7 @@ local function cpu_draft()
         local best, bv
         for i, e in ipairs(POOL) do
           if not used[i - 1] then
-            local v = 0
-            for _, a in ipairs(ATTR) do v = v + rating(e, a[2]) // (a[3] or 1) end
+            local v = e.all
             if not bv or v > bv then best, bv = i - 1, v end
           end
         end
@@ -345,34 +419,52 @@ local function begin()
     if r == 2 then for i = 1, #list // 2 do list[i], list[#list + 1 - i] = list[#list + 1 - i], list[i] end end
     for _, d in ipairs(list) do if need[d] >= r then order[#order + 1] = d end end
   end
-  picks, taken, cursor, prev, rep = {}, {}, {}, {}, {}
-  for _, d in ipairs(drafters) do cursor[d], prev[d], rep[d] = 0, {}, 0 end
-  turn, timer = 1, nba.option("timer") * 60
+  picks, taken, cursor, prev, rep, sorted = {}, {}, {}, {}, {}, {}
+  -- the buttons already down (the Shoot that picked the team) do not count until let go
+  for _, d in ipairs(drafters) do cursor[d], prev[d], rep[d], sorted[d] = 0, nba.input(d), 0, 1 end
+  turn, timer = 1, math.floor(nba.option("timer")) * 60
   local s = {}
   for _, d in ipairs(order) do s[#s + 1] = tostring(d) end
   nba.log(string.format("fantasy draft: %d drafters, %d picks, order %s", #drafters, #order, table.concat(s, " ")))
   if #order == 0 then state = "done" else state = "draft" end
 end
 
-local function free_from(d, c)
-  for i = 0, #POOL - 1 do
-    local k = (c + i) % #POOL
+-- the pool place (from 0) under drafter d's cursor
+local function under(d) return VIEWS[sorted[d]][cursor[d] + 1] end
+
+-- the first player who can be taken from the cursor on
+local function free_from(d)
+  local v = VIEWS[sorted[d]]
+  for i = 0, #v - 1 do
+    local k = v[(cursor[d] + i) % #v + 1]
     if can_take(d, k) then return k end
+  end
+end
+
+-- the place on court drafter d picks for now: the first of his own still open
+local function open_place(d)
+  for _, k in ipairs({ d, d % 2 == 1 and d + 1 or d - 1 }) do
+    if owner[k] == d and not picks[k] then return k end
   end
 end
 
 local function pick(d, i)
   taken[i] = taken[i] or {}
   taken[i][#taken[i] + 1] = d
-  -- the first of the drafter's own places still open
-  local slot
-  for _, k in ipairs({ d, d % 2 == 1 and d + 1 or d - 1 }) do
-    if owner[k] == d and not picks[k] then slot = k; break end
-  end
+  local slot = open_place(d)
   picks[slot] = i
   nba.log(string.format("fantasy draft: pick %d, player %d takes %s for P%d", turn, d, POOL[i + 1].name, slot))
-  turn, timer = turn + 1, nba.option("timer") * 60
-  if turn > #order then finish() end
+  turn, timer = turn + 1, math.floor(nba.option("timer")) * 60
+  if turn > #order then finish(); return end
+  -- the next drafter: his buttons that are down already do not count either, and his cursor
+  -- goes on from a player who is taken now
+  local nx = order[turn]
+  prev[nx] = nba.input(nx)
+  local v = VIEWS[sorted[nx]]
+  for _ = 1, #v do
+    if can_take(nx, under(nx)) then break end
+    cursor[nx] = (cursor[nx] + 1) % #v
+  end
 end
 
 local function step(d)
@@ -380,44 +472,149 @@ local function step(d)
   local p = prev[d]
   local function down(b) return i[b] and not p[b] end
   local n = #POOL
-  local held = (i.up or i.down) and rep[d] + 1 or 0
+  local held = (i.up or i.down or i.left or i.right) and rep[d] + 1 or 0
   rep[d] = held
-  local auto = held > 20 and held % 4 == 0
-  if down("up") or (auto and i.up) then cursor[d] = (cursor[d] - 1) % n end
-  if down("down") or (auto and i.down) then cursor[d] = (cursor[d] + 1) % n end
-  if down("left") then cursor[d] = (cursor[d] - ROWS) % n end
-  if down("right") then cursor[d] = (cursor[d] + ROWS) % n end
+  local auto = held > 20 and held % 5 == 0
+  local c = cursor[d]
+  if down("left") or (auto and i.left) then c = (c - 1) % n end
+  if down("right") or (auto and i.right) then c = (c + 1) % n end
+  -- up and down: a row, or a page with Turbo; past an end the last (first) row, then round
+  local by = i.turbo and COLS * ROWS or COLS
+  if down("up") or (auto and i.up) then
+    if c - by >= 0 then c = c - by elseif c >= COLS then c = c % COLS else c = n - 1 end
+  end
+  if down("down") or (auto and i.down) then
+    if c + by < n then c = c + by elseif c // COLS < (n - 1) // COLS then c = n - 1 else c = c % COLS end
+  end
+  cursor[d] = c
+  if down("pass") then sorted[d] = sorted[d] % #VIEWS + 1; cursor[d] = 0 end
   prev[d] = i
-  if down("shoot") and can_take(d, cursor[d]) then pick(d, cursor[d]) end
+  if down("shoot") and can_take(d, under(d)) then pick(d, under(d)) end
+end
+
+-- a picture of the game at most w x h, in the middle of that box, standing on its lower edge
+local function picture(x, y, w, h, at)
+  if not at then return end
+  local pw, ph = nba.rom_read16(at), nba.rom_read16(at + 16)
+  if pw == 0 or ph == 0 then return end
+  local dw, dh = pw, ph
+  if dw > w then dw, dh = w, math.max(1, ph * w // pw) end
+  if dh > h then dw, dh = math.max(1, pw * h // ph), h end
+  nba.image(x + (w - dw) // 2, y + h - dh, at, dw, dh)
+end
+
+local COLOR = { 0x4080ff, 0x4080ff, 0xff5040, 0xff5040 }   -- the sides' colours on team select
+
+local function draw_cell(x, y, k, v, here)
+  local e = POOL[k + 1]
+  nba.rect(x, y, CELL_W - 2, CELL_H - 2, here and 0xff705810 or 0xff202848, true)
+  picture(x + 1, y + 1, CELL_W - 4, CELL_H - 12, e.face)
+  picture(x + 1, y + CELL_H - 10, CELL_W - 4, 7, e.tag)
+  if v.attr then nba.text(x + 1, y + 1, v.attr == 0 and e.all or e.r[v.attr], 0xffff80) end
+  if not can_take(order[turn], k) then nba.rect(x, y, CELL_W - 2, CELL_H - 2, 0xb0000000, true) end
+  for n, who in ipairs(taken[k] or {}) do nba.text(x + CELL_W - 19, y + 1 + 9 * (n - 1), "P" .. who, COLOR[who]) end
+  if here then nba.rect(x - 1, y - 1, CELL_W, CELL_H, 0xffff40) end
+end
+
+local function draw_card(e)
+  nba.rect(CARD_X, GRID_Y, CARD_W, 188, 0xff182040, true)
+  picture(CARD_X + 2, GRID_Y + 2, CARD_W - 4, 62, e.face)
+  local function mid(y, t, c) nba.text(CARD_X + (CARD_W - 8 * #t) // 2, y, t, c) end
+  local first, last = e.name:match("^(.-)%s*(%S+)$")
+  mid(GRID_Y + 67, first:upper():sub(1, 16), 0xffffff)
+  mid(GRID_Y + 76, last:upper():sub(1, 16), 0xffffff)
+  mid(GRID_Y + 86, e.from:upper():sub(1, 16), e.kind == "h" and 0xffc080 or 0x80c0ff)
+  for k, a in ipairs(ATTR) do
+    local y = GRID_Y + 98 + (k - 1) * 11
+    local v = e.r[k]
+    nba.text(CARD_X + 3, y, a[1], 0xc0c0c0)
+    nba.rect(CARD_X + 53, y + 1, 59, 6, 0xff000000, true)
+    local c = v >= 8 and 0xff40d040 or v >= 5 and 0xffe0c020 or 0xffe06030
+    for n = 1, v do nba.rect(CARD_X + 53 + (n - 1) * 6, y + 1, 5, 6, c, true) end
+    nba.text(CARD_X + (v >= 10 and 114 or 118), y, v, 0xffffff)
+  end
+end
+
+-- the four places on court, along the foot of the page
+local function draw_picks(y)
+  for k = 1, 4 do
+    local x = 4 + (k - 1) * 98
+    local now = order[turn] and open_place(order[turn]) == k
+    nba.rect(x, y, 96, 23, now and 0xff504010 or 0xff181818, true)
+    nba.text(x + 2, y + 8, "P" .. k, COLOR[k])
+    local e = picks[k] and POOL[picks[k] + 1]
+    if e then
+      picture(x + 19, y + 1, 26, 21, e.face)
+      picture(x + 46, y + 8, 48, 8, e.tag)
+    else
+      nba.text(x + 24, y + 8, now and "PICKING" or owner[k] and "..." or "CPU", now and 0xffff80 or 0x808080)
+    end
+  end
+end
+
+local function team_name(s)
+  local t = nba.read16(team[s])
+  return (TEAMS[t + 1] or ""):upper()
 end
 
 local function draw()
   local d = order[turn]
-  local c = cursor[d]
-  nba.rect(4, 18, 392, 218, 0xe0000000, true)
-  nba.text(8, 22, string.format("FANTASY DRAFT  PICK %d OF %d  PLAYER %d  %d", turn, #order, d, (timer + 59) // 60), 0xffff80)
-  local head = string.format("%-17s", "PLAYER")
-  for _, a in ipairs(ATTR) do head = head .. string.format(" %3s", a[1]) end
-  nba.text(8, 36, head, 0x80c0ff)
-  local top = math.max(0, math.min(c - ROWS // 2, #POOL - ROWS))
-  for r = 0, math.min(ROWS, #POOL) - 1 do
-    local k = top + r
-    local e = POOL[k + 1]
-    local line = string.format("%-17s", e.name:sub(1, 17))
-    for _, a in ipairs(ATTR) do line = line .. string.format(" %3d", rating(e, a[2]) // (a[3] or 1)) end
-    if taken[k] then for _, who in ipairs(taken[k]) do line = line .. " P" .. who end end
-    local y = 48 + r * 10
-    if k == c then nba.rect(6, y - 1, 388, 10, 0x80406080, true) end
-    local ok = can_take(d, k)
-    nba.text(8, y, line, not ok and 0x707070 or (e.kind == "h" and 0xffc080 or (k == c and 0xffffff or 0xc0c0c0)))
+  local v, c = VIEWS[sorted[d]], cursor[d]
+  nba.rect(0, 0, 400, 254, 0xff080c1c, true)
+  nba.text(4, 4, string.format("FANTASY DRAFT  PICK %d OF %d", turn, #order), 0xffff80)
+  if nba.option("timer") > 0 then
+    local left = (timer + 59) // 60
+    nba.text(396 - 8 * #("TIME " .. left), 4, "TIME " .. left, left <= 5 and 0xff4040 or 0xffffff)
   end
-  local s = {}
-  for k = 1, 4 do if picks[k] then s[#s + 1] = string.format("P%d %s", k, POOL[picks[k] + 1].label) end end
-  nba.text(8, 196, table.concat(s, "  "), 0x80ff80)
-  nba.text(8, 206, "UP/DOWN MOVE  LEFT/RIGHT PAGE  SHOOT PICK", 0x808080)
+  local slot = open_place(d)
+  nba.text(4, 15, string.format("P%d %s: %s", d, team_name(side(d)), slot == d and "PICK YOUR PLAYER" or "PICK YOUR TEAMMATE"), COLOR[d])
+  local by = "BY " .. v.label
+  nba.text(396 - 8 * #by, 15, by, 0x80c0ff)
+  local row = c // COLS
+  local rows = (#v + COLS - 1) // COLS
+  local top = math.max(0, math.min(row - 1, rows - ROWS))
+  for r = 0, ROWS - 1 do
+    for col = 0, COLS - 1 do
+      local n = (top + r) * COLS + col
+      if v[n + 1] and n ~= c then draw_cell(GRID_X + col * CELL_W, GRID_Y + r * CELL_H, v[n + 1], v, false) end
+    end
+  end
+  draw_cell(GRID_X + c % COLS * CELL_W, GRID_Y + (row - top) * CELL_H, v[c + 1], v, true)
+  -- where the page is in the whole list
+  local len = 188 * math.min(ROWS, rows) // rows
+  nba.rect(260, GRID_Y, 2, 188, 0xff202848, true)
+  nba.rect(260, GRID_Y + (188 - len) * top // math.max(1, rows - ROWS), 2, len, 0xffffff80, true)
+  draw_card(POOL[v[c + 1] + 1])
+  draw_picks(218)
+  nba.text(4, 244, "SHOOT PICK  PASS SORT  TURBO+STICK PAGE", 0x909090)
+  local at = string.format("%d/%d", c + 1, #v)
+  nba.text(396 - 8 * #at, 244, at, 0x909090)
 end
 
--- after the draft: the team each side plays as gets its first pair made the drafted players
+-- the draft is done and the game goes on from team select: who plays, until the matchup screen
+local function draw_teams()
+  nba.rect(0, 0, 400, 254, 0xff080c1c, true)
+  nba.text(148, 40, "DRAFT COMPLETE", 0xffff80)
+  for s = 1, 2 do
+    local x = 4 + (s - 1) * 198
+    nba.rect(x, 60, 194, 112, s == 1 and 0xff182860 or 0xff581818, true)
+    local t = team_name(s)
+    if t == "" then t = "COMPUTER" end
+    nba.text(x + (194 - 8 * #t) // 2, 66, t, 0xffffff)
+    for j = 0, 1 do
+      local e = picks[2 * s - 1 + j] and POOL[picks[2 * s - 1 + j] + 1]
+      if e then
+        picture(x + 4 + j * 94, 80, 92, 64, e.face)
+        picture(x + 4 + j * 94, 152, 92, 10, e.tag)
+      else
+        nba.text(x + 22 + j * 94, 110, "TEAM'S", 0xa0a0a0)
+        nba.text(x + 34 + j * 94, 120, "OWN", 0xa0a0a0)
+      end
+    end
+  end
+end
+
+-- after the draft: the team each side plays as gets one of its pairs made the drafted players
 local function hold_pairs()
   for s = 1, 2 do
     local t = nba.read16(team[s])
@@ -426,10 +623,13 @@ local function hold_pairs()
     if t <= 26 and (picks[a] or picks[b]) then
       if held_team[s] ~= t then restore(s) end
       held_team[s] = t
-      nba.write16(set[s] + 16 * t, 0)
+      nba.write16(set[s] + 16 * t, s - 1)
       for j, k in ipairs({ a, b }) do
         local e = picks[k] and POOL[picks[k] + 1]
-        if e and e.kind == "r" then patch(s, entry(t, j - 1), nba.rom_read32(sort + 32 * e.id)) end
+        if e and e.kind == "r" then
+          patch(s, entry(t, s, j - 1), nba.rom_read32(sort + 32 * e.id))
+          if e.face then patch(s, head_entry(t, s, j - 1), e.face) end   -- the matchup screen's faces
+        end
       end
       guard.mark()
     end
@@ -481,23 +681,31 @@ function on_frame()
     end
   end
   local selecting = nba.read16(sel) ~= 0 and nba.read16(q) == 0
-  if state == "idle" and selecting then state, wait = "wait", 0 end
+  if state == "idle" and selecting then state, settle, chosen = "wait", 0, false end
   if state == "wait" then
-    -- a moment for the players to join first
-    wait = wait + 1
-    if wait >= 120 then begin() end
+    -- each side picks its team first: exit_status has a bit for a side still choosing
+    local e = nba.read16(exit)
+    nba.write16(exit, e | HOLD_BIT)
+    if e & 3 ~= 0 then chosen, settle = true, 0 elseif chosen then settle = settle + 1 end
+    if settle >= 20 then begin() end
   end
   if state == "draft" then
     for k = 1, 4 do nba.hold(k, 2) end
+    nba.write16(exit, nba.read16(exit) | HOLD_BIT)
     local d = order[turn]
     step(d)
-    if state == "draft" then
+    if state == "draft" and nba.option("timer") > 0 and order[turn] == d then
       timer = timer - 1
-      if timer <= 0 then pick(d, free_from(d, cursor[d])) end
+      if timer <= 0 then pick(d, free_from(d)) end
     end
     if state == "draft" then draw() end
   end
+  if state == "done" and nba.read16(exit) & HOLD_BIT ~= 0 then
+    nba.write16(exit, nba.read16(exit) & ~HOLD_BIT)     -- the game goes on
+    nba.log(string.format("fantasy draft: the game goes on as %s and %s", TEAMS[nba.read16(team[1]) + 1] or "-", TEAMS[nba.read16(team[2]) + 1] or "-"))
+  end
   if state == "done" then
+    if selecting and nba.read16(inm) == 0 and next(picks) then draw_teams() end
     countdown(false)
     if selecting or g == 2 or g == 3 then hold_pairs() end
     hold_hidden(g)

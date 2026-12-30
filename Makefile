@@ -61,8 +61,8 @@ $(BUILD)/liblua.a: $(patsubst src/third_party/lua/%.c,$(BUILD)/lua/%.o,$(LUA_SRC
 	ar rcs $@ $^
 
 UI_SRC = src/app/ui/ui.cpp src/app/ui/gallery.cpp src/app/ui/lettering.cpp src/app/ui/themes.cpp src/app/ui/screens.cpp src/app/ui/keyboard.cpp
-$(BUILD)/luatest: tools/headless/luatest.cpp src/app/mods.cpp src/app/romload.cpp $(UI_SRC) $(BUILD)/libcore.a $(BUILD)/liblua.a $(BUILD)/miniz.o
-	$(CXX) $(CXXFLAGS) $(INC) $(APP_INC) $< src/app/mods.cpp src/app/romload.cpp $(UI_SRC) $(BUILD)/miniz.o $(BUILD)/libcore.a $(BUILD)/liblua.a -o $@
+$(BUILD)/luatest: tools/headless/luatest.cpp src/app/mods.cpp src/app/rom_art.cpp src/app/romload.cpp $(UI_SRC) $(BUILD)/libcore.a $(BUILD)/liblua.a $(BUILD)/miniz.o
+	$(CXX) $(CXXFLAGS) $(INC) $(APP_INC) $< src/app/mods.cpp src/app/rom_art.cpp src/app/romload.cpp $(UI_SRC) $(BUILD)/miniz.o $(BUILD)/libcore.a $(BUILD)/liblua.a -o $@
 
 $(BUILD)/pathtest: tools/headless/pathtest.cpp src/app/paths.cpp
 	@mkdir -p $(BUILD)
@@ -98,22 +98,22 @@ $(BUILD)/arttest: tools/headless/arttest.cpp $(ART_SRC) $(BUILD)/libcore.a $(BUI
 $(BUILD)/nattest: tools/headless/nattest.cpp src/app/netplay.cpp src/app/nat.cpp
 	$(CXX) $(CXXFLAGS) $(INC) $(APP_INC) $< src/app/netplay.cpp src/app/nat.cpp -lpthread -o $@
 
-$(BUILD)/nettest: tools/headless/nettest.cpp src/app/games.cpp src/app/romload.cpp src/app/netplay.cpp src/app/rollback.cpp src/app/nat.cpp src/app/mods.cpp src/app/replay.cpp $(BUILD)/libcore.a $(BUILD)/liblua.a $(BUILD)/miniz.o
-	$(CXX) $(CXXFLAGS) $(INC) $(APP_INC) $< src/app/games.cpp src/app/romload.cpp src/app/netplay.cpp src/app/rollback.cpp src/app/nat.cpp src/app/mods.cpp src/app/replay.cpp $(BUILD)/miniz.o $(BUILD)/libcore.a $(BUILD)/liblua.a -lpthread -o $@
+$(BUILD)/nettest: tools/headless/nettest.cpp src/app/games.cpp src/app/romload.cpp src/app/netplay.cpp src/app/rollback.cpp src/app/nat.cpp src/app/mods.cpp src/app/rom_art.cpp src/app/replay.cpp $(BUILD)/libcore.a $(BUILD)/liblua.a $(BUILD)/miniz.o
+	$(CXX) $(CXXFLAGS) $(INC) $(APP_INC) $< src/app/games.cpp src/app/romload.cpp src/app/netplay.cpp src/app/rollback.cpp src/app/nat.cpp src/app/mods.cpp src/app/rom_art.cpp src/app/replay.cpp $(BUILD)/miniz.o $(BUILD)/libcore.a $(BUILD)/liblua.a -lpthread -o $@
 
 # replaytest: replays (N5.4); the file without ROMs, playing one with them
-$(BUILD)/replaytest: tools/headless/replaytest.cpp src/app/replay.cpp src/app/mods.cpp src/app/games.cpp src/app/romload.cpp $(UI_SRC) $(BUILD)/libcore.a $(BUILD)/liblua.a $(BUILD)/miniz.o
-	$(CXX) $(CXXFLAGS) $(INC) $(APP_INC) $< src/app/replay.cpp src/app/mods.cpp src/app/games.cpp src/app/romload.cpp $(UI_SRC) $(BUILD)/miniz.o $(BUILD)/libcore.a $(BUILD)/liblua.a -lpthread -o $@
+$(BUILD)/replaytest: tools/headless/replaytest.cpp src/app/replay.cpp src/app/mods.cpp src/app/rom_art.cpp src/app/games.cpp src/app/romload.cpp $(UI_SRC) $(BUILD)/libcore.a $(BUILD)/liblua.a $(BUILD)/miniz.o
+	$(CXX) $(CXXFLAGS) $(INC) $(APP_INC) $< src/app/replay.cpp src/app/mods.cpp src/app/rom_art.cpp src/app/games.cpp src/app/romload.cpp $(UI_SRC) $(BUILD)/miniz.o $(BUILD)/libcore.a $(BUILD)/liblua.a -lpthread -o $@
 
 $(BUILD)/sndlog: tools/headless/sndlog.cpp src/app/games.cpp src/app/romload.cpp src/app/menu_sound.cpp $(BUILD)/libcore.a $(BUILD)/miniz.o
 	$(CXX) $(CXXFLAGS) $(INC) $(APP_INC) $< src/app/games.cpp src/app/romload.cpp src/app/menu_sound.cpp $(BUILD)/miniz.o $(BUILD)/libcore.a -lpthread -o $@
 
-$(BUILD)/modtest: tools/headless/modtest.cpp src/app/mods.cpp src/app/games.cpp src/app/romload.cpp $(UI_SRC) $(BUILD)/libcore.a $(BUILD)/liblua.a $(BUILD)/miniz.o
-	$(CXX) $(CXXFLAGS) $(INC) $(APP_INC) $< src/app/mods.cpp src/app/games.cpp src/app/romload.cpp $(UI_SRC) $(BUILD)/miniz.o $(BUILD)/libcore.a $(BUILD)/liblua.a -lpthread -o $@
+$(BUILD)/modtest: tools/headless/modtest.cpp src/app/mods.cpp src/app/rom_art.cpp src/app/games.cpp src/app/romload.cpp $(UI_SRC) $(BUILD)/libcore.a $(BUILD)/liblua.a $(BUILD)/miniz.o
+	$(CXX) $(CXXFLAGS) $(INC) $(APP_INC) $< src/app/mods.cpp src/app/rom_art.cpp src/app/games.cpp src/app/romload.cpp $(UI_SRC) $(BUILD)/miniz.o $(BUILD)/libcore.a $(BUILD)/liblua.a -lpthread -o $@
 
 # ---------------- application (Windows, llvm-mingw cross) ----------------
 SDL2W ?= /home/claude/deps/SDL2-2.30.9/x86_64-w64-mingw32
-APP_SRC = src/app/main.cpp src/app/games.cpp src/app/romload.cpp src/app/netplay.cpp src/app/rollback.cpp src/app/nat.cpp src/app/gl_present.cpp src/app/controls.cpp src/app/mods.cpp src/third_party/miniz/miniz.c
+APP_SRC = src/app/main.cpp src/app/games.cpp src/app/romload.cpp src/app/netplay.cpp src/app/rollback.cpp src/app/nat.cpp src/app/gl_present.cpp src/app/controls.cpp src/app/mods.cpp src/app/rom_art.cpp src/third_party/miniz/miniz.c
 WIN_OUT ?= dist/NBAJamRecomp
 win:
 	@mkdir -p $(WIN_OUT) build/win

@@ -294,6 +294,38 @@ public:
 		push_draw(L, d);
 		return 0;
 	}
+	// nba.image(x, y, header [, w, h]) -> true, or false: a picture of the running game's own ROMs
+	// (a face, a logo, a name), by the address of its image header, at its own size or w x h
+	static int image(lua_State *L)
+	{
+		mod_draw d;
+		d.type = mod_draw::image;
+		d.x = int(luaL_checkinteger(L, 1)); d.y = int(luaL_checkinteger(L, 2));
+		const u32 at = u32(luaL_checkinteger(L, 3));
+		const lua_Integer w = luaL_optinteger(L, 4, 0), h = luaL_optinteger(L, 5, 0);
+		if ((w == 0) != (h == 0) || w < 0 || h < 0 || w > 400 || h > 400) return luaL_error(L, "nba.image: the size is a width and a height, 1 to 400");
+		mod_manager *m = mgr(L);
+		const mod_manager::image_key key{ at, int(w), int(h) };
+		auto it = m->m_images.find(key);
+		if (it == m->m_images.end())
+		{
+			if (m->m_images.size() >= 2048) m->m_images.clear();
+			arcade_machine &mc = mach(L);
+			rom_art::picture p;
+			const bool wolf = m->m_game == "nbahangt" || m->m_game == "nbamht";
+			if (mc.program_rom() && mc.gfx_rom()) p = rom_art::read_picture(*mc.program_rom(), *mc.gfx_rom(), wolf, at);
+			if (w && !p.empty()) p = rom_art::resized(p, int(w), int(h));
+			it = m->m_images.emplace(key, p.empty() ? nullptr : std::make_shared<const rom_art::picture>(std::move(p))).first;
+		}
+		if (it->second)
+		{
+			d.pic = it->second;
+			d.x2 = d.pic->w; d.y2 = d.pic->h;
+			push_draw(L, d);
+		}
+		lua_pushboolean(L, it->second != nullptr);
+		return 1;
+	}
 	// nba.picture([age]): the drawings after it are only for a picture `age` frames old. It answers
 	// nothing: what a player's window looks like must not reach a script (replays, online games)
 	static int picture(lua_State *L)
@@ -796,7 +828,7 @@ lua_State *mod_manager::new_state(mod_script *mod, bool with_game, bool as_view,
 		{ "gfx_rom_size", mod_api::gfx_rom_size }, { "gfx_capacity", mod_api::gfx_capacity }, { "gfx_end", mod_api::gfx_end }, { "gfx_add", mod_api::gfx_add },
 		{ "read8", mod_api::read8 }, { "write8", mod_api::write8 }, { "read16", mod_api::read16 }, { "write16", mod_api::write16 },
 		{ "read32", mod_api::read32 }, { "write32", mod_api::write32 },
-		{ "press", mod_api::press }, { "input", mod_api::input }, { "hold", mod_api::hold }, { "text", mod_api::text }, { "rect", mod_api::rect }, { "line", mod_api::line }, { "picture", mod_api::picture }, { "panel", mod_api::panel }, { "panel_box", mod_api::panel_box },
+		{ "press", mod_api::press }, { "input", mod_api::input }, { "hold", mod_api::hold }, { "text", mod_api::text }, { "rect", mod_api::rect }, { "line", mod_api::line }, { "image", mod_api::image }, { "picture", mod_api::picture }, { "panel", mod_api::panel }, { "panel_box", mod_api::panel_box },
 		{ nullptr, nullptr },
 	};
 	luaL_newlib(L, api);
@@ -893,7 +925,7 @@ static bool source_only_shows(const std::string &path, const std::string &dir)
 		return false;
 	};
 	for (const char *f : kNotForViews) if (uses(f)) return false;
-	return uses("text") || uses("rect") || uses("line");       // not the panel alone: few have a second screen
+	return uses("text") || uses("rect") || uses("line") || uses("image");       // not the panel alone: few have a second screen
 }
 
 bool mod_manager::load_meta(mod_script &m)
@@ -1622,6 +1654,7 @@ void mod_manager::stop()
 	m_other.clear();
 	m_other_closed = false;
 	m_gfx_end = 0;
+	m_images.clear();
 	m_press.clear();
 	for (int k = 0; k < 4; k++) { m_hold[k] = 0; m_seen[k] = 0; }
 	m_draw.clear();
