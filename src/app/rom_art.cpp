@@ -15,9 +15,10 @@ struct header { int w = 0, h = 0; uint32_t sag = 0; unsigned ctrl = 0; uint32_t 
 
 struct reader
 {
-	const roms &r;
-	const std::vector<uint8_t> &p;
-	explicit reader(const roms &roms_) : r(roms_), p(roms_.program) {}
+	const std::vector<uint8_t> &p, &g;
+	const bool wolf;
+	explicit reader(const roms &r) : reader(r.program, r.gfx, r.wolf) {}
+	reader(const std::vector<uint8_t> &program, const std::vector<uint8_t> &gfx, bool wolf_) : p(program), g(gfx), wolf(wolf_) {}
 
 	// byte offset of a program address, or -1
 	long off(uint32_t addr, size_t need = 2) const
@@ -63,9 +64,9 @@ struct reader
 
 	bool pixels_in_rom(const header &h) const
 	{
-		uint32_t base = r.wolf ? 0u : 0x2000000u;
+		uint32_t base = wolf ? 0u : 0x2000000u;
 		if (h.sag < base) return false;
-		return (uint64_t(h.sag - base) >> 3) + 3 < r.gfx.size();
+		return (uint64_t(h.sag - base) >> 3) + 3 < g.size();
 	}
 
 	// The pixels, as the blitter reads them: `bpp` bits each, rows one after the other with
@@ -75,10 +76,9 @@ struct reader
 	{
 		picture out;
 		if (h.w <= 0 || h.h <= 0 || h.w > 1024 || h.h > 1024 || !pixels_in_rom(h)) return out;
-		const std::vector<uint8_t> &g = r.gfx;
 		const unsigned bpp = ((h.ctrl >> 12) & 7) ? ((h.ctrl >> 12) & 7) : 8;
 		const bool packed = (h.ctrl & 0x80) != 0;
-		uint64_t o = h.sag - (r.wolf ? 0u : 0x2000000u);
+		uint64_t o = h.sag - (wolf ? 0u : 0x2000000u);
 		auto bits = [&](uint64_t at, unsigned n, unsigned &v)
 		{
 			size_t b = size_t(at >> 3);
@@ -277,13 +277,44 @@ art_set read(const roms &r)
 	return s;
 }
 
-picture read_picture(const roms &r, uint32_t header_address)
+picture read_picture(const roms &r, uint32_t header_address) { return read_picture(r.program, r.gfx, r.wolf, header_address); }
+
+picture read_picture(const std::vector<uint8_t> &program, const std::vector<uint8_t> &gfx, bool wolf, uint32_t header_address)
 {
-	reader rd(r);
+	reader rd(program, gfx, wolf);
 	header h;
 	std::vector<uint32_t> pal;
-	if (r.gfx.size() < 8 || !rd.head(header_address, h) || !rd.palette(h.pal, &pal)) return picture();
+	if (gfx.size() < 8 || !rd.head(header_address, h) || !rd.palette(h.pal, &pal)) return picture();
 	return rd.decode(h, pal);
+}
+
+picture resized(const picture &p, int w, int h)
+{
+	picture out;
+	if (p.empty() || w <= 0 || h <= 0) return out;
+	if (w == p.w && h == p.h) return p;
+	out.w = w; out.h = h;
+	out.px.assign(size_t(w) * size_t(h), 0);
+	for (int y = 0; y < h; y++)
+		for (int x = 0; x < w; x++)
+		{
+			// the source pixels under this one, each by how much of it is covered (whole numbers:
+			// the picture's width is w units wide, its height h units high)
+			const int64_t x0 = int64_t(x) * p.w, x1 = x0 + p.w, y0 = int64_t(y) * p.h, y1 = y0 + p.h;
+			uint64_t a = 0, c[3] = {}, all = 0;
+			for (int64_t sy = y0 / h; sy * h < y1; sy++)
+				for (int64_t sx = x0 / w; sx * w < x1; sx++)
+				{
+					const uint64_t k = uint64_t(std::min(x1, (sx + 1) * w) - std::max(x0, sx * w)) * uint64_t(std::min(y1, (sy + 1) * h) - std::max(y0, sy * h));
+					const uint32_t q = p.at(int(sx), int(sy));
+					all += k;
+					if (!(q >> 24)) continue;
+					a += k;
+					for (int i = 0; i < 3; i++) c[i] += k * ((q >> (8 * i)) & 0xff);
+				}
+			if (a) out.px[size_t(y) * size_t(w) + size_t(x)] = uint32_t(a * 255 / all) << 24 | uint32_t(c[2] / a) << 16 | uint32_t(c[1] / a) << 8 | uint32_t(c[0] / a);
+		}
+	return out;
 }
 
 } // namespace rom_art

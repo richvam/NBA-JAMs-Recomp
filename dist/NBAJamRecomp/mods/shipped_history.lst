@@ -29,10 +29,12 @@ README.txt b4783edf9521d47e
 README.txt b6bd2a556f4bda5d
 README.txt be07078c25a5b546
 README.txt c1a23f9eeaa8cde5
+README.txt c5a8ab9e0597b366
 README.txt d235b1eff0dae831
 README.txt e092bc6c372739c8
 README.txt e137279fa1c3f4de
 README.txt f8caea32cd02ed9a
+README.txt fd445ed4b3a5f173
 alley_oop.lua 0c5f7e35bcfdf9da
 alley_oop.lua 0f2cd636e38cfa3b
 alley_oop.lua 1ecb74c98fe4a6c2
@@ -54,6 +56,8 @@ cpu_vs_cpu.lua edf435b774ca4640
 fantasy_draft.lua 1613fdf8ff7c6b70
 fantasy_draft.lua 1db10043a1ed65e9
 fantasy_draft.lua 7e6f060ac0a505bf
+fantasy_draft.lua ba86a8cfa9906386
+fantasy_draft.lua cf66a4b45ba48192
 fantasy_draft.lua ffee505af90e7025
 fast_boot.lua 339d4a85871a9a86
 fire_rules.lua 617582bfa5b17e22
@@ -109,7 +113,6 @@ panel_info.lua 748a68059315b27e
 panel_info.lua d523576c6747eb3c
 practice.lua 557c6bf071c20eb8
 practice.lua f5f5c3bcb40a72f9
-practice.lua f7d2ba513611decb
 quarter_length.lua 7fde63d2087f74b1
 quarter_length.lua 90b8d905491cb31c
 quarter_length.lua fd7f3b05fa4bcf01

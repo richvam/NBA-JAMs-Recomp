@@ -12,6 +12,8 @@ Sections, in this order: **Added**, **Changed**, **Fixed**, **Online**, **Known 
 ## Unreleased
 
 ### Added
+- Fantasy draft (T.E. and SE), "Whole league drafts": the other teams draft too, two players each, and the computer's team you meet plays with the pair it drafted, also through a ladder. Off by default.
+- For Lua mods: nba.image draws a picture from the running game's own ROMs (a player's face, a team logo, a name) on the overlay, at its own size or another.
 - New Lua mod hot_zones.lua (Maximum Hangtime 1.3): each player has a hot spot on the court, as in 1.03, with the same spot for each player and the same rules. A jump shot from it is almost sure to go in until he has made one, and again after two. The spots are drawn on the court (an option hides them), bright while the bonus is ready. Off until you switch it on in the Lua mods menu. Created players get the spot 1.03 gives them. 1.03's disc and sounds are not in 1.3's ROMs.
 - Settings, Game, "Show mod messages": what Lua mods report at the bottom of the game (an alley-oop scored, a mod started). They are now hidden unless you switch this on. Script errors always show, and the log file has everything.
 - Lua mod practice.lua (every game) is now also a shootaround, in one script: 1 player (the default), 2 players of one team or all 4, with no game clock or shot clock. Players who sit out are hidden and wait by the basket you shoot at, the ball comes straight back to your player after a basket and the camera stays there, and you choose which players the computer runs. New option "On fire", off by default: whether a player catches fire after three baskets in a row. The announcer is off by default. In an online game all four players are in.
@@ -165,6 +167,7 @@ Sections, in this order: **Added**, **Changed**, **Fixed**, **Online**, **Known 
 - New Lua mod cpu_vs_cpu.lua (every game): whole games between two computer teams, one after another, for watching.
 
 ### Changed
+- Fantasy draft (T.E. and SE): a new draft page with every player's face in a grid, and beside it the player under the cursor with his team and the game's eight ratings from 0 to 10, also for the hidden players. Pass sorts by team, name, all ratings or any one of them; Turbo with up or down goes a page. You pick your team first, then draft. "Time for a pick" can be "No limit", and the drafted players' faces are on the matchup screen.
 - Replays: Take over is now for practice. Pick a player, 15, 30 or 60 seconds (or no limit) and a count down of 0, 3, 5 or 10 seconds; the other players repeat what they pressed. When the time is up: Retry from the same moment, Back to the replay, or Keep playing.
 - Test builds between releases are named after the date of their newest change, for example 2026.12.29-375-ge4e3f80, not after the last release (2026.11.06). This is the version in About, on the main menu, in the log and in the Android file name.
 - No countdown on the team select screen in all five games: the Lua mod no_select_timer.lua is now on by default, once also for existing installs. Switch it off in the Lua mods menu to bring the countdown back.
@@ -209,6 +212,7 @@ Sections, in this order: **Added**, **Changed**, **Fixed**, **Online**, **Known 
 - The README files describe the menus and the pause menu first; the F-keys are shortcuts.
 
 ### Fixed
+- Fantasy draft (T.E. and SE): when you picked your team quickly the match started behind the draft, and the drafted players did not play. The game now waits on team select until the draft is over. When both sides play as the same team, each has its own drafted players.
 - Alley-oop mod (NBA JAM, T.E., SE): after a lob the player who jumped for it could no longer be steered, so he ran off into the stands or stood still until the next pass to him. He is steered again as soon as he lands, and no lob starts during an inbound or for a player who is falling or being shoved.
 - What Lua mods draw (Hitboxes, on-screen numbers) was too far left in the widescreen view.
 - With "Quarter length" or "No select timer" on, other Lua mods could say "not available on this game", and widescreen could be missing: the game was no longer recognised once its program was patched.
