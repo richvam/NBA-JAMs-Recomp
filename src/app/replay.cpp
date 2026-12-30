@@ -12,13 +12,13 @@ const uint32_t kMaxRaw = 256u << 20;
 
 uint16_t pack(const cabinet_inputs::player &p)
 {
-	return uint16_t(p.up | p.down << 1 | p.left << 2 | p.right << 3 | p.shoot << 4 | p.pass << 5 | p.turbo << 6 | p.start << 7 | p.coin << 8);
+	return uint16_t(p.up | p.down << 1 | p.left << 2 | p.right << 3 | p.shoot << 4 | p.pass << 5 | p.turbo << 6 | p.start << 7 | p.coin << 8 | p.cpu << 9);
 }
 
 void unpack(unsigned v, cabinet_inputs::player &p)
 {
 	p.up = v & 1; p.down = v >> 1 & 1; p.left = v >> 2 & 1; p.right = v >> 3 & 1; p.shoot = v >> 4 & 1;
-	p.pass = v >> 5 & 1; p.turbo = v >> 6 & 1; p.start = v >> 7 & 1; p.coin = v >> 8 & 1;
+	p.pass = v >> 5 & 1; p.turbo = v >> 6 & 1; p.start = v >> 7 & 1; p.coin = v >> 8 & 1; p.cpu = v >> 9 & 1;
 }
 
 struct writer

@@ -31,7 +31,7 @@ static void sock_close(long long fd) { ::close(int(fd)); }
 #endif
 
 static constexpr u8 MAGIC = 0x4a;
-static constexpr u16 VERSION = 4;      // online protocol version, independent of the program version (version.h)
+static constexpr u16 VERSION = 5;      // online protocol version, independent of the program version (version.h)
 static constexpr u32 TIMEOUT_MS = 10000;
 static constexpr u32 MOVED_AFTER_MS = 600;     // R7.7: silence before "here I am now" is sent
 static constexpr u32 NEXT_HOST_MS = 3000;      // the host is gone: how long to wait for the player who should take over, times its seat
@@ -49,13 +49,13 @@ u32 net_now_ms()
 // ---------------------------------------------------------------------------
 u16 net_pack_input(const cabinet_inputs::player &p)
 {
-	return u16(p.up | p.down << 1 | p.left << 2 | p.right << 3 | p.shoot << 4 | p.pass << 5 | p.turbo << 6 | p.start << 7 | p.coin << 8);
+	return u16(p.up | p.down << 1 | p.left << 2 | p.right << 3 | p.shoot << 4 | p.pass << 5 | p.turbo << 6 | p.start << 7 | p.coin << 8 | p.cpu << 9);
 }
 
 void net_unpack_input(u16 v, cabinet_inputs::player &p)
 {
 	p.up = v & 1; p.down = v >> 1 & 1; p.left = v >> 2 & 1; p.right = v >> 3 & 1; p.shoot = v >> 4 & 1;
-	p.pass = v >> 5 & 1; p.turbo = v >> 6 & 1; p.start = v >> 7 & 1; p.coin = v >> 8 & 1;
+	p.pass = v >> 5 & 1; p.turbo = v >> 6 & 1; p.start = v >> 7 & 1; p.coin = v >> 8 & 1; p.cpu = v >> 9 & 1;
 }
 
 // ---------------------------------------------------------------------------
@@ -488,7 +488,7 @@ void netplay::lose(int slot, const std::string &how)
 	for (size_t i = 0; i < m_routes.size();)
 		if (m_routes[i].first == was || m_routes[i].second == was) m_routes.erase(m_routes.begin() + long(i)); else i++;
 	log("online: P" + std::to_string(slot + 1) + how + " at frame " + std::to_string(m_frame) + ", " + std::to_string(m_peers.size() + 1) + " still here");
-	m_notices.push_back(who + how + (slot < SEATS ? ". The game goes on." : ""));
+	m_notices.push_back(who + how + (slot < SEATS ? ". The computer plays for them." : ""));
 	m_people_t = 0; m_roster_t = 0;    // tell the others at once
 	if (slot < SEATS) { leave_seat(slot, how); m_gone[slot].was = was; }
 	update_people();
@@ -887,7 +887,7 @@ void netplay::put_gone_answer(std::vector<u8> &b, u32 base) const
 void netplay::host_gone(bool bye, u32 now)
 {
 	log(std::string("online: the host ") + (bye ? "left" : "does not answer") + " at frame " + std::to_string(m_frame));
-	m_notices.push_back(name_of(m_host_slot) + (bye ? " left. The game goes on." : " lost the connection"));
+	m_notices.push_back(name_of(m_host_slot) + (bye ? " left. The computer plays for them." : " lost the connection"));
 	m_host_left = true;
 	m_host_bye = bye;
 	m_host_left_t = now;
@@ -1276,7 +1276,15 @@ bool netplay::has_input(int slot, u32 f) const
 	if (slot < 0 || slot >= SEATS) return false;
 	return m_in[slot].count(f) != 0 || (m_gone[slot].final && f >= m_gone[slot].end) || (f < m_taken[slot].from && f >= m_taken[slot].old_end);
 }
-u16 netplay::input_of(int slot, u32 f) const { auto it = m_in[slot].find(f); return it == m_in[slot].end() ? 0 : it->second; }
+u16 netplay::input_of(int slot, u32 f) const
+{
+	auto it = m_in[slot].find(f);
+	if (it != m_in[slot].end()) return it->second;
+	// a seat without a player, from its last frame to the first of who takes it: the computer
+	// plays. Every player knows both frames before running past them, so all say the same
+	const bool empty = (m_gone[slot].final && f >= m_gone[slot].end) || (f < m_taken[slot].from && f >= m_taken[slot].old_end);
+	return empty && f >= u32(m_delay) ? CPU_SEAT : 0;      // the first frames have nobody's input, not even a seat's
+}
 
 void netplay::try_merge()
 {
@@ -1688,7 +1696,7 @@ void netplay::handle(const net_addr &from, const u8 *p, int n)
 			}
 			if (!on) continue;
 			if (s == m_slot && you == m_slot) { stop("the game went on without you: no connection for 10 seconds"); return; }
-			if (!m_gone[s].on) m_notices.push_back(name_of(s) + " left. The game goes on.");
+			if (!m_gone[s].on) m_notices.push_back(name_of(s) + " left. The computer plays for them.");
 			m_gone[s].on = true;
 			if (fin) { m_gone[s].final = true; m_gone[s].end = end; }
 			for (size_t i = 0; i < m_roster.size();) if (m_roster[i].first == s) m_roster.erase(m_roster.begin() + long(i)); else i++;

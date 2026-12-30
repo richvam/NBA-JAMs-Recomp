@@ -8,7 +8,9 @@
 // Player/cabinet inputs, active-high booleans from the frontend
 struct cabinet_inputs
 {
-	struct player { bool up, down, left, right, shoot, pass, turbo, start, coin; } p[4] = {};
+	// cpu: nobody holds this controller any more (a player left an online game): the computer plays.
+	// It is an input like the others, so every computer and every replay has it at the same frame
+	struct player { bool up, down, left, right, shoot, pass, turbo, start, coin, cpu; } p[4] = {};
 	bool service = false;     // service credit
 	bool test = false;        // test switch (dip)
 	bool volume_up = false, volume_down = false;

@@ -1556,8 +1556,27 @@ void mod_manager::apply_presses(cabinet_inputs &in, int local_slot)
 	}
 }
 
+// The game's own computer players run everybody whose bit in PSTATUS (the players in the game) is
+// clear, so a player who left becomes one by clearing his bit during play, as when somebody does
+// not buy the next period on the cabinet. Start then joins again, as for any free seat. Before the
+// tip-off the bit stays: team select waits for whoever is in the game.
+void mod_manager::hand_over(const cabinet_inputs &in)
+{
+	unsigned seats = 0;
+	for (int s = 0; s < 4; s++) if (in.p[s].cpu) seats |= 1u << s;
+	if (!seats || !m_mach || !can_hand_over()) return;
+	const auto &sy = symbols();
+	if (m_mach->peek16(sy.at("GAMSTATE")) != 3) return;       // INGAME
+	// on a two-player cabinet the controllers are the game's players 2 and 3
+	const auto kit = sy.find("TWOPLAYERS");
+	if (kit != sy.end() && m_mach->peek16(kit->second)) seats = seats << 1 & 6;
+	const u16 in_game = m_mach->peek16(sy.at("PSTATUS"));
+	if (in_game & seats) m_mach->poke16(sy.at("PSTATUS"), u16(in_game & ~seats));
+}
+
 void mod_manager::take_inputs(cabinet_inputs &in)
 {
+	hand_over(in);
 	for (int k = 0; k < 4; k++)
 	{
 		cabinet_inputs::player &q = in.p[k];

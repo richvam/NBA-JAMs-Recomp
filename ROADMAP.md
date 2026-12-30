@@ -1026,6 +1026,19 @@ Opus designs the room protocol; Sonnet builds the screens on the Part 2 toolkit.
 | N4.6 | Opus | **Quick join:** the open room near you with a free seat for a game you own, else the shortest queue. | Simulator picks the expected room |
 | N4.7 | Opus | **Reconnect:** a dropped player's seat is held for a short time; the game pauses or the CPU takes over per table rule; on return they receive a save state and resume. | Drop and return in `nettest`; hashes equal afterwards |
 
+**Status:** half of N4.7 is done at the owner's request, for every online game and with no rule to
+choose: the computer takes over from whoever left. An empty seat has a mark of its own in the
+shared inputs (a tenth bit beside the nine buttons), from the frame after the leaver's last one,
+which every computer already agreed on, to the first of whoever takes the seat. While the mark is
+there and the game is in play, `mod_manager::hand_over` clears the seat's bit in the game's own
+list of who is in (`PSTATUS`), and the game's own computer player runs it, as for any free seat;
+Start joins again. The mark is an input, so rollback, late joiners and replays need nothing more.
+The online protocol is version 5. `nettest` in all five games: a player leaves in play, in lockstep
+and in rollback; the state hashes stay equal, the seat then runs as far as the computer's other
+players do, a recording of it plays back to the same end, and a watcher takes the seat back; also
+with the host leaving (T.E.). **Not checked:** real computers over the internet. Not done: holding the
+seat for the one who dropped.
+
 ## Phase N5: spectating
 
 | ID | Model | Task | Check |

@@ -141,7 +141,11 @@ public:
 	// After apply_presses and, online, after the players' inputs are merged (the same on every
 	// computer), just before set_inputs: keeps each player's buttons for nba.input and clears
 	// those of a player a script holds with nba.hold (roadmap 6.F2), so the game does not see them.
+	// A controller the computer plays (cabinet_inputs::player::cpu) is handed over here too.
 	void take_inputs(cabinet_inputs &in);
+	// can the computer take over a seat in this game? (the game's symbol file says where)
+	u32 net_fingerprint(u32 roms) { return can_hand_over() ? roms : ~roms; }   // the players of an online game must agree on that too
+	bool can_hand_over() { return symbols().count("PSTATUS") && symbols().count("GAMSTATE"); }
 	const std::vector<mod_draw> &draws() const { return m_draw; }
 	u32 frame_count() const { return m_frame; }                  // on_frame rounds since the start (or the loaded state)
 	// nba.panel(label, value [, color]): a row on the Info page of the second-screen panel
@@ -245,6 +249,7 @@ private:
 	mutable std::map<std::string, u32> m_hashes;   // recorded_mods: source_hash by file, until the next scan
 	std::string m_ini, m_dir;
 	std::string m_save_dir;
+	void hand_over(const cabinet_inputs &in);
 	std::map<std::string, u32> m_syms;
 	bool m_syms_loaded = false;
 	std::string m_game;
