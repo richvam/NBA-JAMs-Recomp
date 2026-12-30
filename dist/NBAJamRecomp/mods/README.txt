@@ -23,7 +23,7 @@ nothing in an online game (it says so in the log); all the others run online too
   codes_te.lua       T.E., SE                the cabinet codes, as options.
   cpu_difficulty.lua T.E., SE                the computer players' skill and catch-up.
   cpu_vs_cpu.lua     all five                whole games between computer teams. Not online.
-  fantasy_draft.lua  T.E., SE                pick teams, then draft players (faces, ratings); ladder. Not online.
+  fantasy_draft.lua  T.E., SE                pick teams, then draft players (faces, ratings), the whole league too; ladder. Not online.
   fast_boot.lua      all five                skips the power-on tests.
   alley_oop.lua      NBA JAM, T.E., SE       a pass under the basket becomes a lob, caught and dunked (Hangtime style).
   spin_move.lua      NBA JAM, T.E., SE       double-tap turbo while running: Hangtime's spin move, with its frames (needs nbahangt.zip).

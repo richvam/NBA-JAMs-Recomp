@@ -12,6 +12,7 @@ Sections, in this order: **Added**, **Changed**, **Fixed**, **Online**, **Known 
 ## Unreleased
 
 ### Added
+- Fantasy draft (T.E. and SE), "Whole league drafts": the other teams draft too, two players each, and the computer's team you meet plays with the pair it drafted, also through a ladder. Off by default.
 - For Lua mods: nba.image draws a picture from the running game's own ROMs (a player's face, a team logo, a name) on the overlay, at its own size or another.
 - New Lua mod hot_zones.lua (Maximum Hangtime 1.3): each player has a hot spot on the court, as in 1.03, with the same spot for each player and the same rules. A jump shot from it is almost sure to go in until he has made one, and again after two. The spots are drawn on the court (an option hides them), bright while the bonus is ready. Off until you switch it on in the Lua mods menu. Created players get the spot 1.03 gives them. 1.03's disc and sounds are not in 1.3's ROMs.
 - Settings, Game, "Show mod messages": what Lua mods report at the bottom of the game (an alley-oop scored, a mod started). They are now hidden unless you switch this on. Script errors always show, and the log file has everything.

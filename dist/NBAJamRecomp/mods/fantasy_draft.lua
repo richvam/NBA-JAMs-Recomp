@@ -28,6 +28,11 @@
 --               of the game's player list (lib/draft_pool.lua), with the ones the expanded
 --               rosters add. Everyone: and the hidden players (lib/hidden.lua).
 --   Same player on both sides: a player taken by one side can still be taken by the other.
+--   Whole league drafts: the other teams draft too, two players each, in the same snake order
+--               (Fixed: the players' teams first, then the list's order; Random: every team). The
+--               next player to pick can look around meanwhile; Shoot skips to his pick.
+--               The computer's team in the game, whichever the game picks, has the pair it drafted;
+--               a ladder keeps the league's pairs for all its games.
 --   Draft       New draft, or Replay the last: the picks saved after the last draft
 --               (stats/<game>_draft_last.txt) are used again without drafting.
 -- Every draft is added to stats/<game>_drafts.jsonl.
@@ -61,6 +66,7 @@ mod = {
     { id = "order", label = "Order", values = { 0, 1, 2 }, labels = { "Fixed", "Random", "Loser first" }, default = 0 },
     { id = "pool", label = "Pool", values = { 0, 1, 2 }, labels = { "Team rosters", "All players", "Everyone" }, default = 1 },
     { id = "twice", label = "Same player on both sides", type = "toggle", default = false },
+    { id = "league", label = "Whole league drafts", type = "toggle", default = false },
     { id = "draft", label = "Draft", values = { 0, 1 }, labels = { "New draft", "Replay the last" }, default = 0 },
     { id = "mode", label = "Mode", values = { 0, 1 }, labels = { "One game", "Ladder" }, default = 0 },
     { id = "cpu_draft", label = "Computer drafts too", type = "toggle", default = false },
@@ -98,6 +104,14 @@ local TEAMS = { "Atlanta", "Boston", "Charlotte", "Chicago", "Cleveland", "Dalla
   "Detroit", "Golden State", "Houston", "Indiana", "L.A. Clippers", "L.A. Lakers", "Miami",
   "Milwaukee", "Minnesota", "New Jersey", "New York", "Orlando", "Philadelphia", "Phoenix",
   "Portland", "Sacramento", "San Antonio", "Seattle", "Utah", "Washington" }
+local SHORT = { "ATL", "BOS", "CHA", "CHI", "CLE", "DAL", "DEN", "DET", "GS", "HOU", "IND", "LAC",
+  "LAL", "MIA", "MIL", "MIN", "NJ", "NY", "ORL", "PHI", "PHX", "POR", "SAC", "SA", "SEA", "UTA", "WAS" }
+local BRIEF = { [8] = "GOLDEN ST", [11] = "CLIPPERS", [12] = "LAKERS", [19] = "PHILA", [23] = "S.ANTONIO" }  -- at most 10 letters
+-- the whole league: a team t (from 0) drafts as number LEAGUE + t, after the players' 1 to 4
+local LEAGUE = 5
+local league                  -- team -> { pool place, pool place }, or nil when only the players draft
+local league_side, league_for -- the computer's side in the game, and the team its pair was set for
+local cpu_wait, grace, last, board = 0, 0, nil, 0
 local pdata, orders           -- player<n>_data; team_orders (27 words) in the ROM
 local ladder                  -- { side = 1 or 2, mask = teams beaten, games = n } in ladder mode
 local opp_logged = false
@@ -257,6 +271,7 @@ function on_load()
   countdown(true)
 end
 
+local CPU_FRAMES = 24    -- for each pick of a computer team
 local function side(k) return k <= 2 and 1 or 2 end
 
 local function patch(s, a, v)
@@ -273,8 +288,8 @@ end
 local function can_take(d, i)
   local t = taken[i]
   if not t then return true end
-  if not nba.option("twice") then return false end
-  for _, who in ipairs(t) do if side(who) == side(d) then return false end end
+  if not nba.option("twice") or d >= LEAGUE then return false end
+  for _, who in ipairs(t) do if who >= LEAGUE or side(who) == side(d) then return false end end
   return true
 end
 
@@ -296,10 +311,86 @@ end
 
 local function ladder_file() return string.format("%s_ladder_%d.txt", nba.game, nba.option("slot")) end
 
+-- the league's pairs as a line of text: "league 0=r12,h3 1=..." (team = its two players)
+local function league_text()
+  if not league then return "" end
+  local s = { "league" }
+  for t = 0, 26 do
+    local l = league[t]
+    if l and #l == 2 then
+      local a, b = POOL[l[1] + 1], POOL[l[2] + 1]
+      s[#s + 1] = string.format("%d=%s%d,%s%d", t, a.kind, a.id, b.kind, b.id)
+    end
+  end
+  return table.concat(s, " ") .. "\n"
+end
+
+local function league_read(text)
+  local line = text:match("league ([^\n]+)")
+  if not line then return nil end
+  local find, l = {}, {}
+  for i, e in ipairs(POOL) do find[e.kind .. e.id] = i - 1 end
+  for t, a, b in line:gmatch("(%d+)=(%w+),(%w+)") do
+    if not (find[a] and find[b]) then nba.log("fantasy draft: the saved league has a player not in this pool"); return nil end
+    l[tonumber(t)] = { find[a], find[b] }
+  end
+  return l
+end
+
+-- a computer team's choice: the best player left, a little by chance so that no two leagues are
+-- alike; for its second, players who are good at what its first is not count for more
+local function cpu_choose(t)
+  local first = league[t] and league[t][1] and POOL[league[t][1] + 1]
+  local best, bv
+  for i, e in ipairs(POOL) do
+    if not taken[i - 1] then
+      local v = e.all * 2 + math.random(0, 10)
+      if first then for k = 1, #ATTR do v = v + math.max(0, e.r[k] - first.r[k]) end end
+      if not bv or v > bv then best, bv = i - 1, v end
+    end
+  end
+  return best
+end
+
+local function cpu_pick(t)
+  local i = cpu_choose(t)
+  league[t] = league[t] or {}
+  if not i then return end
+  taken[i] = { LEAGUE + t }
+  league[t][#league[t] + 1] = i
+  last = { t, i }
+end
+
+-- a replayed draft that has no saved league: the other teams draft from the players left
+local function league_fill()
+  league, taken = {}, {}
+  local mine = {}
+  for k = 1, 4 do if picks[k] then taken[picks[k]] = { k }; mine[nba.read16(team[side(k)])] = true end end
+  for _ = 1, 2 do for t = 0, 26 do if not mine[t] then cpu_pick(t) end end end
+end
+
+-- the pair of the computer's team t. A team without one is the one the player drafted for: when he
+-- plays as another team now, the two have changed places
+local function league_pair(t)
+  if league[t] and #league[t] == 2 then return league[t] end
+  local l = league[nba.read16(team[3 - league_side])]
+  if l and #l == 2 then return l end
+  local used, order_, out = {}, VIEWS[3], {}
+  for _, p in pairs(league) do for _, i in ipairs(p) do used[i] = true end end
+  for k = 1, 4 do if picks[k] and side(k) ~= league_side then used[picks[k]] = true end end
+  for _, i in ipairs(order_) do if not used[i] and #out < 2 then out[#out + 1] = i end end
+  return out
+end
+
 local function cpu_draft()
-  if not nba.option("cpu_draft") then return end
   local has = { false, false }
   for k = 1, 4 do if picks[k] then has[side(k)] = true end end
+  league_side, league_for = nil, nil
+  if league then
+    if has[1] ~= has[2] then league_side = has[1] and 2 or 1 end
+    return
+  end
+  if not nba.option("cpu_draft") then return end
   local used = {}
   for k = 1, 4 do if picks[k] then used[picks[k]] = true end end
   for s = 1, 2 do
@@ -323,9 +414,14 @@ local function finish()
   state = "done"
   nba.log("fantasy draft: done, " .. picks_names())
   local text = picks_text()
-  nba.save(nba.game .. "_draft_last.txt", text .. "\n")
-  nba.save(nba.game .. "_drafts.jsonl", string.format('{"date":"%s","picks":"%s","players":"%s"}\n',
-    nba.date() or "", text, picks_names()), { append = true })
+  nba.save(nba.game .. "_draft_last.txt", text .. "\n" .. league_text())
+  nba.save(nba.game .. "_drafts.jsonl", string.format('{"date":"%s","picks":"%s","players":"%s"%s}\n',
+    nba.date() or "", text, picks_names(), league and ',"league":"' .. league_text():gsub("^league ", ""):gsub("\n", "") .. '"' or ""), { append = true })
+  if league then
+    local n = 0
+    for _, l in pairs(league) do if #l == 2 then n = n + 1 end end
+    nba.log(string.format("fantasy draft: the league has drafted, %d other teams with two players each", n))
+  end
   if nba.option("mode") == 1 then
     local sides = {}
     for k = 1, 4 do if picks[k] then sides[side(k)] = true end end
@@ -333,11 +429,12 @@ local function finish()
       nba.log("fantasy draft: a ladder is for one side against the computer; this is one game")
     else
       ladder = { side = sides[1] and 1 or 2, mask = 0, games = 0, picks = text }
-      nba.save(ladder_file(), string.format("picks %s\nside %d\nmask %d\ngames 0\n", text, ladder.side, 0))
+      nba.save(ladder_file(), string.format("picks %s\nside %d\nmask %d\ngames 0\n", text, ladder.side, 0) .. league_text())
       nba.log(string.format("fantasy draft: a new ladder in slot %d for team %d", nba.option("slot"), ladder.side))
     end
   end
   cpu_draft()
+  if league then state, board = "board", 0 end
 end
 
 -- Replay the last: the saved picks, if every one is in this pool
@@ -347,13 +444,14 @@ local function replay(text)
   local find = {}
   for i, e in ipairs(POOL) do find[e.kind .. e.id] = i - 1 end
   picks = {}
-  for k, v in text:gmatch("(%d):([%w%-]+)") do
+  for k, v in (text:match("picks ([^\n]+)") or text:match("^[^\n]*")):gmatch("(%d):([%w%-]+)") do
     k = tonumber(k)
     if v ~= "-" then
       if not find[v] then nba.log("fantasy draft: the saved draft has a player not in this pool; drafting"); return false end
       picks[k] = find[v]
     end
   end
+  league = league_read(text)
   nba.log("fantasy draft: replaying the last draft, " .. picks_names())
   state = "done"
   return true
@@ -370,7 +468,7 @@ local function ladder_load()
   local p, sd = t:match("picks ([^\n]+)"), tonumber(t:match("side (%d)"))
   local m, g = tonumber(t:match("mask (%d+)")), tonumber(t:match("games (%d+)"))
   if not (p and sd and m) then nba.log("fantasy draft: the saved ladder cannot be read; drafting a new one"); return false end
-  if not replay(p) then return false end
+  if not replay(t) then return false end
   ladder = { side = sd, mask = m, games = g or 0, picks = p }
   local n = 0
   for i = 0, 26 do if (m >> i) & 1 == 1 then n = n + 1 end end
@@ -380,13 +478,15 @@ local function ladder_load()
 end
 
 local function ladder_save()
-  nba.save(ladder_file(), string.format("picks %s\nside %d\nmask %d\ngames %d\n", ladder.picks, ladder.side, ladder.mask, ladder.games))
+  nba.save(ladder_file(), string.format("picks %s\nside %d\nmask %d\ngames %d\n", ladder.picks, ladder.side, ladder.mask, ladder.games) .. league_text())
 end
 
 -- the players in the game make the draft order and own the places on court
 local function begin()
+  league = nil
   if nba.option("mode") == 1 and ladder_load() then return end
   if nba.option("draft") == 1 and nba.option("mode") == 0 and replay() then
+    if not nba.option("league") then league = nil elseif not league then league_fill() end
     cpu_draft()
     return
   end
@@ -419,18 +519,45 @@ local function begin()
     if r == 2 then for i = 1, #list // 2 do list[i], list[#list + 1 - i] = list[#list + 1 - i], list[i] end end
     for _, d in ipairs(list) do if need[d] >= r then order[#order + 1] = d end end
   end
+  if nba.option("league") and #drafters > 0 then
+    -- every team twice, the second time backwards; a side's two picks are its two players'
+    league = {}
+    local list, mine, turns = {}, {}, { {}, {} }
+    for _, d in ipairs(drafters) do
+      local s = side(d)
+      if #turns[s] == 0 then list[#list + 1] = -s; mine[nba.read16(team[s])] = true end
+      for _ = 1, need[d] do turns[s][#turns[s] + 1] = d end
+    end
+    for t = 0, 26 do if not mine[t] then list[#list + 1] = t end end
+    if o == 1 then for i = #list, 2, -1 do local j = math.random(i); list[i], list[j] = list[j], list[i] end end
+    order = {}
+    for r = 1, 2 do
+      for i = 1, #list do
+        local x = list[r == 1 and i or #list + 1 - i]
+        order[#order + 1] = x < 0 and turns[-x][r] or LEAGUE + x
+      end
+    end
+  end
+  last, grace, cpu_wait = nil, 0, CPU_FRAMES
   picks, taken, cursor, prev, rep, sorted = {}, {}, {}, {}, {}, {}
   -- the buttons already down (the Shoot that picked the team) do not count until let go
   for _, d in ipairs(drafters) do cursor[d], prev[d], rep[d], sorted[d] = 0, nba.input(d), 0, 1 end
   turn, timer = 1, math.floor(nba.option("timer")) * 60
   local s = {}
-  for _, d in ipairs(order) do s[#s + 1] = tostring(d) end
+  for _, d in ipairs(order) do if d < LEAGUE then s[#s + 1] = tostring(d) end end
   nba.log(string.format("fantasy draft: %d drafters, %d picks, order %s", #drafters, #order, table.concat(s, " ")))
   if #order == 0 then state = "done" else state = "draft" end
 end
 
 -- the pool place (from 0) under drafter d's cursor
 local function under(d) return VIEWS[sorted[d]][cursor[d] + 1] end
+
+-- who has the page: the player whose pick it is, or the next one to pick while computer teams do
+-- (after the last player's pick: he). Second result: picks until then, nil when there is none
+local function reader()
+  for i = turn, #order do if order[i] < LEAGUE then return order[i], i - turn end end
+  for i = turn - 1, 1, -1 do if order[i] and order[i] < LEAGUE then return order[i] end end
+end
 
 -- the first player who can be taken from the cursor on
 local function free_from(d)
@@ -448,23 +575,33 @@ local function open_place(d)
   end
 end
 
+-- on to the next pick: a player's or a computer team's
+local function advance()
+  local was = order[turn]
+  local reading = reader()
+  turn, timer = turn + 1, math.floor(nba.option("timer")) * 60
+  if turn > #order then finish(); return end
+  -- the next one with the page: his buttons that are down already do not count
+  local nx, ahead = reader()
+  if nx ~= reading or was < LEAGUE then prev[nx] = nba.input(nx) end
+  if order[turn] >= LEAGUE then cpu_wait = ahead and CPU_FRAMES or 5; return end
+  -- a player's pick after the computer's: a Shoot meant to skip those does not pick
+  if was >= LEAGUE then grace = 30 end
+  -- his cursor goes on from a player who is taken now
+  local v = VIEWS[sorted[nx]]
+  for _ = 1, #v do
+    if can_take(nx, under(nx)) then break end
+    cursor[nx] = (cursor[nx] + 1) % #v
+  end
+end
+
 local function pick(d, i)
   taken[i] = taken[i] or {}
   taken[i][#taken[i] + 1] = d
   local slot = open_place(d)
   picks[slot] = i
   nba.log(string.format("fantasy draft: pick %d, player %d takes %s for P%d", turn, d, POOL[i + 1].name, slot))
-  turn, timer = turn + 1, math.floor(nba.option("timer")) * 60
-  if turn > #order then finish(); return end
-  -- the next drafter: his buttons that are down already do not count either, and his cursor
-  -- goes on from a player who is taken now
-  local nx = order[turn]
-  prev[nx] = nba.input(nx)
-  local v = VIEWS[sorted[nx]]
-  for _ = 1, #v do
-    if can_take(nx, under(nx)) then break end
-    cursor[nx] = (cursor[nx] + 1) % #v
-  end
+  advance()
 end
 
 local function step(d)
@@ -489,7 +626,11 @@ local function step(d)
   cursor[d] = c
   if down("pass") then sorted[d] = sorted[d] % #VIEWS + 1; cursor[d] = 0 end
   prev[d] = i
-  if down("shoot") and can_take(d, under(d)) then pick(d, under(d)) end
+  if not down("shoot") then return end
+  if order[turn] ~= d then
+    -- the computer teams' picks up to the player's next, or to the end
+    repeat cpu_pick(order[turn] - LEAGUE); advance() until state ~= "draft" or order[turn] < LEAGUE
+  elseif grace == 0 and can_take(d, under(d)) then pick(d, under(d)) end
 end
 
 -- a picture of the game at most w x h, in the middle of that box, standing on its lower edge
@@ -511,8 +652,11 @@ local function draw_cell(x, y, k, v, here)
   picture(x + 1, y + 1, CELL_W - 4, CELL_H - 12, e.face)
   picture(x + 1, y + CELL_H - 10, CELL_W - 4, 7, e.tag)
   if v.attr then nba.text(x + 1, y + 1, v.attr == 0 and e.all or e.r[v.attr], 0xffff80) end
-  if not can_take(order[turn], k) then nba.rect(x, y, CELL_W - 2, CELL_H - 2, 0xb0000000, true) end
-  for n, who in ipairs(taken[k] or {}) do nba.text(x + CELL_W - 19, y + 1 + 9 * (n - 1), "P" .. who, COLOR[who]) end
+  if not can_take(reader(), k) then nba.rect(x, y, CELL_W - 2, CELL_H - 2, 0xb0000000, true) end
+  for n, who in ipairs(taken[k] or {}) do
+    local t = who >= LEAGUE and SHORT[who - LEAGUE + 1] or "P" .. who
+    nba.text(x + CELL_W - 3 - 8 * #t, y + 1 + 9 * (n - 1), t, COLOR[who] or 0xc0c0c0)
+  end
   if here then nba.rect(x - 1, y - 1, CELL_W, CELL_H, 0xffff40) end
 end
 
@@ -539,7 +683,7 @@ end
 local function draw_picks(y)
   for k = 1, 4 do
     local x = 4 + (k - 1) * 98
-    local now = order[turn] and open_place(order[turn]) == k
+    local now = order[turn] < LEAGUE and open_place(order[turn]) == k
     nba.rect(x, y, 96, 23, now and 0xff504010 or 0xff181818, true)
     nba.text(x + 2, y + 8, "P" .. k, COLOR[k])
     local e = picks[k] and POOL[picks[k] + 1]
@@ -558,16 +702,24 @@ local function team_name(s)
 end
 
 local function draw()
-  local d = order[turn]
+  local d, ahead = reader()
+  local cpu = order[turn] >= LEAGUE
   local v, c = VIEWS[sorted[d]], cursor[d]
   nba.rect(0, 0, 400, 254, 0xff080c1c, true)
   nba.text(4, 4, string.format("FANTASY DRAFT  PICK %d OF %d", turn, #order), 0xffff80)
-  if nba.option("timer") > 0 then
+  if cpu then
+    local t = ahead and "YOU PICK IN " .. ahead or "LAST PICKS"
+    nba.text(396 - 8 * #t, 4, t, 0xffffff)
+  elseif nba.option("timer") > 0 then
     local left = (timer + 59) // 60
     nba.text(396 - 8 * #("TIME " .. left), 4, "TIME " .. left, left <= 5 and 0xff4040 or 0xffffff)
   end
   local slot = open_place(d)
-  nba.text(4, 15, string.format("P%d %s: %s", d, team_name(side(d)), slot == d and "PICK YOUR PLAYER" or "PICK YOUR TEAMMATE"), COLOR[d])
+  if cpu then
+    local t = TEAMS[order[turn] - LEAGUE + 1] .. " IS PICKING"
+    if last then t = TEAMS[last[1] + 1] .. " TAKES " .. POOL[last[2] + 1].name:match("(%S+)$") end
+    nba.text(4, 15, t:upper():sub(1, 33), 0xffffff)
+  else nba.text(4, 15, string.format("P%d %s: %s", d, team_name(side(d)), slot == d and "PICK YOUR PLAYER" or "PICK YOUR TEAMMATE"), COLOR[d]) end
   local by = "BY " .. v.label
   nba.text(396 - 8 * #by, 15, by, 0x80c0ff)
   local row = c // COLS
@@ -586,9 +738,32 @@ local function draw()
   nba.rect(260, GRID_Y + (188 - len) * top // math.max(1, rows - ROWS), 2, len, 0xffffff80, true)
   draw_card(POOL[v[c + 1] + 1])
   draw_picks(218)
-  nba.text(4, 244, "SHOOT PICK  PASS SORT  TURBO+STICK PAGE", 0x909090)
+  nba.text(4, 244, cpu and "SHOOT SKIP AHEAD  PASS SORT" or "SHOOT PICK  PASS SORT  TURBO+STICK PAGE", 0x909090)
   local at = string.format("%d/%d", c + 1, #v)
   nba.text(396 - 8 * #at, 244, at, 0x909090)
+end
+
+-- the league after the draft: every team with its two players
+local function draw_league()
+  nba.rect(0, 0, 400, 254, 0xff080c1c, true)
+  nba.text(4, 4, "THE LEAGUE AFTER THE DRAFT", 0xffff80)
+  nba.text(292, 4, "SHOOT GOES ON", 0x909090)
+  for t = 0, 26 do
+    local x, y = 4 + t // 9 * 132, 16 + t % 9 * 26
+    local l, s = league[t], nil
+    for n = 2, 1, -1 do
+      if nba.read16(team[n]) == t and picks[2 * n - 1] and picks[2 * n] then l, s = { picks[2 * n - 1], picks[2 * n] }, n end
+    end
+    nba.rect(x, y, 129, 24, s == 1 and 0xff2040a0 or s == 2 and 0xff902020 or 0xff202848, true)
+    nba.text(x + 48, y + 3, BRIEF[t] or TEAMS[t + 1]:upper(), 0xffffff)
+    for j = 1, 2 do
+      local e = l and l[j] and POOL[l[j] + 1]
+      if e then
+        picture(x + 1 + (j - 1) * 23, y + 1, 22, 22, e.face)
+        picture(x + 48 + (j - 1) * 41, y + 14, 39, 8, e.tag)
+      end
+    end
+  end
 end
 
 -- the draft is done and the game goes on from team select: who plays, until the matchup screen
@@ -606,6 +781,8 @@ local function draw_teams()
       if e then
         picture(x + 4 + j * 94, 80, 92, 64, e.face)
         picture(x + 4 + j * 94, 152, 92, 10, e.tag)
+      elseif s == league_side then
+        if j == 0 then nba.text(x + 33, 110, "A TEAM OF THE", 0xa0a0a0); nba.text(x + 69, 120, "LEAGUE", 0xa0a0a0) end
       else
         nba.text(x + 22 + j * 94, 110, "TEAM'S", 0xa0a0a0)
         nba.text(x + 34 + j * 94, 120, "OWN", 0xa0a0a0)
@@ -619,6 +796,17 @@ local function hold_pairs()
   for s = 1, 2 do
     local t = nba.read16(team[s])
     local a, b = 2 * s - 1, 2 * s
+    if s == league_side and t <= 26 and league_for ~= t then
+      local l = league_pair(t)
+      league_for = t
+      for j, k in ipairs({ a, b }) do
+        local was = picks[k] and POOL[picks[k] + 1]
+        if sh and was and was.kind == "h" then nba.write16(sh + 16 * (k - 1), 0xffff) end
+        picks[k] = l[j]
+      end
+      if held_team[s] == t then restore(s) end
+      nba.log(string.format("fantasy draft: the computer plays %s with %s and %s", TEAMS[t + 1], POOL[l[1] + 1].name, POOL[l[2] + 1].name))
+    end
     -- (-1, read as 65535, while the side has no team yet)
     if t <= 26 and (picks[a] or picks[b]) then
       if held_team[s] ~= t then restore(s) end
@@ -654,7 +842,7 @@ function on_frame()
   local g = nba.read16(gs)
   if g == 0 or g == 1 then
     countdown(true)
-    if state ~= "idle" then restore(2); restore(1); held_team = {}; state = "idle"; after_tip = 0; ladder = nil; opp_logged = false end
+    if state ~= "idle" then restore(2); restore(1); held_team = {}; state = "idle"; after_tip = 0; ladder = nil; opp_logged = false; league, league_side, league_for = nil, nil, nil end
     played = false
     return
   end
@@ -692,13 +880,32 @@ function on_frame()
   if state == "draft" then
     for k = 1, 4 do nba.hold(k, 2) end
     nba.write16(exit, nba.read16(exit) | HOLD_BIT)
-    local d = order[turn]
+    if grace > 0 then grace = grace - 1 end
+    local at = turn
+    local d = reader()
     step(d)
-    if state == "draft" and nba.option("timer") > 0 and order[turn] == d then
+    if state == "draft" and turn == at and order[turn] >= LEAGUE then
+      cpu_wait = cpu_wait - 1
+      if cpu_wait <= 0 then cpu_pick(order[turn] - LEAGUE); advance() end
+    elseif state == "draft" and turn == at and nba.option("timer") > 0 then
       timer = timer - 1
       if timer <= 0 then pick(d, free_from(d)) end
     end
     if state == "draft" then draw() end
+  end
+  if state == "board" then
+    -- until somebody presses Shoot, or 15 seconds
+    for k = 1, 4 do nba.hold(k, 2) end
+    nba.write16(exit, nba.read16(exit) | HOLD_BIT)
+    draw_league()
+    board = board + 1
+    local go = board > 15 * 55
+    for _, d in ipairs(drafters) do
+      local i = nba.input(d)
+      if board > 30 and i.shoot and not prev[d].shoot then go = true end
+      prev[d] = i
+    end
+    if go then state = "done" end
   end
   if state == "done" and nba.read16(exit) & HOLD_BIT ~= 0 then
     nba.write16(exit, nba.read16(exit) & ~HOLD_BIT)     -- the game goes on
