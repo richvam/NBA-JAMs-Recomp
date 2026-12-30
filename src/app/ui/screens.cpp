@@ -759,8 +759,7 @@ screen make_about(const about_state &st)
 		{ "Pause menu, in a game", "Esc" }, { "Pause without the menu", "P" }, { "Help over the game", "F1" }, { "TEST switch (service menu)", "F2" },
 		{ "Reset the game", "F3" }, { "Service credit", "9" }, { "Picture look", "F4" }, { "Scaling", "F5" },
 		{ "Scanline strength", "F6" }, { "Picture shape", "F7" }, { "Sides of a 4:3 picture", "F8" },
-		{ "Fullscreen", kFull }, { "Screenshot", kShot }, { "Volume", "- and +" }, { "Online game, from the menu", "N" },
-		{ "Chat, online", "T or /" },
+		{ "Fullscreen", kFull }, { "Screenshot", kShot }, { "Volume", "- and +" }, { "Online game, chat in it", "N in the menu, T or /" },
 	};
 #ifdef __ANDROID__
 	// a phone or handheld: touch, the back gesture and a controller, no F keys (R7.1)
