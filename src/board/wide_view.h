@@ -60,6 +60,12 @@ public:
 	wide_view(const wide_view &) = delete;
 	wide_view &operator=(const wide_view &) = delete;
 
+	// watches the machine again after something else did (each machine has one watcher)
+	void attach();
+	// photo mode: only the court, the players and the crowd. Left out are the score, names, turbo
+	// bars and messages, and the numbers and CPU signs over the players
+	void set_clean(bool on) { m_clean = on; }
+
 	int columns() const { return m_cols; }
 	// the last finished frame: 16-bit pixels (palette and colour, as the board's video RAM),
 	// columns() wide and HEIGHT high, `pitch()` pixels a row.
@@ -128,6 +134,7 @@ private:
 	int m_tly = 0;                 // the camera's top line this frame (Hangtime scrolls up and down)
 	int m_cols, m_left;            // the view is columns m_left .. m_left + m_cols - 1
 	bool m_full = false;           // the whole court: the camera stands still
+	bool m_clean = false;          // no score, names or messages
 	int m_tiles = 1;               // 2: the halves are drawn apart, each into its own picture
 	int m_tile_w = 0, m_tile_left = 0;   // a half's width, and its first column in its picture
 	std::vector<u16> m_work, m_done;     // one picture (PITCH x ROWS) per tile

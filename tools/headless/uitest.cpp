@@ -1305,6 +1305,7 @@ int main(int argc, char **argv)
 			pause_state w = po;
 			w.watching = true; w.open_seats = 0b1010; w.people = h.people;
 			screen wp = make_pause(w);
+			CHECK(!hp.find(ps_photo) && make_pause(pause_state()).find(ps_photo), "Pause menu: photo mode offline only");
 			CHECK(hp.find(ps_names) && !make_pause(pause_state()).find(ps_names), "Pause menu online: the players' names are switched there");
 			CHECK(hp.find(ps_lobby) && hp.find(ps_person0 + 2) && hp.find(ps_person0 + 4) && !hp.find(ps_person0) && !hp.find(ps_seat0 + 1) && !wp.find(ps_person0 + 2) && !wp.find(ps_lobby) &&
 			      wp.find(ps_seat0 + 1) && wp.find(ps_seat0 + 3) && !wp.find(ps_seat0), "Pause menu online: the host ends the game or removes somebody; who watches can take an open seat");
@@ -1423,6 +1424,37 @@ int main(int argc, char **argv)
 				CHECK(fits, "Replay bar: at 4:3 and wider, no control leaves the picture or covers another");
 				CHECK(only.size() == 1 && only[0].id == wb_line, "Replay bar: with the controls hidden only the timeline is left");
 				write_png(out, "replays_3_bar.png", sheet);
+				// photo mode's bar (W7.2): the same checks, at the narrowest and wider
+				{
+					canvas ph(400, 40 * 5);
+					bool there = true, inside = true;
+					int room = 99, at = 0;
+					for (device d : { device::keyboard, device::xbox, device::playstation, device::nintendo, device::touch })
+					{
+						for (int wide : { 400, 480, 640, 960 })
+							for (bool score : { true, false })
+							{
+								canvas c(wide, 270);
+								photo_bar b;
+								b.moment = score ? "1:01:40.33" : "+600 frames"; b.look = "Curved CRT";
+								if (wide == 400) room = std::min(room, photo_bar_gap(d, wide));
+								const std::vector<bar_spot> sp = draw_photo_bar(c, b, d);
+								for (int id = pb_zoom_out; id <= pb_back; id++) there = there && std::count_if(sp.begin(), sp.end(), [&](const bar_spot &s) { return s.id == id; }) == 1;
+								for (size_t i = 0; i < sp.size(); i++)
+								{
+									const rectf &r = sp[i].r;
+									inside = inside && r.x >= 0 && r.x + r.w <= float(wide) + 0.5f && r.y >= 270 - kPhotoBarH && r.y + r.h <= 270 && r.w >= 9 && r.h >= 9;
+									for (size_t k = 0; k < i; k++) inside = inside && (sp[k].r.x + sp[k].r.w <= r.x + 0.01f || r.x + r.w <= sp[k].r.x + 0.01f || sp[k].r.y + sp[k].r.h <= r.y + 0.01f || r.y + r.h <= sp[k].r.y + 0.01f);
+								}
+								if (wide == 400 && score) for (int y = 0; y < 36; y++) for (int x = 0; x < 400; x++) ph.px[size_t(at * 40 + y) * 400 + size_t(x)] = 0xff000000 | c.px[size_t(234 + y) * 400 + size_t(x)];
+							}
+						at++;
+					}
+					write_png(out, "photo_bar.png", ph);
+					CHECK(there, "Photo bar: every control is there once on every device");
+					CHECK(room >= 4, "Photo bar: at 400 pixels there is still room between the controls");
+					CHECK(inside, "Photo bar: no control leaves the picture or covers another");
+				}
 				// the inputs: on their own side, clear of the middle and of the bar, on every width
 				bool clear = true, sides = true;
 				for (int wide : { 400, 536, 904 })

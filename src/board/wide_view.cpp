@@ -14,7 +14,7 @@ constexpr u32 OXVAL = 0x80, OXPOS = 0x90, OYPOS = 0xb0, OZPOS = 0xd0, OFLAGS = 0
               OXANI = 0x1e0, OMISC = 0x210;
 // OFLAGS and OCTRL bits
 constexpr u16 M_CHARGEN = 0x4000;   // Hangtime: a text object drawn its own way
-constexpr u16 M_SHAD = 0x200, M_NOSCALE = 0x1000;
+constexpr u16 M_SHAD = 0x200, M_NOCOLL = 0x800, M_NOSCALE = 0x1000;
 constexpr u16 M_FLIPH = 0x10, M_FLIPV = 0x20, M_3DQ = 0x40, M_ZEROCOMP = 0x80, M_3D = 0x100, M_SCRNREL = 0x2000;
 // the court floor (NDSP1.ASM gnd_dodma): the court picture is gndi_w x gndi_h pixels, a line is
 // drawn 400 wide from gndi_w/2-200 plus gndpos_t[40 + line], line 0 at screen y gndi_y - WORLDTLY
@@ -57,6 +57,11 @@ wide_view::wide_view(arcade_machine &mach, const wide_symbols &sym, int columns,
 	m_work.assign(size_t(PITCH) * ROWS * m_tiles, 0);
 	m_done = m_work;
 	if (m_tiles > 1) m_joined.assign(size_t(m_cols) * HEIGHT, 0);
+	attach();
+}
+
+void wide_view::attach()
+{
 	m.watch_pc(s.display, [this]() { frame_start(); });
 	m.observe_dma([this](const u16 *regs) { on_dma(regs); });
 }
@@ -174,6 +179,9 @@ void wide_view::frame_start()
 		// Full court: every player is in the view, so the arrows that point to a player off the
 		// game's own screen are left out (the one 28 x 16 picture the games fix to the screen)
 		if (m_full && (flags & M_SCRNREL) && w == 28 && h == 16) k.skip = true;
+		// the number or CPU sign over a player: the 3D pictures that are neither scaled nor touched
+		bool const sign = (flags & (M_NOCOLL | M_3D | M_NOSCALE)) == (M_NOCOLL | M_3D | M_NOSCALE) && !(flags & M_SHAD);
+		if (m_clean && ((flags & (M_SCRNREL | M_CHARGEN)) || sign)) k.skip = true;
 		int q = -1;                    // quick perspective: the gndpos_t entry
 		if (flags & M_SCRNREL)
 			k.shift = hud_shift(s16(r16(o + OXPOS)) + (ctrl & M_FLIPH ? 0 : w / 2), s16(r16(o + OYPOS)) + (ctrl & M_FLIPV ? 0 : h - 1));   // names, turbo bars, messages
@@ -224,6 +232,7 @@ void wide_view::frame_start()
 			// wholly outside the view (the game's own test, with the unscaled size)
 			int const vx = x + LEFT + m_base - (ctrl & M_FLIPH ? w - 1 : 0);
 			if (vx >= m_left + m_cols || vx + w <= m_left) k.own = false;
+			if (k.skip) k.own = false;
 		}
 		// where the game's own (uncut) command for it starts: told apart from a mirrored twin with
 		// the same image (the crowd on both sides) by its place
@@ -441,6 +450,7 @@ bool wide_view::draw_object(u16 *regs)
 			return true;
 		}
 	}
+	if (m_clean) return false;
 	// the game's extra queue (messages, arrows): placed like the on-screen text
 	int const x = int(regs[R_XSTART] & 0x3ff) - LEFT, w = regs[R_WIDTH] & 0x3ff;
 	regs[R_XSTART] = u16(game_x(regs[R_XSTART]) + hud_shift(regs[R_COMMAND] & M_FLIPH ? x - w / 2 : x + w / 2,

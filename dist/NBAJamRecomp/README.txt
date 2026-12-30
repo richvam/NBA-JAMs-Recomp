@@ -12,7 +12,7 @@ directions move, A (Enter) chooses, B (Esc) goes back, the shoulder buttons
 
 In a game, Esc, the Guide button, or Start held for one second (a quick press
 still joins the game) open the pause menu: resume, volume, screenshot, settings,
-controls, help, coins, service credit, TEST switch, reset, and "Quit to the
+photo mode, controls, help, coins, service credit, TEST switch, reset, and "Quit to the
 game list".
 
 "News" in the menu tells you when a newer version is published (it only tells
@@ -90,6 +90,8 @@ CONTROLS
   F10  frame times: frame rate, frame time and a graph (Settings, Video too)
   F11  fullscreen (or Alt+Enter; on a Mac also Ctrl+Cmd+F or Cmd+Return)
   F12  screenshot (PNG in the screenshots\ folder; Print Screen works too)
+  Photo mode is in the pause menu (offline) and in a replay's menu: move and zoom
+       over the whole court, hide the score, step frame by frame, save a picture
   P    pause without the menu        - / +  volume
   9    service button (credit)
 

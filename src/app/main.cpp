@@ -28,6 +28,7 @@
 #include "controls.h"
 #include "shaders.h"
 #include "wide_view.h"
+#include "photo_cam.h"
 #include "frame_guard.h"
 #include "replay.h"
 #include "file_dialog.h"
@@ -503,7 +504,7 @@ private:
 	const char *screen_name() const;
 	void gallery_loop();
 	void rom_art_loop();
-	enum class screen { menu, settings, net_menu, net_lobby, game, about, mods, mod_detail, controls, news, pause, touch_arrange, replays };
+	enum class screen { menu, settings, net_menu, net_lobby, game, about, mods, mod_detail, controls, news, pause, touch_arrange, replays, photo };
 	// on-screen touch controls (R7.3)
 	touch_pad m_touch;
 	// D2: the second-screen panel (docs/DUALSCREEN.md): an Android Presentation, or on a
@@ -554,6 +555,40 @@ private:
 	bool pause_held(SDL_GameController *c);
 	bool pause_shortcut();
 	void open_pause();
+	// photo mode (W7.2): an offline game or a replay stands still, and a flat camera goes over the court
+	struct photo_state
+	{
+		bool replay = false;
+		std::vector<u8> here;                    // offline: the game as it was, to go on from
+		std::vector<u32> here_frame;             // and the picture it showed
+		u32 here_hash = 0;
+		int step = 0;                            // frames looked ahead (offline)
+		std::vector<std::vector<u8>> marks;      // the game at step 0, MARK, 2 * MARK...
+		std::vector<u32> px;                     // the picture: the whole court, or the game's own screen
+		int w = 0, h = 0;
+		bool court = false, score = true, bar = true, stale = false;
+		int look = 0;
+		photo_cam cam;
+		unsigned last = 0;
+		bool drag = false;                       // the mouse holds the picture
+		struct finger { long long id; float x, y; };
+		std::vector<finger> fingers;
+		std::string bar_key;                     // what the bar last drawn showed
+		std::vector<ui::bar_spot> spots;
+		int bar_scale = 1;                       // window pixels a pixel of the bar
+		canvas bar_cv{ 1, 1 };
+	} m_photo;
+	static constexpr int PHOTO_MARK = 15, PHOTO_MOST = 600;
+	void open_photo();
+	void close_photo();                          // the game is exactly as it was
+	void photo_take();                           // draws the picture of this moment
+	void photo_step(int dir);
+	void photo_do(int id);                       // a ui::photo_bar_id
+	void photo_bar_draw(int ww, int wh);
+	void photo_present(int ww, int wh, bool save);
+	bool photo_event(const SDL_Event &e);        // true: it was for photo mode
+	void photo_window(int &ww, int &wh) const;
+	void photo_frame();
 	void resume_game();
 	bool pause_frame();
 	bool step_game(bool menu_open);
@@ -1524,6 +1559,7 @@ void app::poll_events()
 			ui::raw_event raw;
 			if (ui::from_sdl(e, m_ui_shown, m_ui_ww, m_ui_wh, raw)) m_ui_in.feed(raw, SDL_GetTicks());
 		}
+		if (m_screen == screen::photo && photo_event(e)) continue;
 		// a replay's bar shows the buttons of the device used last
 		if (watching() && m_screen == screen::game)
 		{
@@ -1972,6 +2008,7 @@ const char *app::screen_name() const
 	case screen::replays: return "replays";
 	case screen::pause: return m_take != take::off ? "take_over" : m_play.active() ? "watch_menu" : "pause";
 	case screen::touch_arrange: return "touch_arrange";
+	case screen::photo: return "photo";
 	}
 	return "?";
 }
@@ -2318,6 +2355,7 @@ bool app::start_game(int index, bool net_client, const replay *from)
 
 void app::stop_game(bool keep_resume)
 {
+	if (m_screen == screen::photo) close_photo();
 	if (m_mach) rec_save(m_rb_on ? m_rb_game.final_hash() : m_mach->state_hash());   // rollback: only its final frames are recorded
 	m_rb_on = false;
 	m_rec_on = false;
@@ -4878,6 +4916,7 @@ bool app::watch_menu_frame()
 				save_screenshot(g.px.data(), g.w, g.h);
 				break;
 			}
+			case ui::wt_photo: open_photo(); if (m_screen == screen::photo) return ran; break;
 			case ui::wt_quit: stop_game(); open_replays(m_watch_path); return ran;
 			default: break;
 		}
@@ -5108,6 +5147,7 @@ void app::went_background()
 		message("You left the online game when the app was put away", 6000);
 		return;
 	}
+	if (m_screen == screen::photo) close_photo();
 	if (m_screen == screen::game) open_pause();
 	rec_save(m_mach->state_hash());          // in case the system closes the app; written again when the game ends
 	if (m_guest) return;                     // a replay, or a game taken over from one, is not kept
@@ -5308,6 +5348,7 @@ bool app::pause_frame()
 			save_screenshot(g.px.data(), w, h);           // the game picture, without the menu
 			break;
 		}
+		case ui::ps_photo: open_photo(); if (m_screen == screen::photo) return ran; break;
 		case ui::ps_quit:
 			if (m_net_game) m_pause_scr.ask("Leave the lobby? The game ends for you.", ui::ps_quit);
 			else { stop_game(); return ran; }
@@ -5345,6 +5386,420 @@ bool app::pause_frame()
 	if (m_net_game && m_net.desynced()) m_pause_scr.toast("DESYNC: restart the online game", now, 500);
 	show_over_game(m_pause_scr);
 	return ran;
+}
+
+// ---------------------------------------------------------------- photo mode (W7.2)
+// The picture is drawn by a look ahead: the machine runs a few frames with a view of the whole
+// court watching it, and is then put back to where it was. A replay really moves when it is
+// stepped; an offline game only looks ahead, and goes on from where it was paused.
+void app::open_photo()
+{
+	if (!m_mach || m_net_game || taking()) return;
+	if (m_play.active() && m_play.seeking()) { message("Wait until it is there", 1500); return; }
+	m_photo = photo_state();
+	photo_state &p = m_photo;
+	p.replay = m_play.active();
+	if (!m_mach->save_state_to(p.here)) { message("Photo mode does not work here: " + m_mach->state_error(), 5000); return; }
+	p.here_frame.assign(m_mach->frame(), m_mach->frame() + size_t(m_mach->width()) * m_mach->height());
+	p.here_hash = m_mach->state_hash();
+	p.marks = { p.here };
+	p.look = std::clamp(m_cfg.shader, 0, kNumShaders - 1);
+	if (p.replay) m_watch_paused = true;
+	SDL_ClearQueuedAudio(m_audio);
+	m_screen = screen::photo;
+	m_photo.last = SDL_GetTicks();
+	photo_take();
+	photo_do(ui::pb_reset);
+	SDL_Log("photo mode opened, game state %08x, %s", p.here_hash, p.court ? "the whole court" : "the game's screen");
+}
+
+void app::close_photo()
+{
+	photo_state &p = m_photo;
+	if (!p.replay)
+	{
+		m_mach->load_state(p.here);
+		m_mach->show_frame(p.here_frame);
+	}
+	m_abuf.clear();
+	m_mach->take_audio(m_abuf);
+	m_abuf.clear();
+	SDL_ClearQueuedAudio(m_audio);
+	m_join.jump();
+	m_gl.show_hud(false);
+	m_hud_key.clear();                       // the touch controls are drawn again
+	SDL_Log("photo mode closed, game state %08x%s", m_mach->state_hash(), p.replay ? "" : m_mach->state_hash() == p.here_hash ? ", as before" : ", NOT as before");
+	m_photo = photo_state();
+	m_screen = screen::pause;
+}
+
+void app::photo_take()
+{
+	photo_state &p = m_photo;
+	const int bw = m_mach->width(), bh = m_mach->height();
+	const std::vector<u32> screen_px(m_mach->frame(), m_mach->frame() + size_t(bw) * bh);
+	const int was = p.w;
+	p.stale = false;
+	p.court = false;
+	std::vector<u8> now;
+	const wide_game *wg = m_cur_game >= 0 ? wide_game_for(game_list()[size_t(m_cur_game)].id) : nullptr;
+	wide_symbols ws;
+	if (wg && wide_symbols_of(ws) && m_mach->save_state_to(now))
+	{
+		{
+			wide_view v(*m_mach, ws, wide_view::full_court_columns(*wg), *wg);
+			v.set_clean(!p.score);
+			for (int i = 0; i < 8 && v.frames() < 1; i++) m_mach->run_frame();
+			if (v.frames() >= 1 && v.is_wide() && m_mach->pens())
+			{
+				p.court = true;
+				p.w = v.columns();
+				p.h = wide_view::HEIGHT;
+				p.px.resize(size_t(p.w) * p.h);
+				const u32 *pens = m_mach->pens();
+				for (int y = 0; y < p.h; y++)
+					for (int x = 0; x < p.w; x++) p.px[size_t(y) * p.w + x] = pens[v.picture()[size_t(y) * v.pitch() + x] & 0x7fff] | 0xff000000u;
+			}
+		}
+		m_mach->load_state(now);
+		m_mach->show_frame(screen_px);
+		m_abuf.clear();
+		m_mach->take_audio(m_abuf);
+		m_abuf.clear();
+		if (m_wide) m_wide->attach();
+	}
+	if (!p.court) { p.px = screen_px; p.w = bw; p.h = bh; }
+	p.cam.w = p.w;
+	p.cam.h = p.h;
+	int ww, wh;
+	photo_window(ww, wh);
+	if (was && was != p.w) photo_do(ui::pb_reset);          // from the court to a fixed screen, or back
+	else p.cam.clamp(ww, wh);
+}
+
+// one frame on or back, seen at once
+void app::photo_step(int dir)
+{
+	photo_state &p = m_photo;
+	if (p.replay)
+	{
+		if (m_play.seeking() || (dir < 0 && m_play.pos() == 0)) return;
+		watch_seek(u32(int(m_play.pos()) + dir));
+		p.stale = true;                      // the picture is taken when it is there
+		return;
+	}
+	const int to = std::clamp(p.step + dir, 0, PHOTO_MOST);
+	if (to == p.step) { message(dir < 0 ? "This is where the game was paused" : "No further from here", 1500); return; }
+	// the game's own wide view stays at the moment it goes on from
+	m_mach->watch_pc(0, nullptr);
+	m_mach->observe_dma(nullptr);
+	if (dir < 0)
+	{
+		p.step = to / PHOTO_MARK * PHOTO_MARK;
+		m_mach->load_state(p.marks[size_t(p.step / PHOTO_MARK)]);
+		if (p.step == 0) m_mach->show_frame(p.here_frame);
+	}
+	while (p.step < to)
+	{
+		m_mach->run_frame();                 // with what was pressed when it stopped
+		p.step++;
+		if (p.step % PHOTO_MARK == 0 && p.marks.size() == size_t(p.step / PHOTO_MARK)) p.marks.push_back(m_mach->save_state());
+	}
+	if (m_wide) m_wide->attach();
+	photo_take();
+}
+
+void app::photo_window(int &ww, int &wh) const
+{
+	ww = wh = 0;
+	if (m_gl.ok()) m_gl.drawable_size(ww, wh);
+	else if (m_ren) SDL_GetRendererOutputSize(m_ren, &ww, &wh);
+	ww = std::max(1, ww);
+	wh = std::max(1, wh);
+}
+
+void app::photo_do(int id)
+{
+	photo_state &p = m_photo;
+	int ww, wh;
+	photo_window(ww, wh);
+	switch (id)
+	{
+	case ui::pb_zoom_in: p.cam.zoom(1.25, ww / 2.0, wh / 2.0, ww, wh); break;
+	case ui::pb_zoom_out: p.cam.zoom(0.8, ww / 2.0, wh / 2.0, ww, wh); break;
+	case ui::pb_step_back: photo_step(-1); break;
+	case ui::pb_step_forward: photo_step(1); break;
+	case ui::pb_score:
+		if (!p.court) { message("Only during play", 1500); break; }
+		p.score = !p.score;
+		photo_take();
+		break;
+	case ui::pb_look: p.look = (p.look + 1) % kNumShaders; break;
+	case ui::pb_save: photo_present(ww, wh, true); break;
+	case ui::pb_hide:
+		p.bar = !p.bar;
+		if (!p.bar)
+		{
+			const ui::device d = m_ui_in.last_device();
+			message(d == ui::device::touch ? "Tap to show the controls" : d == ui::device::keyboard || d == ui::device::mouse ? "H shows the controls" : "The same button shows the controls", 2000);
+		}
+		break;
+	case ui::pb_reset:
+	{
+		// what the game's own camera sees, the picture as high as the window
+		p.cam.lines = p.h;
+		p.cam.x = p.w / 2.0;
+		p.cam.y = p.h / 2.0;
+		wide_symbols ws;
+		if (p.court && wide_symbols_of(ws)) p.cam.x += s16(m_mach->peek16(ws.gndx + 16));
+		p.cam.clamp(ww, wh);
+		break;
+	}
+	case ui::pb_back: close_photo(); break;
+	default: break;
+	}
+}
+
+bool app::photo_event(const SDL_Event &e)
+{
+	photo_state &p = m_photo;
+	int ww, wh, lw = 1, lh = 1;
+	photo_window(ww, wh);
+	if (m_win) SDL_GetWindowSize(m_win, &lw, &lh);
+	const double sx = double(ww) / std::max(1, lw), sy = double(wh) / std::max(1, lh);     // high-DPI windows
+	auto spot = [&](double x, double y) {
+		if (!p.bar) return int(ui::pb_none);
+		const float cx = float(x * p.bar_cv.w / ww), cy = float(y * p.bar_cv.h / wh);
+		for (const ui::bar_spot &s : p.spots) if (s.id != ui::pb_none && s.r.has(cx, cy)) return s.id;
+		return cy >= float(p.bar_cv.h - ui::kPhotoBarH) ? -1 : int(ui::pb_none);
+	};
+	switch (e.type)
+	{
+	case SDL_KEYDOWN:
+	{
+		const SDL_Keycode k = e.key.keysym.sym;
+		const bool alt = (e.key.keysym.mod & (KMOD_ALT | KMOD_GUI)) != 0;
+		if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_F11 || (k == SDLK_RETURN && alt) || (k == SDLK_f && alt)) return false;
+		m_ui_in.saw(ui::device::keyboard);
+		if (k == SDLK_COMMA) photo_do(ui::pb_step_back);           // held down: it goes on
+		else if (k == SDLK_PERIOD) photo_do(ui::pb_step_forward);
+		else if (k == SDLK_MINUS || k == SDLK_KP_MINUS) photo_do(ui::pb_zoom_out);
+		else if (k == SDLK_EQUALS || k == SDLK_PLUS || k == SDLK_KP_PLUS) photo_do(ui::pb_zoom_in);
+		else if (e.key.repeat) return true;
+		else if (k == SDLK_n) photo_do(ui::pb_score);
+		else if (k == SDLK_l || k == SDLK_F4) photo_do(ui::pb_look);
+		else if (k == SDLK_r) photo_do(ui::pb_reset);
+		else if (k == SDLK_h) photo_do(ui::pb_hide);
+		else if (k == SDLK_SPACE || k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_F12 || k == SDLK_PRINTSCREEN) photo_do(ui::pb_save);
+		return true;                                               // nothing else acts on the game here
+	}
+	case SDL_CONTROLLERBUTTONDOWN:
+		m_ui_in.saw(ui::pad_family(SDL_GameControllerFromInstanceID(e.cbutton.which)));
+		switch (e.cbutton.button)
+		{
+		case SDL_CONTROLLER_BUTTON_B: case SDL_CONTROLLER_BUTTON_GUIDE: return false;     // back
+		case SDL_CONTROLLER_BUTTON_A: photo_do(ui::pb_save); break;
+		case SDL_CONTROLLER_BUTTON_X: photo_do(ui::pb_look); break;
+		case SDL_CONTROLLER_BUTTON_Y: photo_do(ui::pb_score); break;
+		case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: photo_do(ui::pb_step_back); break;
+		case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: photo_do(ui::pb_step_forward); break;
+		case SDL_CONTROLLER_BUTTON_RIGHTSTICK: photo_do(ui::pb_reset); break;
+		case SDL_CONTROLLER_BUTTON_BACK: photo_do(ui::pb_hide); break;
+		default: break;
+		}
+		return true;
+	case SDL_MOUSEBUTTONDOWN:
+	{
+		if (e.button.which == SDL_TOUCH_MOUSEID) return true;
+		m_ui_in.saw(ui::device::mouse);
+		if (e.button.button != SDL_BUTTON_LEFT) return true;
+		const int s = spot(e.button.x * sx, e.button.y * sy);
+		if (s == ui::pb_none) p.drag = true;
+		else if (s > 0) photo_do(s);
+		return true;
+	}
+	case SDL_MOUSEBUTTONUP: p.drag = false; return true;
+	case SDL_MOUSEMOTION:
+		if (e.motion.which != SDL_TOUCH_MOUSEID && p.drag) p.cam.move(-e.motion.xrel * sx, -e.motion.yrel * sy, ww, wh);
+		return true;
+	case SDL_MOUSEWHEEL:
+	{
+		int mx = 0, my = 0;
+		SDL_GetMouseState(&mx, &my);
+		const double n = e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e.wheel.y : e.wheel.y;
+		p.cam.zoom(std::pow(1.15, n), mx * sx, my * sy, ww, wh);
+		return true;
+	}
+	case SDL_FINGERDOWN:
+	case SDL_FINGERMOTION:
+	case SDL_FINGERUP:
+	{
+		if (SDL_GetTouchDeviceType(e.tfinger.touchId) != SDL_TOUCH_DEVICE_DIRECT) return true;
+		const float x = e.tfinger.x * float(ww), y = e.tfinger.y * float(wh);
+		auto &f = p.fingers;
+		auto it = std::find_if(f.begin(), f.end(), [&](const photo_state::finger &i) { return i.id == (long long)e.tfinger.fingerId; });
+		if (e.type == SDL_FINGERUP) { if (it != f.end()) f.erase(it); return true; }
+		if (e.type == SDL_FINGERDOWN)
+		{
+			m_ui_in.saw(ui::device::touch);
+			if (!p.bar) { p.bar = true; return true; }
+			const int s = spot(x, y);
+			if (s == ui::pb_none) f.push_back({ (long long)e.tfinger.fingerId, x, y });
+			else if (s > 0) photo_do(s);
+			return true;
+		}
+		if (it == f.end()) return true;
+		if (f.size() == 1) p.cam.move(it->x - x, it->y - y, ww, wh);
+		else
+		{
+			// two fingers: nearer as they go apart, and the picture goes along with their middle
+			const photo_state::finger &o = &f[0] == &*it ? f[1] : f[0];
+			const double before = std::hypot(it->x - o.x, it->y - o.y), after = std::hypot(x - o.x, y - o.y);
+			const double mx = (x + o.x) / 2.0, my = (y + o.y) / 2.0;
+			p.cam.move((it->x - x) / 2.0, (it->y - y) / 2.0, ww, wh);
+			if (before > 1 && after > 1) p.cam.zoom(after / before, mx, my, ww, wh);
+		}
+		it->x = x;
+		it->y = y;
+		return true;
+	}
+	default: return false;
+	}
+}
+
+// 1:05.32: the 32nd frame of that second
+static std::string replay_moment(u32 frame, double hz)
+{
+	const int second = int(frame / hz), in = int(frame - std::ceil(second * hz)) + 1;
+	return ui::clock_text(second) + (in < 10 ? ".0" : ".") + std::to_string(in);
+}
+
+// the bar and the message, drawn again only when they change
+void app::photo_bar_draw(int ww, int wh)
+{
+	photo_state &p = m_photo;
+	const unsigned now = SDL_GetTicks();
+	const std::string note = !m_message.empty() && now < m_message_until ? m_message : "";
+	const ui::device d = m_ui_in.last_device();
+	ui::photo_bar b;
+	b.look = shader_name(p.look);
+	b.look = b.look.substr(0, b.look.find(" ("));
+	b.moment = p.replay ? replay_moment(m_play.pos(), m_mach->refresh_hz())
+	         : p.step ? "+" + std::to_string(p.step) + (p.step == 1 ? " frame" : " frames") : "This moment";
+	const std::string key = std::to_string(ww) + "x" + std::to_string(wh) + "|" + std::to_string(int(d)) + (p.bar ? "B" : "") + "|" + b.look + "|" + b.moment + "|" + note;
+	if (key == p.bar_key) return;
+	p.bar_key = key;
+	p.bar_scale = std::max(1, std::min(ww / 400, wh / 270));
+	const int f = p.bar_scale;
+	p.bar_cv = canvas((ww + f - 1) / f, (wh + f - 1) / f);
+	std::fill(p.bar_cv.px.begin(), p.bar_cv.px.end(), 0u);
+	p.spots.clear();
+	if (p.bar) p.spots = ui::draw_photo_bar(p.bar_cv, b, d);
+	if (!note.empty())
+	{
+		const int h = 15, y = p.bar_cv.h - (p.bar ? ui::kPhotoBarH : 0) - h - 4;
+		const std::string t = note.substr(0, size_t(std::max(10, p.bar_cv.w / 8 - 2)));
+		p.bar_cv.fill(4, y, int(t.size()) * 8 + 8, h, 0xc0000000);
+		p.bar_cv.text(8, y + 4, t, 0xffffffff);
+	}
+	if (!m_gl.ok()) return;
+	std::vector<uint8_t> rgba(size_t(ww) * wh * 4);
+	for (int y = 0; y < wh; y++)
+		for (int x = 0; x < ww; x++)
+		{
+			const u32 c = p.bar_cv.px[size_t(y / f) * p.bar_cv.w + size_t(x / f)];
+			uint8_t *o = &rgba[(size_t(y) * ww + x) * 4];
+			o[0] = uint8_t(c >> 16); o[1] = uint8_t(c >> 8); o[2] = uint8_t(c); o[3] = uint8_t(c >> 24);
+		}
+	m_gl.set_hud(rgba.data(), ww, wh);
+}
+
+// save: what is in the window, without the bar, goes to a file as large as the window
+void app::photo_present(int ww, int wh, bool save)
+{
+	photo_state &p = m_photo;
+	const photo_cam::part c = p.cam.crop(ww, wh);
+	std::vector<u32> px(size_t(c.w) * c.h);
+	for (int y = 0; y < c.h; y++) std::copy_n(&p.px[size_t(c.y + y) * p.w + c.x], c.w, &px[size_t(y) * c.w]);
+	const int sides = m_cfg.side_fill == 1 ? 1 : 0;
+	if (m_gl.ok())
+	{
+		m_gl.show_hud(!save);
+		m_gl.present(px.data(), c.w, c.h, p.look, c.to, m_cfg.scan_strength, !save, sides);
+		if (!save) return;
+		std::vector<uint8_t> rgb;
+		int w = 0, h = 0;
+		if (!m_gl.capture(rgb, w, h)) { message("Could not create the picture", 3000); return; }
+		std::vector<u32> out(size_t(w) * h);
+		for (size_t i = 0; i < out.size(); i++) out[i] = 0xff000000u | u32(rgb[i * 3]) << 16 | u32(rgb[i * 3 + 1]) << 8 | rgb[i * 3 + 2];
+		save_screenshot(out.data(), w, h);
+		return;
+	}
+	if (!m_ren) return;
+	if (save)
+	{
+		// no OpenGL: each point of the window is the game's pixel under it
+		std::vector<u32> out(size_t(ww) * wh, 0xff000000u);
+		for (int y = std::max(0, c.to.y); y < std::min(wh, c.to.y + c.to.h); y++)
+			for (int x = std::max(0, c.to.x); x < std::min(ww, c.to.x + c.to.w); x++)
+				out[size_t(y) * ww + x] = px[size_t(s64(y - c.to.y) * c.h / c.to.h) * c.w + size_t(s64(x - c.to.x) * c.w / c.to.w)];
+		save_screenshot(out.data(), ww, wh);
+		return;
+	}
+	SDL_SetRenderDrawColor(m_ren, 0, 0, 0, 255);
+	SDL_RenderClear(m_ren);
+	auto draw = [&](const std::vector<u32> &from, int w, int h, const SDL_Rect &to, bool over) {
+		SDL_Texture *t = SDL_CreateTexture(m_ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, w, h);
+		if (!t) return;
+		SDL_UpdateTexture(t, nullptr, from.data(), w * 4);
+		SDL_SetTextureBlendMode(t, over ? SDL_BLENDMODE_BLEND : SDL_BLENDMODE_NONE);
+		SDL_RenderCopy(m_ren, t, nullptr, &to);
+		SDL_DestroyTexture(t);
+	};
+	draw(px, c.w, c.h, SDL_Rect{ c.to.x, c.to.y, c.to.w, c.to.h }, false);
+	draw(p.bar_cv.px, p.bar_cv.w, p.bar_cv.h, SDL_Rect{ 0, 0, p.bar_cv.w * p.bar_scale, p.bar_cv.h * p.bar_scale }, true);
+	SDL_RenderPresent(m_ren);
+}
+
+void app::photo_frame()
+{
+	photo_state &p = m_photo;
+	ui_frame_begin();
+	ui::event ev;
+	while (m_ui_in.next(ev)) {}                                    // photo_event has done what they mean
+	if (m_menu_back || m_menu_guide) { close_photo(); return; }
+	if (p.replay && p.stale)
+	{
+		if (m_play.seeking()) watch_step();
+		if (!m_play.seeking()) photo_take();
+	}
+	int ww, wh;
+	photo_window(ww, wh);
+	const unsigned now = SDL_GetTicks();
+	const double dt = std::min(0.1, (now - p.last) / 1000.0);
+	p.last = now;
+	double mx = 0, my = 0, nearer = 0;
+	if (!m_scripted)
+	{
+		const Uint8 *k = SDL_GetKeyboardState(nullptr);
+		mx += (k[SDL_SCANCODE_RIGHT] || k[SDL_SCANCODE_D]) - (k[SDL_SCANCODE_LEFT] || k[SDL_SCANCODE_A]);
+		my += (k[SDL_SCANCODE_DOWN] || k[SDL_SCANCODE_S]) - (k[SDL_SCANCODE_UP] || k[SDL_SCANCODE_W]);
+	}
+	for (SDL_GameController *c : m_pads)
+	{
+		auto stick = [&](SDL_GameControllerAxis a) { const double v = SDL_GameControllerGetAxis(c, a) / 32767.0; return std::abs(v) < 0.2 ? 0.0 : v; };
+		mx += stick(SDL_CONTROLLER_AXIS_LEFTX) + SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_DPAD_RIGHT) - SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_DPAD_LEFT);
+		my += stick(SDL_CONTROLLER_AXIS_LEFTY) + SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_DPAD_DOWN) - SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_DPAD_UP);
+		nearer += stick(SDL_CONTROLLER_AXIS_TRIGGERRIGHT) - stick(SDL_CONTROLLER_AXIS_TRIGGERLEFT);
+	}
+	// a window's height a second, whatever the zoom
+	if (mx || my) p.cam.move(std::clamp(mx, -1.0, 1.0) * dt * wh, std::clamp(my, -1.0, 1.0) * dt * wh, ww, wh);
+	if (nearer) p.cam.zoom(std::exp(std::clamp(nearer, -1.0, 1.0) * dt * 1.2), ww / 2.0, wh / 2.0, ww, wh);
+	p.cam.clamp(ww, wh);                                           // the window may have changed
+	if (m_shot) { m_shot = false; photo_present(ww, wh, true); }
+	photo_bar_draw(ww, wh);
+	photo_present(ww, wh, false);
+	SDL_Delay(8);
 }
 
 // a menu drawn over the game picture, darkened
@@ -5717,6 +6172,7 @@ int app::run()
 			case screen::mod_detail: m_screen = screen::mods; continue;
 			case screen::controls: controls_frame(); next = clock::now(); continue;
 			case screen::touch_arrange: touch_arrange_frame(); next = clock::now(); continue;
+			case screen::photo: photo_frame(); next = clock::now(); continue;
 			case screen::game: case screen::pause: break;
 		}
 		check_power_save();

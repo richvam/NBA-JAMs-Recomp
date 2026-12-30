@@ -968,7 +968,7 @@ screen make_watch(const watch_state &st)
 	p.items = { button(wt_resume, "Resume"), slider(wt_pos, "At", 0, 0, float(len), float(std::max(1, len / 60))), picker(wt_speed, "Speed", watch_speeds(), st.speed),
 	            button(wt_restart, "From the start"), button(wt_take_over, "Take over: play from here"), header(""),
 	            button(wt_export, "Export this replay"), slider(wt_volume, "Volume", st.volume, 0, 1, 0.1f), toggle(wt_inputs, "Show the inputs", st.inputs),
-	            picker(wt_style, "Shown as", { "Letters", "Xbox", "PlayStation" }, st.style), button(wt_shot, "Screenshot"),
+	            picker(wt_style, "Shown as", { "Letters", "Xbox", "PlayStation" }, st.style), button(wt_shot, "Screenshot"), button(wt_photo, "Photo mode"),
 	            header(""), button(wt_quit, "Back to the replays") };
 	if (st.names >= 0) p.items.insert(p.items.begin() + 10, picker(wt_names, "Player names", names_choices(), st.names));
 	panel help;
@@ -1208,6 +1208,26 @@ int icons_w(const control &c)
 	return w ? w + 2 : 0;
 }
 int control_w(const control &c) { return icons_w(c) + text_w(c.text, face::note); }
+
+std::vector<control> photo_controls(device d)
+{
+	auto cap = [](const std::string &s) { return icon{ icon::cap, s }; };
+	const std::string score = "Score";
+	if (d == device::touch)
+		return { { { cap("-"), cap("+") }, "Zoom", pb_zoom_out, pb_zoom_in }, { { cap("-1"), cap("+1") }, "Frame", pb_step_back, pb_step_forward },
+		         { {}, score, pb_score, pb_score }, { {}, "Look", pb_look, pb_look }, { {}, "Save", pb_save, pb_save }, { {}, "Back", pb_back, pb_back } };
+	if (d == device::keyboard || d == device::mouse)
+		return { { { cap("-"), cap("+") }, "Zoom", pb_zoom_out, pb_zoom_in }, { { cap(","), cap(".") }, "Frame", pb_step_back, pb_step_forward },
+		         { { cap("N") }, score, pb_score, pb_score }, { { cap("L") }, "Look", pb_look, pb_look }, { { icon{ icon::symbol, "space" } }, "Save", pb_save, pb_save },
+		         { { cap("Esc") }, "Back", pb_back, pb_back } };
+	const bool ps = d == device::playstation, nin = d == device::nintendo;
+	auto face_button = [&](const char *xbox, uint32_t xc, const char *shape, uint32_t pc) { return icon{ icon::round, ps ? shape : xbox, ps ? pc : nin ? kCap : xc }; };
+	return { { { cap(ps ? "L2" : nin ? "ZL" : "LT"), cap(ps ? "R2" : nin ? "ZR" : "RT") }, "Zoom", pb_zoom_out, pb_zoom_in },
+	         { { cap(ps ? "L1" : nin ? "L" : "LB"), cap(ps ? "R1" : nin ? "R" : "RB") }, "Frame", pb_step_back, pb_step_forward },
+	         { { face_button("Y", 0xffffd040u, "t", 0xff60e0b0u) }, score, pb_score, pb_score }, { { face_button("X", 0xff70b0ffu, "s", 0xffff90c0u) }, "Look", pb_look, pb_look },
+	         { { face_button("A", 0xff70e060u, "x", 0xff90b0ffu) }, "Save", pb_save, pb_save }, { { face_button("B", 0xffff7060u, "o", 0xffff7070u) }, "Back", pb_back, pb_back } };
+}
+void draw_controls(canvas &cv, const std::vector<control> &c, float sy, std::vector<bar_spot> &spots);
 } // namespace
 
 int watch_bar_gap(device d, int width, bool paused)
@@ -1272,7 +1292,63 @@ std::vector<bar_spot> draw_watch_bar(canvas &cv, const watch_bar &b, device d)
 	spots.push_back({ { float(x), float(ly - 4), float(w), 10 }, wb_line });
 	if (!b.controls) return spots;
 
-	std::vector<control> c = bar_controls(d, b.paused);
+	draw_controls(cv, bar_controls(d, b.paused), float(ly + 6), spots);
+	return spots;
+}
+
+int photo_bar_gap(device d, int width)
+{
+	const std::vector<control> c = photo_controls(d);
+	int need = 0;
+	for (const control &i : c) need += control_w(i);
+	return (width - 16 - need) / int(c.size());
+}
+
+std::vector<bar_spot> draw_photo_bar(canvas &cv, const photo_bar &b, device d)
+{
+	std::vector<bar_spot> spots;
+	const int top = cv.h - kPhotoBarH, x = 8;
+	cv.fill(0, top, cv.w, kPhotoBarH, 0xc0000000);       // the alpha counts: the picture shows through
+	const ink white = ink_of(0xffffffff), yellow = ink_of(0xffffe080);
+	draw_text(cv, x, top + 4, "PHOTO", face::note, yellow);
+	draw_text(cv, x + text_w("PHOTO", face::note) + 10, top + 4, b.moment, face::note, white);
+	int right = cv.w - x;
+	// a word at the right that can be pressed, with its key
+	auto word = [&](const std::vector<icon> &icons, const std::string &text, int id) {
+		int w = text_w(text, face::note);
+		for (const icon &i : icons) w += i.width() + 3;
+		int px = right - w;
+		spots.push_back({ { float(px - 4), float(top), float(w + 8), 14 }, id });
+		for (const icon &i : icons) { draw_icon(cv, px, top + 2, i); px += i.width() + 3; }
+		draw_text(cv, px, top + 4, text, face::note, white);
+		right -= w + 12;
+	};
+	const bool pad = d == device::xbox || d == device::playstation || d == device::nintendo;
+	if (d == device::touch) word({}, "Hide", pb_hide); else word({ hide_icon(d) }, "Hide", pb_hide);
+	if (d == device::touch) word({}, "Reset", pb_reset); else word({ icon{ icon::cap, pad ? d == device::playstation ? "R3" : "RS" : "R" } }, "Reset", pb_reset);
+	right -= text_w(b.look, face::note);
+	draw_text(cv, right, top + 4, b.look, face::note, yellow);
+	// how to move is no button: it goes where there is room
+	if (d == device::keyboard || d == device::mouse)
+	{
+		const icon arrows{ icon::arrows, "lr" };
+		const int px = x + text_w("PHOTO", face::note) + 10 + text_w(b.moment, face::note) + 12;
+		if (px + arrows.width() + 3 + text_w("Move", face::note) + 8 <= right)
+		{
+			draw_icon(cv, px, top + 2, arrows);
+			draw_text(cv, px + arrows.width() + 3, top + 4, "Move", face::note, white);
+		}
+	}
+	draw_controls(cv, photo_controls(d), float(top + 14), spots);
+	return spots;
+}
+
+namespace
+{
+void draw_controls(canvas &cv, const std::vector<control> &c, float sy, std::vector<bar_spot> &spots)
+{
+	const ink white = ink_of(0xffffffff);
+	const int x = 8;
 	int need = 0;
 	for (const control &i : c) need += control_w(i);
 	const float gap = float(cv.w - 2 * x - need) / float(c.size());      // the same room around every one
@@ -1287,13 +1363,13 @@ std::vector<bar_spot> draw_watch_bar(canvas &cv, const watch_bar &b, device d)
 		// all the room around it can be pressed. Two buttons: each its own half of the icons,
 		// and the words belong to the second
 		const float end = cx + gap + float(control_w(i)), split = cx + gap / 2 + float(icons_w(i) - 2) / 2;
-		const float sy = float(ly + 6), sh = float(cv.h) - sy;
+		const float sh = float(cv.h) - sy;
 		if (i.left == i.right) spots.push_back({ { cx, sy, end - cx, sh }, i.left });
 		else { spots.push_back({ { cx, sy, split - cx, sh }, i.left }); spots.push_back({ { split, sy, end - split, sh }, i.right }); }
 		cx = end;
 	}
-	return spots;
 }
+} // namespace
 
 // ---------------------------------------------------------------- the players' inputs
 namespace
@@ -1487,6 +1563,7 @@ screen make_pause(const pause_state &st)
 	game.items = { button(ps_resume, "Resume"), slider(ps_volume, "Volume", st.volume, 0, 1, 0.1f), button(ps_shot, "Screenshot"),
 	               header("SETTINGS"), button(ps_video, "Video and sound"), button(ps_controls, "Controls"), button(ps_help, "Help: the controls"),
 	               header(""), button(ps_quit, st.online ? "Leave the lobby" : "Quit to the game list") };
+	if (!st.online) game.items.insert(game.items.begin() + 3, button(ps_photo, "Photo mode"));
 	if (st.online) game.items.insert(game.items.begin() + 3, picker(ps_names, "Player names", names_choices(), st.names));
 	if (st.online && st.can_kick) game.items.insert(game.items.end() - 1, button(ps_lobby, "Back to the lobby"));
 	panel coins;
