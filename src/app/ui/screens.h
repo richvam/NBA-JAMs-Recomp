@@ -59,8 +59,9 @@ void draw_picker_name(canvas &cv, const screen &s, const theme &th, const picker
 // ---------------------------------------------------------------- settings (U3.2)
 struct settings_state
 {
-	int shape = 0;                       // 0 original 4:3, 1 widescreen, 2 stretch
+	int shape = 0;                       // 0 original 4:3, 1 widescreen, 2 full court, 3 stretch
 	int max_wide = 0;                    // the widest Widescreen view: 0 widest, 1 16:9, 2 21:9 (W5.2)
+	int full_height = 0;                 // Full court: 0 its true shape, 1 stretched to the window's height
 	int scaling = 1;                     // 0 integer, 1 fit, 2 smooth
 	int shader = 3;
 	std::vector<std::string> shaders;
@@ -71,6 +72,8 @@ struct settings_state
 	bool tv_margins = false;              // the menus kept inside the safe area of a TV (U7.2)
 	bool frame_log = false;               // frame_times.log in the data folder (W5.3, R7.6)
 	bool perf_hud = false;                // frame rate and frame times drawn over the game (F10)
+	int player_names = 2;                 // a names_at
+	bool mod_messages = false;            // what Lua mods report, at the bottom of the game
 	int frame_rate = 0;                  // 0 original, 1 match the display, 2 smooth (blended)
 	float volume = 0.8f;
 	bool free_play = true, four_players = true, video_clips = true;
@@ -88,7 +91,7 @@ struct settings_state
 	std::string dual_status;             // what the activity found, e.g. "Second screen: 1240 x 1080, in use"
 };
 
-enum settings_id { st_shape = 1, st_scaling, st_shader, st_scanlines, st_sides, st_fullscreen, st_volume, st_free_play, st_players, st_country, st_clips, st_news, st_pause, st_menu_music, st_menu_sounds, st_menu_volume, st_tv, st_save_states, st_quick_pad, st_max_wide, st_touch, st_touch_size, st_touch_opacity, st_touch_arrange, st_touch_reset, st_frame_log, st_perf_hud, st_dual_screen, st_frame_rate, st_mht_version };
+enum settings_id { st_shape = 1, st_scaling, st_shader, st_scanlines, st_sides, st_fullscreen, st_volume, st_free_play, st_players, st_country, st_clips, st_news, st_pause, st_menu_music, st_menu_sounds, st_menu_volume, st_tv, st_save_states, st_quick_pad, st_max_wide, st_touch, st_touch_size, st_touch_opacity, st_touch_arrange, st_touch_reset, st_frame_log, st_perf_hud, st_dual_screen, st_frame_rate, st_mht_version, st_mod_messages, st_names, st_full_height };
 
 // The controller buttons held for half a second to open the pause menu (U5.1). There is no
 // "none": Esc and the Guide button always open it as well, so it can never be unbound.
@@ -177,27 +180,40 @@ void update_online(screen &s, const online_state &st);
 struct lobby_state
 {
 	bool host = true;
-	std::string game;
+	static constexpr int PLACES = 12, SEATS = 4;      // places 0..3 are the players 1..4, the others wait and watch
+	struct person
+	{
+		bool on = false, host = false, in_game = false;
+		std::string name, status;            // status: the ping, or "host"
+		int vote = -1;                       // the game it voted for, an index into games
+	};
+	person place[PLACES];
+	int me = -1, picked = -1;            // me: our place, -1 until the host answers; picked: whom the host is moving
+	struct game { std::string title, missing; };       // missing: who has no ROMs for it, "" nobody
+	std::vector<game> games;
+	int game = 0;                        // the next one, an index into games
+	bool vote = false, game_on = false;  // everybody chooses; a game is running (we wait)
+	int vote_left = 0, my_vote = -1;
 	std::vector<std::string> local_ips;
 	int port = 7845, delay = 4;
-	struct player { std::string name, status; };
-	std::vector<player> players;         // host: one per player, the host first
+	bool rollback = false;               // N9.2: the host's choice of netcode for this table
 	std::string address;                 // joining: the host's address
-	int slot = -1, ping = 0, count = 0;  // joining: slot -1 until the host answers
 	bool receiving = false;              // joining: the game data is coming
 	// N2: this computer's connection code, as the internet sees it, and how it was found
 	std::string code, code_note;
-	std::string code_long;                // IPv4 and IPv6 together, when both exist: for when the short code does not connect
+	std::string code_long;                // a backup for when the short code does not connect (with IPv6, or through a player): too long to show, only copied
 	int inviting = 0;                    // host: players being let in by their code
 	bool no_answer = false;              // joining: no answer for a few seconds
 	std::string mods;                    // the Lua mods the host runs (roadmap 1.7), "none"
-	// N2.4: this computer's connection type (open, moderate, strict), and for a player one
-	// line per opponent: ping, jitter and whether the path is direct or relayed
+	// N2.4: this computer's connection type (open, moderate, strict), and one line per
+	// other person: ping, jitter and whether the path is direct or relayed
 	std::string connection;
-	std::vector<player> links;
+	struct link { std::string name, status; };
+	std::vector<link> links;
+	int people() const { int n = 0; for (auto &p : place) n += p.on; return n; }
 };
 
-enum lobby_id { lb_start = 1, lb_delay, lb_leave, lb_invite, lb_copy };
+enum lobby_id { lb_start = 1, lb_delay, lb_leave, lb_invite, lb_copy, lb_rollback, lb_game, lb_vote, lb_count, lb_kick, lb_put, lb_backup, lb_place0 = 20, lb_vote0 = 40 };
 
 screen make_lobby(const lobby_state &st);
 void update_lobby(screen &s, const lobby_state &st);
@@ -256,9 +272,18 @@ int replays_index(const screen &s, int last);              // the replay the pag
 void update_replays(screen &s, const replays_state &st, int sel);
 
 // The menu over a replay being watched
+// The players' names over the game, online and in replays of it. top: one line in the middle,
+// "A & B VS C & D", under the score; seats: each under that player's own plate
+enum class names_at { off, top, seats };
+const std::vector<std::string> &names_choices();
+struct name_tag { int seat = 0; std::string name; bool me = false; };   // seat: 0 to 3 as the game shows them, 0 and 1 the left team
+// a name too long for its place scrolls; now_ms moves it
+void draw_names(canvas &cv, const std::vector<name_tag> &who, names_at where, const theme &t, unsigned now_ms);
+
 struct watch_state
 {
 	std::string game;
+	int names = 2;                       // a names_at; -1: the replay has none
 	int pos = 0, length = 0;             // seconds
 	int speed = 2;                       // index into watch_speeds()
 	float volume = 0.8f;
@@ -267,12 +292,29 @@ struct watch_state
 	std::vector<replays_state::row::view> views;               // mods that can be shown over it
 };
 
-enum watch_id { wt_resume = 1, wt_pos, wt_speed, wt_restart, wt_take_over, wt_export, wt_volume, wt_inputs, wt_style, wt_shot, wt_quit, wt_view0 = 50 };
+enum watch_id { wt_resume = 1, wt_pos, wt_speed, wt_restart, wt_take_over, wt_export, wt_volume, wt_inputs, wt_style, wt_shot, wt_quit, wt_names, wt_photo, wt_view0 = 50 };
 
 const std::vector<std::string> &watch_speeds();
 std::string clock_text(int seconds);                       // 1:05, 1:02:05
 screen make_watch(const watch_state &st);
 void update_watch(screen &s, const watch_state &st);
+
+// Taking over a replay: which player, for how long, and the count before it starts. The same
+// screen asks before (setup), is the menu while playing on (paused) and comes up when the
+// time is over (over).
+struct takeover_state
+{
+	enum when_t { setup, paused, over } when = setup;
+	std::string game;
+	int player = 0;                      // 0-3
+	unsigned people = 0;                 // a bit a player: who was played by a person
+	int limit = 1, count = 1;            // index into takeover_limits() and takeover_counts()
+	int left = 0;                        // seconds left (paused)
+};
+enum takeover_id { to_start = 1, to_resume, to_retry, to_back, to_keep, to_player, to_limit, to_count, to_quit };
+const std::vector<int> &takeover_limits();                 // seconds; 0: no limit
+const std::vector<int> &takeover_counts();                 // seconds; 0: at once
+screen make_takeover(const takeover_state &st);
 
 // How Shoot, Pass and Turbo are drawn for a player: S P T, or the buttons of a controller. Which
 // button each one is on comes from the player's control profile, by SDL's names for them ("a",
@@ -301,6 +343,18 @@ std::vector<bar_spot> draw_watch_bar(canvas &cv, const watch_bar &b, device d);
 int watch_bar_gap(device d, int width, bool paused);       // pixels between two controls
 int watch_bar_h(bool controls);                            // rows it takes from the bottom
 
+// The bar of photo mode (W7.2), at the bottom of the window: what it shows is drawn on a clear
+// canvas, and a press on a spot does what is there.
+struct photo_bar
+{
+	std::string moment;                  // "This moment", "+12 frames", or a replay's time
+	std::string look;                    // the look's name
+};
+enum photo_bar_id { pb_none, pb_zoom_out, pb_zoom_in, pb_step_back, pb_step_forward, pb_score, pb_look, pb_save, pb_reset, pb_hide, pb_back };
+constexpr int kPhotoBarH = 30;
+std::vector<bar_spot> draw_photo_bar(canvas &cv, const photo_bar &b, device d);
+int photo_bar_gap(device d, int width);                    // pixels between two controls
+
 // What the players press, down the sides of the picture: the newest at the top, each row with
 // how many frames it was held. A player is on the side his team is on; two on one side share it.
 struct input_row { int frames = 0, x = 0, y = 0; bool shoot = false, pass = false, turbo = false; };
@@ -319,6 +373,13 @@ struct pause_state
 	bool test = false;                   // the cabinet's TEST switch
 	int coins[4] = { 0, 0, 0, 0 };       // coins waiting to go in when the game resumes
 	int service = 0;
+	// online: who is at the table (places 1..4 are the seats). can_kick: this is the host;
+	// watching: an open seat can be taken
+	struct person { int place = 0; std::string name, status; bool me = false; };
+	std::vector<person> people;
+	bool can_kick = false, watching = false;
+	int names = 2;                       // a names_at
+	int open_seats = 0;                  // a bit each
 	// save states (roadmap N1.4): shown only when they are on in the settings and the game
 	// is offline; slots[n] says what is in slot n ("" when it is empty)
 	bool states = false;
@@ -327,7 +388,7 @@ struct pause_state
 };
 
 enum pause_id { ps_resume = 1, ps_volume, ps_shot, ps_video, ps_controls, ps_mods, ps_help, ps_quit, ps_coin0 = 20, ps_service = 30, ps_test, ps_reset,
-                ps_slot = 40, ps_state_save, ps_state_load };
+                ps_slot = 40, ps_state_save, ps_state_load, ps_lobby = 50, ps_leave, ps_names, ps_photo, ps_seat0 = 60, ps_person0 = 70 };
 
 screen make_pause(const pause_state &st);
 void update_pause(screen &s, const pause_state &st);

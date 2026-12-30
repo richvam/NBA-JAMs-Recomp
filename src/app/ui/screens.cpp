@@ -61,8 +61,8 @@ void update_picker(screen &s, const picker_state &st, int game)
 	const bool have = !st.games.empty();
 	bool any = false;
 	for (auto &g : st.games) any = any || g.available;
-	// left / right choose the online game
-	if (item *it = s.find(pk_online)) { it->value_text = have ? "< " + st.games[size_t(game)].title + " >" : ""; it->disabled = !have || !st.games[size_t(game)].available; }
+	// the game is chosen in the lobby
+	if (item *it = s.find(pk_online)) it->disabled = !any;
 	if (item *it = s.find(pk_mods)) it->value_text = std::to_string(st.mods_on) + " of " + std::to_string(st.mods_total) + " on";
 	if (item *it = s.find(pk_news)) it->value_text = !st.news_on ? "Off" : st.news_new ? "New version" : "";
 	s.fix_focus();
@@ -148,8 +148,9 @@ screen make_settings(const settings_state &st)
 	v.title = "Picture";
 	v.r = { 0.1f, 0.0f, 0.8f, 0.62f };
 	v.items = {
-		picker(st_shape, "Shape", { "Original 4:3", "Widescreen", "Stretch" }, st.shape),
+		picker(st_shape, "Shape", { "Original 4:3", "Widescreen", "Full court", "Stretch" }, st.shape),
 		picker(st_max_wide, "Widest view", { "Window", "16:9", "21:9" }, st.max_wide),
+		picker(st_full_height, "Full court height", { "True shape", "Stretched" }, st.full_height),
 		picker(st_scaling, "Scaling", { "Integer", "Fit", "Smooth" }, st.scaling),
 		picker(st_shader, "Look", st.shaders, st.shader),
 		slider(st_scanlines, "Scanlines", st.scanlines, 0.2f, 1.0f, 0.2f),
@@ -193,7 +194,13 @@ screen make_settings(const settings_state &st)
 		label("Used the next time a game starts."),
 		header("VERSION"),
 		picker(st_mht_version, "Maximum Hangtime", { "1.3", "1.03" }, st.mht_version),
-		label("When both are in roms/. 1.03 (MAME"), label("nbamht.zip) has the hot spots; 1.3 is"), label("built from the source zip."),
+		label("When both are in roms/. 1.03 (MAME"), label("nbamht.zip) has hot spots built in; 1.3"), label("is built from the source zip."),
+		header("ONLINE"),
+		picker(st_names, "Player names", names_choices(), st.player_names),
+		label("Over online games and their replays."),
+		header("LUA MODS"),
+		toggle(st_mod_messages, "Show mod messages", st.mod_messages),
+		label("At the bottom of the game, such as a"), label("scored alley-oop. Errors always show."),
 	};
 	game.panels = { g };
 
@@ -247,8 +254,8 @@ void show_settings(screen &s, const settings_state &st)
 	auto tog = [&](int id, bool v) { if (item *i = s.find(id)) i->on = v; };
 	auto sli = [&](int id, float v) { if (item *i = s.find(id)) i->value = std::clamp(v, i->min, i->max); };
 	if (item *i = s.find(st_sides)) i->choices = st.side_names;
-	pick(st_shape, st.shape); pick(st_max_wide, st.max_wide); pick(st_scaling, st.scaling); pick(st_shader, st.shader); pick(st_sides, st.sides); pick(st_country, st.country); pick(st_quick_pad, st.quick_pad); pick(st_pause, st.pause_buttons); pick(st_frame_rate, st.frame_rate); pick(st_mht_version, st.mht_version);
-	tog(st_fullscreen, st.fullscreen); tog(st_tv, st.tv_margins); tog(st_frame_log, st.frame_log); tog(st_perf_hud, st.perf_hud); tog(st_free_play, st.free_play); tog(st_players, st.four_players); tog(st_clips, st.video_clips); tog(st_news, st.news); tog(st_save_states, st.save_states);
+	pick(st_shape, st.shape); pick(st_max_wide, st.max_wide); pick(st_full_height, st.full_height); pick(st_scaling, st.scaling); pick(st_shader, st.shader); pick(st_sides, st.sides); pick(st_country, st.country); pick(st_quick_pad, st.quick_pad); pick(st_pause, st.pause_buttons); pick(st_frame_rate, st.frame_rate); pick(st_mht_version, st.mht_version); pick(st_names, st.player_names);
+	tog(st_fullscreen, st.fullscreen); tog(st_tv, st.tv_margins); tog(st_frame_log, st.frame_log); tog(st_perf_hud, st.perf_hud); tog(st_mod_messages, st.mod_messages); tog(st_free_play, st.free_play); tog(st_players, st.four_players); tog(st_clips, st.video_clips); tog(st_news, st.news); tog(st_save_states, st.save_states);
 	sli(st_scanlines, st.scanlines); sli(st_volume, st.volume); sli(st_menu_volume, st.menu_volume);
 	tog(st_menu_music, st.menu_music); tog(st_menu_sounds, st.menu_sounds);
 	pick(st_touch, st.touch_mode); sli(st_touch_size, st.touch_size); sli(st_touch_opacity, st.touch_opacity);
@@ -261,8 +268,8 @@ void read_settings(const screen &s, settings_state &st)
 	auto pick = [&](int id, int &v) { if (const item *i = m.find(id)) v = i->choice; };
 	auto tog = [&](int id, bool &v) { if (const item *i = m.find(id)) v = i->on; };
 	auto sli = [&](int id, float &v) { if (const item *i = m.find(id)) v = std::round(i->value * 10.0f) / 10.0f; };
-	pick(st_shape, st.shape); pick(st_max_wide, st.max_wide); pick(st_scaling, st.scaling); pick(st_shader, st.shader); pick(st_sides, st.sides); pick(st_country, st.country); pick(st_quick_pad, st.quick_pad); pick(st_pause, st.pause_buttons); pick(st_frame_rate, st.frame_rate); pick(st_mht_version, st.mht_version);
-	tog(st_fullscreen, st.fullscreen); tog(st_tv, st.tv_margins); tog(st_frame_log, st.frame_log); tog(st_perf_hud, st.perf_hud); tog(st_free_play, st.free_play); tog(st_players, st.four_players); tog(st_clips, st.video_clips); tog(st_news, st.news); tog(st_save_states, st.save_states);
+	pick(st_shape, st.shape); pick(st_max_wide, st.max_wide); pick(st_full_height, st.full_height); pick(st_scaling, st.scaling); pick(st_shader, st.shader); pick(st_sides, st.sides); pick(st_country, st.country); pick(st_quick_pad, st.quick_pad); pick(st_pause, st.pause_buttons); pick(st_frame_rate, st.frame_rate); pick(st_mht_version, st.mht_version); pick(st_names, st.player_names);
+	tog(st_fullscreen, st.fullscreen); tog(st_tv, st.tv_margins); tog(st_frame_log, st.frame_log); tog(st_perf_hud, st.perf_hud); tog(st_mod_messages, st.mod_messages); tog(st_free_play, st.free_play); tog(st_players, st.four_players); tog(st_clips, st.video_clips); tog(st_news, st.news); tog(st_save_states, st.save_states);
 	sli(st_scanlines, st.scanlines); sli(st_volume, st.volume); sli(st_menu_volume, st.menu_volume);
 	tog(st_menu_music, st.menu_music); tog(st_menu_sounds, st.menu_sounds);
 	pick(st_touch, st.touch_mode); sli(st_touch_size, st.touch_size); sli(st_touch_opacity, st.touch_opacity);
@@ -279,17 +286,6 @@ const std::vector<std::string> &pause_button_names()
 {
 	static const std::vector<std::string> n = { "Start (1 second)", "Start + Back", "L3 + R3" };
 	return n;
-}
-
-// the longer code (IPv4 and IPv6), split in two so the whole of it shows
-static void add_long_code(std::vector<item> &i, const std::string &c)
-{
-	if (c.empty()) return;
-	i.push_back(label("If it fails, the longer code:"));
-	size_t cut = c.size() > 24 ? c.find('-', 18) : std::string::npos;
-	if (cut == std::string::npos) { i.push_back(label(" " + c)); return; }
-	i.push_back(label(" " + c.substr(0, cut + 1)));
-	i.push_back(label(" " + c.substr(cut + 1)));
 }
 
 // ---------------------------------------------------------------- Lua mods (U3.4)
@@ -492,7 +488,7 @@ screen make_online(const online_state &st)
 	t.name = "Play online";
 	panel play;
 	play.r = { 0.0f, 0.0f, 0.5f, 1.0f };
-	play.items = { button(on_host, "Host a game"), button(on_join, "Join a game"), header("CONNECTION"), button(on_address, "Address or code"),
+	play.items = { button(on_host, "Create a lobby"), button(on_join, "Join a lobby"), header("CONNECTION"), button(on_address, "Address or code"),
 	               button(on_port, "UDP port"), slider(on_delay, "Delay", float(st.delay), 1, 10, 1),
 	               toggle(on_upnp, "Open the port (UPnP, PCP)", st.upnp), toggle(on_stun, "Find my code (STUN)", st.stun), button(on_name, "Nickname") };
 	panel help;
@@ -508,7 +504,7 @@ screen make_online(const online_state &st)
 void update_online(screen &s, const online_state &st)
 {
 	if (s.tabs.empty() || s.tabs[0].panels.size() < 2) return;
-	s.tabs[0].panels[0].title = st.game;
+	s.tabs[0].panels[0].title = "Play online";
 	if (item *i = s.find(on_host)) { i->value_text = st.available ? "" : "No ROMs"; i->dim = !st.available; }
 	if (item *i = s.find(on_join)) i->value_text = st.address.empty() ? "no address yet" : "";
 	if (item *i = s.find(on_address)) i->value_text = st.typing == 1 ? st.typed + "_" : st.address.empty() ? "not set" : st.address;
@@ -520,7 +516,7 @@ void update_online(screen &s, const online_state &st)
 	panel &help = s.tabs[0].panels[1];
 	const int px = int(s.panel_rect(1).w) - 30;
 	std::vector<item> items;
-	add_text(items, "The host picks the game and plays as player 1. Everybody needs the same ROMs.", px);
+	add_text(items, "One creates a lobby, the others join it with its code. There you choose who is which player, and the host picks the games, one after the other. Everybody needs the same ROMs and the same version.", px);
 	items.push_back(header("THE HOST"));
 	add_text(items, "Tells the others a code. The router's port is opened by UPnP, PCP or NAT-PMP when it allows it; if not, the host lets each player in by the player's own code. With IPv6 the code is longer and needs no router. A player who still cannot connect can go through a player already in, with the longer code the lobby shows.", px);
 	items.push_back(header("JOINING"));
@@ -546,85 +542,135 @@ void update_online(screen &s, const online_state &st)
 screen make_lobby(const lobby_state &st)
 {
 	screen s;
-	s.title = "ONLINE GAME";
+	s.title = "LOBBY";
 	tab t;
 	t.name = st.host ? "Hosting" : "Joining";
-	panel who;
-	who.r = { 0.0f, 0.0f, 1.0f, 0.38f };
-	panel acts;
-	acts.r = { 0.0f, 0.4f, 0.5f, 0.6f };
-	if (st.host) acts.items = { slider(lb_delay, "Delay", float(st.delay), 1, 10, 1), button(lb_start, "Start the game"), button(lb_invite, "Let a player in"),
-	                            button(lb_copy, "Copy my code"), button(lb_leave, "Close the game") };
-	else acts.items = { button(lb_copy, "Copy my code"), button(lb_leave, "Leave") };
-	panel info;
-	info.title = "This game";
-	info.r = { 0.52f, 0.4f, 0.48f, 0.6f };
+	panel who, acts, info;
+	who.r = { 0.0f, 0.0f, 0.53f, 0.55f };
+	acts.r = { 0.0f, 0.57f, 0.53f, 0.43f };
+	info.r = { 0.55f, 0.0f, 0.45f, 1.0f };
 	t.panels = { who, acts, info };
 	s.tabs = { t };
 	s.cur_panel = 1;
-	if (st.host) s.tabs[0].panels[1].focus = 1;         // on Start
-	s.fix_focus();
 	update_lobby(s, st);
+	if (st.host) for (size_t i = 0; i < s.tabs[0].panels[1].items.size(); i++) if (s.tabs[0].panels[1].items[i].id == lb_start) s.tabs[0].panels[1].focus = int(i);
+	s.fix_focus();
 	return s;
 }
 
 void update_lobby(screen &s, const lobby_state &st)
 {
 	if (s.tabs.empty() || s.tabs[0].panels.size() < 3) return;
-	panel &who = s.tabs[0].panels[0], &info = s.tabs[0].panels[2];
-	const int px = int(s.panel_rect(2).w) - 30;
-	std::vector<item> w, i;
-	if (st.host)
+	panel &who = s.tabs[0].panels[0], &acts = s.tabs[0].panels[1], &info = s.tabs[0].panels[2];
+	const int px = int(s.panel_rect(2).w) - 30, wpx = int(s.panel_rect(0).w) - 30;
+	std::vector<item> w, a, i;
+	// the selection stays on the same thing when lines come and go
+	auto keep = [](panel &p, std::vector<item> &now)
 	{
-		who.title = "Players: " + std::to_string(st.players.size()) + " of 4";
-		if (!st.connection.empty()) w.push_back(row("Your connection", st.connection));
-		for (auto &p : st.players) w.push_back(label(p.name + "   " + p.status));
-		if (st.inviting) w.push_back(label("Letting in " + std::to_string(st.inviting) + (st.inviting == 1 ? " player" : " players") + " by code..."));
-		if (st.players.size() < 2) { w.push_back(label("")); add_text(w, "Nobody has joined yet. You can start alone to try it.", int(s.panel_rect(0).w) - 30, 3); }
-		if (item *d = s.find(lb_delay)) d->value = float(std::clamp(st.delay, 1, 10));
-		i.push_back(header("GAME"));
-		add_text(i, st.game, px, 2);
-		add_text(i, "Lua mods: " + (st.mods.empty() ? std::string("none") : st.mods), px, 3);
-		i.push_back(header("TELL THE OTHERS"));
-		i.push_back(label("Code: " + (st.code.empty() ? std::string("none") : st.code)));
-		add_text(i, st.code_note, px, 3);
-		add_long_code(i, st.code_long);
-		add_text(i, "Same network: " + joined(st.local_ips, "not known") + ", port " + std::to_string(st.port), px, 3);
+		const int id = p.focus >= 0 && p.focus < int(p.items.size()) ? p.items[size_t(p.focus)].id : 0;
+		p.items = std::move(now);
+		for (size_t k = 0; id && k < p.items.size(); k++) if (p.items[k].id == id) p.focus = int(k);
+	};
+	const int next = st.game >= 0 && st.game < int(st.games.size()) ? st.game : -1;
+	if (st.me < 0)
+	{
+		who.title = "Connection";
+		w.push_back(row("Host", st.address));
+		w.push_back(row("UDP port", std::to_string(st.port)));
+		w.push_back(label("Waiting for an answer..."));
+		if (st.no_answer) add_text(w, "No answer yet. Send the host your code: " + (st.code.empty() ? std::string("(none found)") : st.code) + ". They choose Let a player in.", wpx, 4);
 	}
 	else
 	{
-		who.title = "Connection";
-		// once in, the rows are the report (N2.4); the address and port were typed
-		if (st.slot < 0 || st.links.empty())
+		who.title = "In the lobby: " + std::to_string(st.people()) + " of 8";
+		auto person = [&](int k)
 		{
-			w.push_back(row("Host", st.address));
-			w.push_back(row("UDP port", std::to_string(st.port)));
-		}
-		if (st.slot < 0)
-		{
-			w.push_back(label("Waiting for an answer..."));
-			if (st.no_answer) add_text(w, "No answer yet. Send the host your code: " + (st.code.empty() ? std::string("(none found)") : st.code) + ". They choose Let a player in.", int(s.panel_rect(0).w) - 30, 3);
-		}
-		else
-		{
-			w.push_back(row("You are", "player " + std::to_string(st.slot + 1)));
-			if (!st.connection.empty()) w.push_back(row("Your connection", st.connection));
-			if (st.links.empty()) w.push_back(row("Ping", std::to_string(st.ping) + " ms"));
-			for (auto &l : st.links) w.push_back(row(l.name, l.status));
-			if (st.links.empty()) w.push_back(row("Players", std::to_string(st.count)));
-			w.push_back(label(st.receiving ? "Receiving the game data..." : "Waiting for the host to start..."));
-		}
-		i.push_back(header("GAME"));
-		add_text(i, "The host picks the game. It starts here when the host starts it.", px, 4);
-		if (st.slot >= 0) add_text(i, "Lua mods (the host's): " + (st.mods.empty() ? std::string("none") : st.mods), px, 3);
-		i.push_back(header("YOUR CODE"));
-		i.push_back(label(st.code.empty() ? std::string("none") : st.code));
-		add_text(i, st.code_note, px, 3);
-		add_long_code(i, st.code_long);
-		i.push_back(header("YOUR CONTROLS"));
-		add_text(i, "The player 1 keys, or the first controller.", px, 3);
+			const auto &p = st.place[k];
+			std::string l = k < st.SEATS ? "P" + std::to_string(k + 1) + "  " : std::string();
+			std::string v = p.status;
+			if (k == st.me) v = p.host ? "you, host" : "you";
+			if (st.vote && p.on) v = p.vote >= 0 ? "voted" : "...";
+			if (k == st.picked) v = "moving";
+			return button(lb_place0 + k, l + (p.on ? p.name : std::string(k < st.SEATS ? "-" : "Wait and watch")), p.on ? v : k < st.SEATS ? "open" : "");
+		};
+		w.push_back(header("LEFT TEAM"));
+		w.push_back(person(0)); w.push_back(person(1));
+		w.push_back(header("RIGHT TEAM"));
+		w.push_back(person(2)); w.push_back(person(3));
+		w.push_back(header("WAITING"));
+		for (int k = st.SEATS; k < st.PLACES; k++) if (st.place[k].on) w.push_back(person(k));
+		if (st.me < st.SEATS || st.picked >= 0)
+			for (int k = st.SEATS; k < st.PLACES; k++) if (!st.place[k].on) { w.push_back(person(k)); break; }
+		if (st.inviting) w.push_back(label("Letting in " + std::to_string(st.inviting) + (st.inviting == 1 ? " player" : " players") + " by code..."));
 	}
-	who.items = w;
+	keep(who, w);
+
+	acts.title = "";
+	if (st.picked >= 0 && st.picked < st.PLACES)
+	{
+		acts.title = "Moving " + st.place[st.picked].name;
+		add_text(a, "Choose their new place above.", wpx, 3);
+		a.push_back(button(lb_put, "Leave them there"));
+		if (st.picked != st.me) a.push_back(button(lb_kick, "Remove from the lobby"));
+	}
+	else if (st.vote && st.me >= 0)
+	{
+		acts.title = "Vote: " + std::to_string(st.vote_left) + " s left";
+		for (size_t g = 0; g < st.games.size(); g++)
+		{
+			if (!st.games[g].missing.empty()) continue;
+			int n = 0;
+			for (auto &p : st.place) n += p.on && p.vote == int(g);
+			a.push_back(button(lb_vote0 + int(g), (st.my_vote == int(g) ? "* " : "") + st.games[g].title, n ? std::to_string(n) : ""));
+		}
+		if (st.host) a.push_back(button(lb_count, "Count now"));
+	}
+	else if (st.host)
+	{
+		std::vector<std::string> titles;
+		for (auto &g : st.games) titles.push_back(g.title);
+		if (titles.empty()) titles.push_back("none");
+		a = { button(lb_start, "Start the game"), picker(lb_game, "Game", titles, std::max(next, 0)), button(lb_vote, "Let everybody vote"), slider(lb_delay, "Delay", float(std::clamp(st.delay, 1, 10)), 1, 10, 1),
+		      toggle(lb_rollback, "Rollback", st.rollback), button(lb_copy, "Copy my code"), button(lb_invite, "Let a player in"), button(lb_leave, "Close the lobby") };
+		if (!st.code_long.empty()) a.insert(a.end() - 1, button(lb_backup, "Copy a backup code"));
+	}
+	else
+	{
+		a = { button(lb_copy, "Copy my code"), button(lb_leave, "Leave the lobby") };
+		if (!st.code_long.empty()) a.insert(a.end() - 1, button(lb_backup, "Copy a backup code"));
+	}
+	keep(acts, a);
+
+	info.title = st.me < 0 ? "Joining" : "Next game";
+	if (st.me >= 0)
+	{
+		if (next >= 0)
+		{
+			add_text(i, st.games[size_t(next)].title, px, 2);
+			if (!st.games[size_t(next)].missing.empty()) add_text(i, "No ROMs, so they wait: " + st.games[size_t(next)].missing, px, 5);
+		}
+		if (st.receiving) i.push_back(label("Receiving the game..."));
+		else if (st.game_on) add_text(i, "A game is running. You come in to watch in a moment; Start takes an open seat.", px, 6);
+		else if (!st.host) add_text(i, "The host starts it. Choose an open place to be that player.", px, 5);
+		else add_text(i, "Choose a place, or a person to move them.", px, 3);
+		add_text(i, std::string(st.host ? "Lua mods: " : "Lua mods (the host's): ") + (st.mods.empty() ? std::string("none") : st.mods), px, 5);
+		if (st.host) add_text(i, st.rollback ? "Netcode: rollback" : "Netcode: lockstep", px, 1);
+	}
+	i.push_back(header(st.host ? "TELL THE OTHERS" : "YOUR CODE"));
+	i.push_back(label(st.host ? "Code: " + (st.code.empty() ? std::string("none") : st.code) : st.code.empty() ? std::string("none") : st.code));
+	add_text(i, st.code_note, px, 6);
+	if (st.host) add_text(i, "Same network: " + joined(st.local_ips, "not known") + ", port " + std::to_string(st.port), px, 4);
+	if (st.me >= 0 && (!st.connection.empty() || !st.links.empty()))
+	{
+		i.push_back(header("CONNECTION"));
+		if (!st.connection.empty()) i.push_back(row("Yours", st.connection));
+		for (auto &l : st.links) { i.push_back(label(l.name)); add_text(i, "  " + l.status, px, 2); }
+	}
+	if (!st.host)
+	{
+		i.push_back(header("YOUR CONTROLS"));
+		add_text(i, "The player 1 keys, or the first controller, whichever player you are.", px, 3);
+	}
 	info.items = i;
 	s.fix_focus();
 }
@@ -862,6 +908,53 @@ std::string clock_text(int s)
 	return b;
 }
 
+const std::vector<int> &takeover_limits() { static const std::vector<int> n = { 15, 30, 60, 0 }; return n; }
+const std::vector<int> &takeover_counts() { static const std::vector<int> n = { 0, 3, 5, 10 }; return n; }
+
+screen make_takeover(const takeover_state &st)
+{
+	screen s;
+	const bool setup = st.when == takeover_state::setup, over = st.when == takeover_state::over;
+	s.title = setup ? "TAKE OVER" : over ? "TIME IS UP" : "TAKEN OVER";
+	tab t;
+	t.name = st.game;
+	std::vector<std::string> who, limits, counts;
+	for (int i = 0; i < 4; i++) who.push_back("P" + std::to_string(i + 1) + (st.people >> i & 1 ? "" : " (CPU)"));
+	for (int n : takeover_limits()) limits.push_back(n ? std::to_string(n) + " s" : "No limit");
+	for (int n : takeover_counts()) counts.push_back(n ? std::to_string(n) + " s" : "At once");
+	panel p;
+	p.title = setup ? "Play from here" : over ? "What now?" : st.left > 0 ? clock_text(st.left) + " left" : "No limit";
+	p.r = { 0.0f, 0.0f, 0.56f, 1.0f };
+	if (setup) p.items = { button(to_start, "Start") };
+	else
+	{
+		if (!over) p.items.push_back(button(to_resume, "Resume"));
+		p.items.push_back(button(to_retry, "Retry"));
+	}
+	p.items.push_back(button(to_back, "Back to the replay"));
+	if (!setup && (over || takeover_limits()[size_t(st.limit)])) p.items.push_back(button(to_keep, "Keep playing, no limit"));
+	p.items.push_back(header(setup ? "" : "FOR THE NEXT TRY"));
+	p.items.push_back(picker(to_player, "Play as", who, st.player));
+	p.items.push_back(picker(to_limit, "Time", limits, st.limit));
+	p.items.push_back(picker(to_count, "Count down", counts, st.count));
+	if (!setup) { p.items.push_back(header("")); p.items.push_back(button(to_quit, "Back to the replays")); }
+	panel help;
+	help.title = "How it works";
+	help.r = { 0.58f, 0.0f, 0.42f, 1.0f };
+	const int px = int(screen::kW * 0.42f) - 40;
+	for (const char *l : { "You play one player, with any controller. Press Start to join as a CPU player.", "The others repeat what they pressed.",
+	                       "Retry starts again from the same moment.", "Only a game with no limit is saved as a new replay." })
+	{
+		add_text(help.items, l, px, 6);
+		help.items.push_back(header(""));
+	}
+	help.items.pop_back();
+	t.panels = { p, help };
+	s.tabs = { t };
+	s.fix_focus();
+	return s;
+}
+
 screen make_watch(const watch_state &st)
 {
 	screen s;
@@ -875,8 +968,9 @@ screen make_watch(const watch_state &st)
 	p.items = { button(wt_resume, "Resume"), slider(wt_pos, "At", 0, 0, float(len), float(std::max(1, len / 60))), picker(wt_speed, "Speed", watch_speeds(), st.speed),
 	            button(wt_restart, "From the start"), button(wt_take_over, "Take over: play from here"), header(""),
 	            button(wt_export, "Export this replay"), slider(wt_volume, "Volume", st.volume, 0, 1, 0.1f), toggle(wt_inputs, "Show the inputs", st.inputs),
-	            picker(wt_style, "Shown as", { "Letters", "Xbox", "PlayStation" }, st.style), button(wt_shot, "Screenshot"),
+	            picker(wt_style, "Shown as", { "Letters", "Xbox", "PlayStation" }, st.style), button(wt_shot, "Screenshot"), button(wt_photo, "Photo mode"),
 	            header(""), button(wt_quit, "Back to the replays") };
+	if (st.names >= 0) p.items.insert(p.items.begin() + 10, picker(wt_names, "Player names", names_choices(), st.names));
 	panel help;
 	help.title = "While watching";
 	help.r = { 0.58f, 0.0f, 0.42f, 1.0f };
@@ -910,6 +1004,7 @@ void update_watch(screen &s, const watch_state &st)
 	if (item *i = s.find(wt_volume)) i->value = st.volume;
 	if (item *i = s.find(wt_inputs)) i->on = st.inputs;
 	if (item *i = s.find(wt_style)) i->choice = st.style;
+	if (item *i = s.find(wt_names)) i->choice = std::max(st.names, 0);
 	for (size_t k = 0; k < st.views.size(); k++) if (item *i = s.find(int(wt_view0 + k))) i->on = st.views[k].on;
 }
 
@@ -1113,6 +1208,26 @@ int icons_w(const control &c)
 	return w ? w + 2 : 0;
 }
 int control_w(const control &c) { return icons_w(c) + text_w(c.text, face::note); }
+
+std::vector<control> photo_controls(device d)
+{
+	auto cap = [](const std::string &s) { return icon{ icon::cap, s }; };
+	const std::string score = "Score";
+	if (d == device::touch)
+		return { { { cap("-"), cap("+") }, "Zoom", pb_zoom_out, pb_zoom_in }, { { cap("-1"), cap("+1") }, "Frame", pb_step_back, pb_step_forward },
+		         { {}, score, pb_score, pb_score }, { {}, "Look", pb_look, pb_look }, { {}, "Save", pb_save, pb_save }, { {}, "Back", pb_back, pb_back } };
+	if (d == device::keyboard || d == device::mouse)
+		return { { { cap("-"), cap("+") }, "Zoom", pb_zoom_out, pb_zoom_in }, { { cap(","), cap(".") }, "Frame", pb_step_back, pb_step_forward },
+		         { { cap("N") }, score, pb_score, pb_score }, { { cap("L") }, "Look", pb_look, pb_look }, { { icon{ icon::symbol, "space" } }, "Save", pb_save, pb_save },
+		         { { cap("Esc") }, "Back", pb_back, pb_back } };
+	const bool ps = d == device::playstation, nin = d == device::nintendo;
+	auto face_button = [&](const char *xbox, uint32_t xc, const char *shape, uint32_t pc) { return icon{ icon::round, ps ? shape : xbox, ps ? pc : nin ? kCap : xc }; };
+	return { { { cap(ps ? "L2" : nin ? "ZL" : "LT"), cap(ps ? "R2" : nin ? "ZR" : "RT") }, "Zoom", pb_zoom_out, pb_zoom_in },
+	         { { cap(ps ? "L1" : nin ? "L" : "LB"), cap(ps ? "R1" : nin ? "R" : "RB") }, "Frame", pb_step_back, pb_step_forward },
+	         { { face_button("Y", 0xffffd040u, "t", 0xff60e0b0u) }, score, pb_score, pb_score }, { { face_button("X", 0xff70b0ffu, "s", 0xffff90c0u) }, "Look", pb_look, pb_look },
+	         { { face_button("A", 0xff70e060u, "x", 0xff90b0ffu) }, "Save", pb_save, pb_save }, { { face_button("B", 0xffff7060u, "o", 0xffff7070u) }, "Back", pb_back, pb_back } };
+}
+void draw_controls(canvas &cv, const std::vector<control> &c, float sy, std::vector<bar_spot> &spots);
 } // namespace
 
 int watch_bar_gap(device d, int width, bool paused)
@@ -1177,7 +1292,63 @@ std::vector<bar_spot> draw_watch_bar(canvas &cv, const watch_bar &b, device d)
 	spots.push_back({ { float(x), float(ly - 4), float(w), 10 }, wb_line });
 	if (!b.controls) return spots;
 
-	std::vector<control> c = bar_controls(d, b.paused);
+	draw_controls(cv, bar_controls(d, b.paused), float(ly + 6), spots);
+	return spots;
+}
+
+int photo_bar_gap(device d, int width)
+{
+	const std::vector<control> c = photo_controls(d);
+	int need = 0;
+	for (const control &i : c) need += control_w(i);
+	return (width - 16 - need) / int(c.size());
+}
+
+std::vector<bar_spot> draw_photo_bar(canvas &cv, const photo_bar &b, device d)
+{
+	std::vector<bar_spot> spots;
+	const int top = cv.h - kPhotoBarH, x = 8;
+	cv.fill(0, top, cv.w, kPhotoBarH, 0xc0000000);       // the alpha counts: the picture shows through
+	const ink white = ink_of(0xffffffff), yellow = ink_of(0xffffe080);
+	draw_text(cv, x, top + 4, "PHOTO", face::note, yellow);
+	draw_text(cv, x + text_w("PHOTO", face::note) + 10, top + 4, b.moment, face::note, white);
+	int right = cv.w - x;
+	// a word at the right that can be pressed, with its key
+	auto word = [&](const std::vector<icon> &icons, const std::string &text, int id) {
+		int w = text_w(text, face::note);
+		for (const icon &i : icons) w += i.width() + 3;
+		int px = right - w;
+		spots.push_back({ { float(px - 4), float(top), float(w + 8), 14 }, id });
+		for (const icon &i : icons) { draw_icon(cv, px, top + 2, i); px += i.width() + 3; }
+		draw_text(cv, px, top + 4, text, face::note, white);
+		right -= w + 12;
+	};
+	const bool pad = d == device::xbox || d == device::playstation || d == device::nintendo;
+	if (d == device::touch) word({}, "Hide", pb_hide); else word({ hide_icon(d) }, "Hide", pb_hide);
+	if (d == device::touch) word({}, "Reset", pb_reset); else word({ icon{ icon::cap, pad ? d == device::playstation ? "R3" : "RS" : "R" } }, "Reset", pb_reset);
+	right -= text_w(b.look, face::note);
+	draw_text(cv, right, top + 4, b.look, face::note, yellow);
+	// how to move is no button: it goes where there is room
+	if (d == device::keyboard || d == device::mouse)
+	{
+		const icon arrows{ icon::arrows, "lr" };
+		const int px = x + text_w("PHOTO", face::note) + 10 + text_w(b.moment, face::note) + 12;
+		if (px + arrows.width() + 3 + text_w("Move", face::note) + 8 <= right)
+		{
+			draw_icon(cv, px, top + 2, arrows);
+			draw_text(cv, px + arrows.width() + 3, top + 4, "Move", face::note, white);
+		}
+	}
+	draw_controls(cv, photo_controls(d), float(top + 14), spots);
+	return spots;
+}
+
+namespace
+{
+void draw_controls(canvas &cv, const std::vector<control> &c, float sy, std::vector<bar_spot> &spots)
+{
+	const ink white = ink_of(0xffffffff);
+	const int x = 8;
 	int need = 0;
 	for (const control &i : c) need += control_w(i);
 	const float gap = float(cv.w - 2 * x - need) / float(c.size());      // the same room around every one
@@ -1192,13 +1363,13 @@ std::vector<bar_spot> draw_watch_bar(canvas &cv, const watch_bar &b, device d)
 		// all the room around it can be pressed. Two buttons: each its own half of the icons,
 		// and the words belong to the second
 		const float end = cx + gap + float(control_w(i)), split = cx + gap / 2 + float(icons_w(i) - 2) / 2;
-		const float sy = float(ly + 6), sh = float(cv.h) - sy;
+		const float sh = float(cv.h) - sy;
 		if (i.left == i.right) spots.push_back({ { cx, sy, end - cx, sh }, i.left });
 		else { spots.push_back({ { cx, sy, split - cx, sh }, i.left }); spots.push_back({ { split, sy, end - split, sh }, i.right }); }
 		cx = end;
 	}
-	return spots;
 }
+} // namespace
 
 // ---------------------------------------------------------------- the players' inputs
 namespace
@@ -1268,6 +1439,117 @@ void draw_inputs(canvas &cv, const std::vector<input_list> &players, button_styl
 	}
 }
 
+// ---------------------------------------------------------------- the players' names
+const std::vector<std::string> &names_choices()
+{
+	static const std::vector<std::string> v = { "Off", "Top centre", "By each player" };
+	return v;
+}
+
+// In the lettering of the game: Hangtime's own 9 pixel letters on a panel like its clock's; NBA
+// JAM has none that small, so its names are in the project's letters in the yellow of its name
+// plates, with nothing behind them, as there. A name too long for its place stands for two
+// seconds, goes round once to the left and stands again.
+void draw_names(canvas &cv, const std::vector<name_tag> &who, names_at where, const theme &t, unsigned now_ms)
+{
+	if (where == names_at::off || who.empty()) return;
+	const rom_art::font *own = t.list_font.get();
+	const int h = own ? own->cap_h : text_h(face::list);
+	auto width = [&](const std::string &s) { return own ? text_w(s, *own) : text_w(s, face::list); };
+	auto put_on = [&](canvas &to, int x, int y, const std::string &s, bool me, bool quiet)
+	{
+		if (own) draw_text(to, x, y, s, *own, me ? 0xffffffff : quiet ? 0xffff7060 : 0xffffff48);
+		else draw_text(to, x, y, s, face::list, quiet ? ink_of(0xffffffff) : me ? ink{ 0xffffffc0, 0xffffc820, 0xff000000 } : ink{ 0xffffe040, 0xffe88800, 0xff000000 });
+	};
+	auto put = [&](int x, int y, const std::string &s, bool me, bool quiet) { put_on(cv, x, y, s, me, quiet); };
+	// a name in at most `room` pixels: whole, or the part of it that is passing by
+	auto put_name = [&](int x, int y, int room, const std::string &s, bool me)
+	{
+		const int w = width(s);
+		if (w <= room) { put(x, y, s, me, false); return; }
+		const int round = w + 18, hold = 2000, per_px = 50;              // 20 pixels a second
+		const int on = std::max(0, (int(now_ms % unsigned(hold + round * per_px)) - hold) / per_px);
+		// drawn on a copy of the picture as wide as the room, which cuts it at both ends
+		canvas part(room + 2, h + 6);
+		auto copy = [&](bool back)
+		{
+			for (int j = 0; j < part.h; j++) for (int i = 0; i < part.w; i++)
+			{
+				const int cx = x - 1 + i, cy = y - 2 + j;
+				if (cx < 0 || cy < 0 || cx >= cv.w || cy >= cv.h) continue;
+				uint32_t &a = cv.px[size_t(cy) * cv.w + cx], &b = part.px[size_t(j) * part.w + i];
+				if (back) a = b; else b = a;
+			}
+		};
+		copy(false);
+		put_on(part, 1 - on, 2, s, me, false);
+		put_on(part, 1 - on + round, 2, s, me, false);
+		copy(true);
+	};
+	auto plate = [&](int x, int y, int w)
+	{
+		if (!own) return;
+		cv.blend(x - 5, y - 3, w + 10, h + 6, t.panel, 200);
+		cv.fill(x - 5, y - 3, w + 10, 1, t.panel_edge);
+		cv.fill(x - 5, y + h + 2, w + 10, 1, t.panel_edge);
+	};
+	if (where == names_at::seats)
+	{
+		// the game gives each player a quarter of its 400 columns; the wide view moves the plates
+		// apart (wide_view::hud_shift)
+		static const int at[4] = { 46, 126, 273, 351 }, strip[4] = { 50, 150, 250, 350 };
+		for (const name_tag &n : who)
+		{
+			if (n.seat < 0 || n.seat > 3) continue;
+			const int w = std::min(width(n.name), own ? 66 : 72);           // a plate is wider than its name
+			const int cx = at[n.seat] + (cv.w - 400) / 2 + (strip[n.seat] - 200) * (cv.w - 400) / 400, x = std::clamp(cx - w / 2, 6, std::max(6, cv.w - 6 - w));
+			plate(x, own ? 34 : 33, w);
+			put_name(x, own ? 34 : 33, w, n.name, n.me);
+		}
+		return;
+	}
+	// one line: the longest names get less room, together, until all fit
+	std::vector<const name_tag *> team[2];
+	for (const name_tag &n : who) if (n.seat >= 0 && n.seat < 4) team[n.seat / 2].push_back(&n);
+	const int gap = width("A") * 2 / 3, amp = width("&") + 2 * gap;
+	const rom_art::font *big = own ? own : t.title_font && t.title_font->cap_h <= 13 && t.title_font->has('V') && t.title_font->has('S') ? t.title_font.get() : nullptr;
+	const std::string vs = "VS";
+	const int vw = big ? text_w(vs, *big) : width(vs);
+	const bool both = !team[0].empty() && !team[1].empty();
+	int room = std::min(cv.w, 400) - 24 - (both ? vw + 4 * gap : 0), n = 0;
+	for (auto &tm : team) { n += int(tm.size()); if (tm.size() > 1) room -= amp; }
+	if (!n) return;
+	int most = room, total = 0;
+	for (;; most--)
+	{
+		total = 0;
+		for (auto &tm : team) for (auto *g : tm) total += std::min(most, width(g->name));
+		if (total <= room || most < 20) break;
+	}
+	for (auto &tm : team) if (tm.size() > 1) total += amp;
+	if (both) total += vw + 4 * gap;
+	int x = (cv.w - total) / 2;
+	const int y = own ? 40 : 36;
+	plate(x, y, total);
+	for (int k = 0; k < 2; k++)
+	{
+		for (size_t i = 0; i < team[k].size(); i++)
+		{
+			if (i) { put(x + gap, y, "&", false, true); x += amp; }
+			const int w = std::min(most, width(team[k][i]->name));
+			put_name(x, y, w, team[k][i]->name, team[k][i]->me);
+			x += w;
+		}
+		if (!k && both)
+		{
+			x += 2 * gap;
+			if (big && big != own) draw_text(cv, x, y - (big->cap_h - h) / 2, vs, *big);
+			else put(x, y, vs, false, true);
+			x += vw + 2 * gap;
+		}
+	}
+}
+
 // ---------------------------------------------------------------- pause menu (U5)
 screen make_pause(const pause_state &st)
 {
@@ -1280,13 +1562,26 @@ screen make_pause(const pause_state &st)
 	game.r = { 0.0f, 0.0f, 0.5f, 1.0f };
 	game.items = { button(ps_resume, "Resume"), slider(ps_volume, "Volume", st.volume, 0, 1, 0.1f), button(ps_shot, "Screenshot"),
 	               header("SETTINGS"), button(ps_video, "Video and sound"), button(ps_controls, "Controls"), button(ps_help, "Help: the controls"),
-	               header(""), button(ps_quit, st.online ? "Leave the online game" : "Quit to the game list") };
+	               header(""), button(ps_quit, st.online ? "Leave the lobby" : "Quit to the game list") };
+	if (!st.online) game.items.insert(game.items.begin() + 3, button(ps_photo, "Photo mode"));
+	if (st.online) game.items.insert(game.items.begin() + 3, picker(ps_names, "Player names", names_choices(), st.names));
+	if (st.online && st.can_kick) game.items.insert(game.items.end() - 1, button(ps_lobby, "Back to the lobby"));
 	panel coins;
 	coins.title = "Insert a coin";
 	coins.r = { 0.52f, 0.0f, 0.48f, 0.22f };
 	coins.cols = 2;
 	for (int i = 0; i < 4; i++) coins.items.push_back(button(ps_coin0 + i, "Player " + std::to_string(i + 1)));
 	panel cab;
+	if (st.online)
+	{
+		// who is there takes the place of what only works offline
+		cab.title = st.can_kick ? "Players: pick to remove" : "Players";
+		cab.r = { 0.52f, 0.24f, 0.48f, 0.76f };
+		t.panels = { game, coins, cab };
+		s.tabs = { t };
+		update_pause(s, st);
+		return s;
+	}
 	cab.title = "Cabinet";
 	cab.r = { 0.52f, 0.24f, 0.48f, 0.76f };
 	cab.items = { button(ps_service, "Service credit"), toggle(ps_test, "TEST switch", st.test), button(ps_reset, "Reset the game") };
@@ -1321,6 +1616,7 @@ void update_pause(screen &s, const pause_state &st)
 	if (item *i = s.find(ps_service)) i->value_text = st.service ? "+" + std::to_string(st.service) : "";
 	if (item *i = s.find(ps_test)) i->on = st.test;
 	if (item *i = s.find(ps_volume)) i->value = st.volume;
+	if (item *i = s.find(ps_names)) i->choice = st.names;
 	const bool states = st.states && !st.online && s.find(ps_slot);
 	if (states)
 	{
@@ -1330,6 +1626,25 @@ void update_pause(screen &s, const pause_state &st)
 		if (item *i = s.find(ps_state_load)) { i->disabled = in.empty(); i->value_text = in.empty() ? "empty" : in; }
 	}
 	panel &cab = s.tabs[0].panels[2];
+	if (st.online)
+	{
+		const int px = int(s.panel_rect(2).w) - 30;
+		const int id = cab.focus >= 0 && cab.focus < int(cab.items.size()) ? cab.items[size_t(cab.focus)].id : 0;
+		cab.items.clear();
+		for (auto &p : st.people)
+		{
+			const std::string l = (p.place < 4 ? "P" + std::to_string(p.place + 1) + "  " : std::string("Watching: ")) + p.name;
+			item b = st.can_kick && !p.me ? button(ps_person0 + p.place, l, p.status) : row(l, p.me ? "you" : p.status);
+			cab.items.push_back(b);
+		}
+		if (st.watching)
+			for (int k = 0; k < 4; k++) if (st.open_seats >> k & 1) cab.items.push_back(button(ps_seat0 + k, "Play as P" + std::to_string(k + 1)));
+		cab.items.push_back(label(""));
+		add_text(cab.items, "Online, the game goes on while this menu is open. Greyed: offline only.", px, 5);
+		for (size_t k = 0; id && k < cab.items.size(); k++) if (cab.items[k].id == id) cab.focus = int(k);
+		s.fix_focus();
+		return;
+	}
 	while (cab.items.size() > (states ? 7u : 3u)) cab.items.pop_back();
 	cab.items.push_back(label(""));
 	const int px = int(s.panel_rect(2).w) - 30;

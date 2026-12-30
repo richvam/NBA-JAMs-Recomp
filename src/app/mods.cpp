@@ -18,6 +18,7 @@ extern "C" {
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <set>
 #include <sstream>
 
 namespace fs = std::filesystem;
@@ -293,6 +294,38 @@ public:
 		push_draw(L, d);
 		return 0;
 	}
+	// nba.image(x, y, header [, w, h]) -> true, or false: a picture of the running game's own ROMs
+	// (a face, a logo, a name), by the address of its image header, at its own size or w x h
+	static int image(lua_State *L)
+	{
+		mod_draw d;
+		d.type = mod_draw::image;
+		d.x = int(luaL_checkinteger(L, 1)); d.y = int(luaL_checkinteger(L, 2));
+		const u32 at = u32(luaL_checkinteger(L, 3));
+		const lua_Integer w = luaL_optinteger(L, 4, 0), h = luaL_optinteger(L, 5, 0);
+		if ((w == 0) != (h == 0) || w < 0 || h < 0 || w > 400 || h > 400) return luaL_error(L, "nba.image: the size is a width and a height, 1 to 400");
+		mod_manager *m = mgr(L);
+		const mod_manager::image_key key{ at, int(w), int(h) };
+		auto it = m->m_images.find(key);
+		if (it == m->m_images.end())
+		{
+			if (m->m_images.size() >= 2048) m->m_images.clear();
+			arcade_machine &mc = mach(L);
+			rom_art::picture p;
+			const bool wolf = m->m_game == "nbahangt" || m->m_game == "nbamht";
+			if (mc.program_rom() && mc.gfx_rom()) p = rom_art::read_picture(*mc.program_rom(), *mc.gfx_rom(), wolf, at);
+			if (w && !p.empty()) p = rom_art::resized(p, int(w), int(h));
+			it = m->m_images.emplace(key, p.empty() ? nullptr : std::make_shared<const rom_art::picture>(std::move(p))).first;
+		}
+		if (it->second)
+		{
+			d.pic = it->second;
+			d.x2 = d.pic->w; d.y2 = d.pic->h;
+			push_draw(L, d);
+		}
+		lua_pushboolean(L, it->second != nullptr);
+		return 1;
+	}
 	// nba.picture([age]): the drawings after it are only for a picture `age` frames old. It answers
 	// nothing: what a player's window looks like must not reach a script (replays, online games)
 	static int picture(lua_State *L)
@@ -427,8 +460,15 @@ public:
 			lua_pushnil(L); lua_pushstring(L, a.text.c_str());
 			return 2;
 		}
-		std::error_code ec;
-		fs::path dir = P(m->m_save_dir);
+		if (m->holding())
+		{
+			// rollback: the frame may be run again, so the file is written when it is final. The
+			// answer is the same on every computer, whatever its disk says
+			m->m_effects.push_back({ m->m_frame, true, false, std::string(text, len), name, header, append, script(L) });
+			if (o.mode == mod_outside::record) o.list.push_back({ true, "" });
+			lua_pushboolean(L, 1);
+			return 1;
+		}
 		auto failed = [&] {
 			const std::string why = "cannot write stats/" + name;
 			if (o.mode == mod_outside::record) o.list.push_back({ false, why });
@@ -436,28 +476,10 @@ public:
 			return 2;
 		};
 		auto saved = [&] { if (o.mode == mod_outside::record) o.list.push_back({ true, "" }); lua_pushboolean(L, 1); return 1; };
-		fs::create_directories(dir, ec);
-		fs::path to = dir / P(name), tmp = dir / P(name + ".tmp");
-		bool ok;
-		if (append)
-		{
-			std::uintmax_t had = fs::exists(to, ec) ? fs::file_size(to, ec) : 0;
-			if (ec) had = 0;
-			if (had + len + header.size() > (64u << 20)) return luaL_error(L, "nba.save: stats/%s would pass 64 MB", name.c_str());
-			std::ofstream f(to, std::ios::binary | std::ios::app);
-			if (had == 0) f.write(header.data(), std::streamsize(header.size()));
-			f.write(text, std::streamsize(len));
-			ok = bool(f);
-			return ok ? saved() : failed();
-		}
-		{
-			std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
-			f.write(text, std::streamsize(len));
-			ok = bool(f);
-		}
-		if (ok) { fs::rename(tmp, to, ec); ok = !ec; }
-		if (!ok) { fs::remove(tmp, ec); return failed(); }
-		return saved();
+		bool too_big = false;
+		const bool ok = m->write_save(name, std::string(text, len), append, header, too_big);
+		if (too_big) return luaL_error(L, "nba.save: stats/%s would pass 64 MB", name.c_str());
+		return ok ? saved() : failed();
 	}
 	// a replay's next answer from outside; past the last one (a replay that went another way) nothing
 	static mod_answer next_answer(mod_outside &o)
@@ -782,9 +804,9 @@ static bool call(lua_State *L, int nargs, int budget, std::string &err)
 static const char *const kNotForViews[] = { "write8", "write16", "write32", "rom_write16", "rom_write32", "gfx_add", "press", "hold", "save", "load", "date", "other_game" };
 static int refused_to_view(lua_State *L) { return luaL_error(L, "a script that is only shown over a replay cannot use this function"); }
 
-lua_State *mod_manager::new_state(mod_script *mod, bool with_game, bool as_view)
+lua_State *mod_manager::new_state(mod_script *mod, bool with_game, bool as_view, lua_arena *arena)
 {
-	lua_State *L = luaL_newstate();
+	lua_State *L = arena ? lua_newstate(lua_arena::alloc, arena) : luaL_newstate();
 	if (!L) return nullptr;
 	static const luaL_Reg libs[] = {
 		{ LUA_GNAME, luaopen_base }, { LUA_TABLIBNAME, luaopen_table }, { LUA_STRLIBNAME, luaopen_string },
@@ -806,7 +828,7 @@ lua_State *mod_manager::new_state(mod_script *mod, bool with_game, bool as_view)
 		{ "gfx_rom_size", mod_api::gfx_rom_size }, { "gfx_capacity", mod_api::gfx_capacity }, { "gfx_end", mod_api::gfx_end }, { "gfx_add", mod_api::gfx_add },
 		{ "read8", mod_api::read8 }, { "write8", mod_api::write8 }, { "read16", mod_api::read16 }, { "write16", mod_api::write16 },
 		{ "read32", mod_api::read32 }, { "write32", mod_api::write32 },
-		{ "press", mod_api::press }, { "input", mod_api::input }, { "hold", mod_api::hold }, { "text", mod_api::text }, { "rect", mod_api::rect }, { "line", mod_api::line }, { "picture", mod_api::picture }, { "panel", mod_api::panel }, { "panel_box", mod_api::panel_box },
+		{ "press", mod_api::press }, { "input", mod_api::input }, { "hold", mod_api::hold }, { "text", mod_api::text }, { "rect", mod_api::rect }, { "line", mod_api::line }, { "image", mod_api::image }, { "picture", mod_api::picture }, { "panel", mod_api::panel }, { "panel_box", mod_api::panel_box },
 		{ nullptr, nullptr },
 	};
 	luaL_newlib(L, api);
@@ -903,7 +925,7 @@ static bool source_only_shows(const std::string &path, const std::string &dir)
 		return false;
 	};
 	for (const char *f : kNotForViews) if (uses(f)) return false;
-	return uses("text") || uses("rect") || uses("line");       // not the panel alone: few have a second screen
+	return uses("text") || uses("rect") || uses("line") || uses("image");       // not the panel alone: few have a second screen
 }
 
 bool mod_manager::load_meta(mod_script &m)
@@ -1196,6 +1218,7 @@ bool mod_manager::net_apply(const std::string &game_id, const std::string &desc,
 		std::string file = line.substr(0, t1), hash = line.substr(t1 + 1, t2 - t1 - 1), opts = line.substr(t2 + 1);
 		mod_script *m = nullptr;
 		for (auto &x : m_mods) if (x.file == file) m = &x;
+		if (file == kRollbackLine) continue;
 		if (!m) { err = who + "'s Lua mod " + file + " is not in your mods folder"; net_restore(); return false; }
 		char hx[16];
 		snprintf(hx, sizeof hx, "%08x", source_hash(m->path, m_dir));
@@ -1301,6 +1324,9 @@ void mod_manager::scan(const std::string &dir, const std::string &ini)
 //   enabled=1
 //   games=all            (or a comma separated list of game ids)
 //   minutes=5            (option values, by value)
+// The scripts in kOnByDefault are on until the player switches them off. Their section also has
+// on_by_default=1; a section without it was written before the script was on by default, when
+// enabled=0 was only the default, so the script is switched on that one time.
 // ---------------------------------------------------------------------------
 static std::string trim(std::string s)
 {
@@ -1308,10 +1334,19 @@ static std::string trim(std::string s)
 	return a == std::string::npos ? std::string() : s.substr(a, b - a + 1);
 }
 
+static bool on_by_default(const std::string &file)
+{
+	static const char *const kOnByDefault[] = { "no_select_timer.lua" };
+	for (const char *n : kOnByDefault) if (file == n) return true;
+	return false;
+}
+
 void mod_manager::load_settings()
 {
+	for (auto &m : m_mods) if (on_by_default(m.file)) m.enabled = true;
 	std::ifstream f(P(m_ini));
 	if (!f) return;
+	std::set<std::string> off;               // on by default, but switched off by the player
 	std::string line;
 	mod_script *cur = nullptr;
 	while (std::getline(f, line))
@@ -1329,7 +1364,8 @@ void mod_manager::load_settings()
 		auto eq = line.find('=');
 		if (eq == std::string::npos) continue;
 		std::string k = trim(line.substr(0, eq)), v = trim(line.substr(eq + 1));
-		if (k == "enabled") cur->enabled = atoi(v.c_str()) != 0;
+		if (k == "enabled") { if (!on_by_default(cur->file)) cur->enabled = atoi(v.c_str()) != 0; else if (atoi(v.c_str()) == 0) off.insert(cur->file); }
+		else if (k == "on_by_default") cur->enabled = !off.count(cur->file);    // written after enabled=
 		else if (k == "games")
 		{
 			cur->all_games = v == "all" || v.empty();
@@ -1359,7 +1395,7 @@ void mod_manager::save() const
 	g << "# NBA JAM Recomp - Lua mods (scripts in mods/). games=all or a list: nbajam,nbajamte,nbajamse,nbahangt,nbamht\n";
 	for (const auto &m : m_mods)
 	{
-		g << "\n[" << m.file << "]\nenabled=" << (m.enabled ? 1 : 0) << "\ngames=";
+		g << "\n[" << m.file << "]\nenabled=" << (m.enabled ? 1 : 0) << (on_by_default(m.file) ? "\non_by_default=1" : "") << "\ngames=";
 		if (m.all_games) g << "all";
 		else for (size_t i = 0; i < m.games.size(); i++) g << (i ? "," : "") << m.games[i];
 		g << "\n";
@@ -1370,25 +1406,34 @@ void mod_manager::save() const
 // ---------------------------------------------------------------------------
 // game session
 // ---------------------------------------------------------------------------
-void mod_manager::report(const mod_script &m, const std::string &s)
+void mod_manager::report(const mod_script &m, const std::string &s, bool error)
 {
 	std::string line = "[" + m.name + "] " + s;
-	if (g_mod_log) g_mod_log(("mod: " + line).c_str());
-	else fprintf(stderr, "mod: %s\n", line.c_str());
-	m_log.push_back(line);
+	if (holding()) m_effects.push_back({ m_frame, false, error, line, "", "", false, &m });
+	else put_log(error, line);
 }
 
-std::vector<std::string> mod_manager::take_log()
+void mod_manager::put_log(bool error, const std::string &line)
+{
+	if (g_mod_log) g_mod_log(("mod: " + line).c_str());
+	else fprintf(stderr, "mod: %s\n", line.c_str());
+	m_log.emplace_back(error, line);
+}
+
+std::vector<std::string> mod_manager::take_log(bool errors_only)
 {
 	std::vector<std::string> r;
-	r.swap(m_log);
+	for (auto &l : m_log) if (l.first || !errors_only) r.push_back(std::move(l.second));
+	m_log.clear();
 	return r;
 }
 
 // loads a script for the running game and runs its on_load; false (reported) when it fails
 bool mod_manager::open_script(mod_script &m, bool as_view, running &out)
 {
-	lua_State *L = new_state(&m, true, as_view);
+	std::shared_ptr<lua_arena> arena;
+	if (m_rollback && !as_view) arena = std::make_shared<lua_arena>();
+	lua_State *L = new_state(&m, true, as_view, arena.get());
 	if (!L) return false;
 	std::string err;
 	bool ok = load_script(L, m.path, m.file) == LUA_OK;
@@ -1402,14 +1447,14 @@ bool mod_manager::open_script(mod_script &m, bool as_view, running &out)
 	}
 	if (!ok)
 	{
-		report(m, "error: " + err);
+		report(m, "error: " + err, true);
 		lua_close(L);
 		return false;
 	}
 	lua_getglobal(L, "on_frame");
 	const bool hf = lua_isfunction(L, -1);
 	lua_pop(L, 1);
-	out = { &m, L, hf };
+	out = { &m, L, hf, false, arena };
 	return true;
 }
 
@@ -1439,7 +1484,7 @@ bool mod_manager::run_view(size_t i)
 	std::string err;
 	if (!call(v.r.L, 1, kFrameBudget, err))
 	{
-		report(*v.r.mod, "error, mod stopped: " + err);
+		report(*v.r.mod, "error, mod stopped: " + err, true);
 		lua_close(v.r.L);
 		m_draw.resize(from);
 		m_views.erase(m_views.begin() + long(i));
@@ -1511,8 +1556,27 @@ void mod_manager::apply_presses(cabinet_inputs &in, int local_slot)
 	}
 }
 
+// The game's own computer players run everybody whose bit in PSTATUS (the players in the game) is
+// clear, so a player who left becomes one by clearing his bit during play, as when somebody does
+// not buy the next period on the cabinet. Start then joins again, as for any free seat. Before the
+// tip-off the bit stays: team select waits for whoever is in the game.
+void mod_manager::hand_over(const cabinet_inputs &in)
+{
+	unsigned seats = 0;
+	for (int s = 0; s < 4; s++) if (in.p[s].cpu) seats |= 1u << s;
+	if (!seats || !m_mach || !can_hand_over()) return;
+	const auto &sy = symbols();
+	if (m_mach->peek16(sy.at("GAMSTATE")) != 3) return;       // INGAME
+	// on a two-player cabinet the controllers are the game's players 2 and 3
+	const auto kit = sy.find("TWOPLAYERS");
+	if (kit != sy.end() && m_mach->peek16(kit->second)) seats = seats << 1 & 6;
+	const u16 in_game = m_mach->peek16(sy.at("PSTATUS"));
+	if (in_game & seats) m_mach->poke16(sy.at("PSTATUS"), u16(in_game & ~seats));
+}
+
 void mod_manager::take_inputs(cabinet_inputs &in)
 {
+	hand_over(in);
 	for (int k = 0; k < 4; k++)
 	{
 		cabinet_inputs::player &q = in.p[k];
@@ -1537,7 +1601,7 @@ void mod_manager::frame()
 	for (size_t i = 0; i < m_running.size();)
 	{
 		running &r = m_running[i];
-		if (r.has_frame)
+		if (r.has_frame && !r.dead)
 		{
 			m_draw_age = 0;
 			lua_getglobal(r.L, "on_frame");
@@ -1545,7 +1609,8 @@ void mod_manager::frame()
 			std::string err;
 			if (!call(r.L, 1, kFrameBudget, err))
 			{
-				report(*r.mod, "error, mod stopped: " + err);
+				report(*r.mod, "error, mod stopped: " + err, true);
+				if (m_rollback) { r.dead = true; i++; continue; }
 				lua_close(r.L);
 				m_running.erase(m_running.begin() + long(i));
 				continue;
@@ -1566,7 +1631,7 @@ std::map<std::string, int> mod_manager::used_values(const mod_script &m)
 
 bool mod_manager::is_running(const mod_script &m) const
 {
-	for (const auto &r : m_running) if (r.mod == &m) return true;
+	for (const auto &r : m_running) if (r.mod == &m && !r.dead) return true;
 	return false;
 }
 
@@ -1575,7 +1640,7 @@ void mod_manager::options_changed(mod_script &m, const std::map<std::string, int
 	for (size_t i = 0; i < m_running.size(); i++)
 	{
 		running &r = m_running[i];
-		if (r.mod != &m) continue;
+		if (r.mod != &m || r.dead) continue;
 		for (const auto &o : m.options)
 		{
 			auto b = before.find(o.id);
@@ -1587,7 +1652,7 @@ void mod_manager::options_changed(mod_script &m, const std::map<std::string, int
 			std::string err;
 			if (!call(r.L, 2, kFrameBudget, err))
 			{
-				report(m, "error, mod stopped: " + err);
+				report(m, "error, mod stopped: " + err, true);
 				lua_close(r.L);
 				m_running.erase(m_running.begin() + long(i));
 				return;
@@ -1601,12 +1666,14 @@ void mod_manager::stop()
 {
 	for (auto &r : m_running) lua_close(r.L);
 	m_running.clear();
+	m_effects.clear();
 	for (auto &v : m_views) lua_close(v.r.L);
 	m_views.clear();
 	m_own_draws = 0;
 	m_other.clear();
 	m_other_closed = false;
 	m_gfx_end = 0;
+	m_images.clear();
 	m_press.clear();
 	for (int k = 0; k < 4; k++) { m_hold[k] = 0; m_seen[k] = 0; }
 	m_draw.clear();
@@ -1620,6 +1687,101 @@ void mod_manager::stop()
 // ---------------------------------------------------------------------------
 // save states (roadmap N1.2)
 // ---------------------------------------------------------------------------
+// a file of nba.save, in stats/ or wherever set_save_dir says
+bool mod_manager::write_save(const std::string &name, const std::string &text, bool append, const std::string &header, bool &too_big)
+{
+	std::error_code ec;
+	const fs::path dir = P(m_save_dir), to = dir / P(name), tmp = dir / P(name + ".tmp");
+	fs::create_directories(dir, ec);
+	if (append)
+	{
+		std::uintmax_t had = fs::exists(to, ec) ? fs::file_size(to, ec) : 0;
+		if (ec) had = 0;
+		if (had + text.size() + header.size() > (64u << 20)) { too_big = true; return false; }
+		std::ofstream f(to, std::ios::binary | std::ios::app);
+		if (had == 0) f.write(header.data(), std::streamsize(header.size()));
+		f.write(text.data(), std::streamsize(text.size()));
+		return bool(f);
+	}
+	bool ok;
+	{
+		std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
+		f.write(text.data(), std::streamsize(text.size()));
+		ok = bool(f);
+	}
+	if (ok) { fs::rename(tmp, to, ec); ok = !ec; }
+	if (!ok) fs::remove(tmp, ec);
+	return ok;
+}
+
+// ---- rollback (roadmap N9.2) ----
+namespace {
+struct rb_head { u32 frame, presses, answers, scripts; u32 seen[4]; int hold[4]; size_t gfx_end; };
+}
+
+void mod_manager::rb_save(std::vector<u8> &out) const
+{
+	rb_head h{ m_frame, u32(m_press.size()), u32(m_outside.list.size()), u32(m_running.size()), {}, {}, m_gfx_end };
+	std::copy(m_seen, m_seen + 4, h.seen);
+	std::copy(m_hold, m_hold + 4, h.hold);
+	// a script without on_frame does nothing after on_load: its state cannot change
+	size_t n = sizeof h + m_press.size() * sizeof(press) + m_running.size();
+	for (const running &r : m_running) if (r.has_frame && r.arena) n += r.arena->save_size();
+	out.resize(n);
+	u8 *p = out.data();
+	std::memcpy(p, &h, sizeof h); p += sizeof h;
+	if (!m_press.empty()) std::memcpy(p, m_press.data(), m_press.size() * sizeof(press));
+	p += m_press.size() * sizeof(press);
+	for (const running &r : m_running)
+	{
+		*p++ = r.dead;
+		if (r.has_frame && r.arena) p = r.arena->save(p);
+	}
+}
+
+bool mod_manager::rb_load(const std::vector<u8> &in)
+{
+	rb_head h;
+	if (in.size() < sizeof h) return false;
+	std::memcpy(&h, in.data(), sizeof h);
+	const u8 *p = in.data() + sizeof h, *end = in.data() + in.size();
+	if (h.scripts != m_running.size() || size_t(end - p) < h.presses * sizeof(press) + h.scripts) return false;
+	m_press.resize(h.presses);
+	if (h.presses) std::memcpy(m_press.data(), p, h.presses * sizeof(press));
+	p += h.presses * sizeof(press);
+	for (running &r : m_running)
+	{
+		if (p >= end) return false;
+		r.dead = *p++ != 0;
+		if (r.has_frame && r.arena && !r.arena->load(p, end)) return false;
+	}
+	m_frame = h.frame;
+	std::copy(h.seen, h.seen + 4, m_seen);
+	std::copy(h.hold, h.hold + 4, m_hold);
+	m_gfx_end = h.gfx_end;
+	if (m_outside.list.size() > h.answers) m_outside.list.resize(h.answers);
+	while (!m_effects.empty() && m_effects.back().frame > m_frame) m_effects.pop_back();
+	m_draw.clear();
+	m_own_draws = 0;
+	m_panel.clear();
+	m_box = panel_box{};
+	return true;
+}
+
+void mod_manager::rb_confirm(u32 frames)
+{
+	size_t n = 0;
+	for (; n < m_effects.size() && m_effects[n].frame <= frames; n++)
+	{
+		const effect &e = m_effects[n];
+		if (!e.save) { put_log(e.error, e.text); continue; }
+		bool too_big = false;
+		if (!write_save(e.name, e.text, e.append, e.header, too_big))
+			put_log(true, "[" + e.mod->name + "] cannot write stats/" + e.name + (too_big ? ": it would pass 64 MB" : ""));
+	}
+	m_effects.erase(m_effects.begin(), m_effects.begin() + long(n));
+}
+
 bool mod_manager::save_state(std::vector<u8> &out, std::string &err) const
 {
 	state_io s = state_io::saver(out);

@@ -30,6 +30,7 @@
 // vertical and horizontal stripes (uneven scaling shows as moire), a circle that must stay
 // round in 4:3, colour bars, and a centre cross.
 #include "view.h"
+#include "photo_cam.h"
 #include "overlay.h"
 #include "frame_guard.h"
 #include <filesystem>
@@ -46,7 +47,7 @@ static const int kSizes[][2] = {
 	{ 1024, 768 }, { 1280, 720 }, { 1280, 800 }, { 1920, 1080 }, { 1920, 1200 }, { 2560, 1080 },
 	{ 2560, 1440 }, { 2560, 1600 }, { 3440, 1440 }, { 3840, 1600 }, { 3840, 2160 }, { 5120, 1440 },
 };
-static const view_shape kShapes[] = { view_shape::original, view_shape::widescreen, view_shape::stretch };
+static const view_shape kShapes[] = { view_shape::original, view_shape::widescreen, view_shape::stretch, view_shape::full_court };
 static const view_scaling kScalings[] = { view_scaling::integer, view_scaling::fit, view_scaling::smooth };
 
 static int g_fail = 0, g_run = 0;
@@ -82,6 +83,49 @@ static void small_screens()
 
 // W5.3: the shader guard steps down only after two slow windows in a row, one step at a time,
 // and starts again from the player's choice on a new window size
+// photo mode's camera (W7.2)
+static void photo_checks()
+{
+	bool in = true, covers = true, shape = true, stays = true, all = true;
+	for (auto [pw, ph] : { std::pair{ 1020, 254 }, { 1148, 254 }, { 400, 254 } })
+		for (auto [ww, wh] : { std::pair{ 1280, 720 }, { 1920, 1080 }, { 2560, 1080 }, { 5120, 1440 }, { 800, 600 }, { 720, 1280 } })
+		{
+			photo_cam c;
+			c.w = pw; c.h = ph; c.x = pw / 2.0; c.y = ph / 2.0;
+			for (int i = 0; i < 400; i++)
+			{
+				// wander about: moves and zooms of all sizes
+				if (i % 3) c.move((i * 7919 % 2001) - 1000, (i * 104729 % 1201) - 600, ww, wh);
+				else
+				{
+					const double px = i * 31 % ww, py = i * 17 % wh;
+					const double ax = c.x + (px - ww / 2.0) / c.column_px(wh);
+					photo_cam before = c;
+					c.zoom(i % 2 ? 1.3 : 0.8, px, py, ww, wh);
+					// the point under the pointer stays, unless an edge of the picture is in the way
+					const double half = ww / c.column_px(wh) / 2;
+					const double bx = c.x + (px - ww / 2.0) / c.column_px(wh);
+					if (c.x > half + 0.01 && c.x < pw - half - 0.01 && before.lines != c.lines) stays = stays && std::abs(ax - bx) < 0.01;
+				}
+				const photo_cam::part p = c.crop(ww, wh);
+				in = in && p.x >= 0 && p.y >= 0 && p.w > 0 && p.h > 0 && p.x + p.w <= pw && p.y + p.h <= ph;
+				// the picture reaches every edge of the window, or all of it is in the window that way
+				covers = covers && ((p.to.x <= 0 && p.to.x + p.to.w >= ww) || (p.x == 0 && p.w == pw)) && ((p.to.y <= 0 && p.to.y + p.to.h >= wh) || (p.y == 0 && p.h == ph));
+				// a column is as wide as on the arcade screen, against a line
+				shape = shape && std::abs(double(p.to.w) / p.w / (double(p.to.h) / p.h) - photo_cam::COLUMN) < 0.03;
+			}
+			c.lines = 1e9;
+			c.clamp(ww, wh);
+			const photo_cam::part p = c.crop(ww, wh);
+			all = all && p.w == pw && p.h == ph && p.to.x >= 0 && p.to.y >= 0 && p.to.x + p.to.w <= ww + 1 && p.to.y + p.to.h <= wh + 1;
+		}
+	check(in, "photo mode: only what is in the picture is drawn");
+	check(covers, "photo mode: no empty strip beside a picture that goes on");
+	check(shape, "photo mode: the picture keeps its shape at every zoom");
+	check(stays, "photo mode: zooming keeps the point under the pointer");
+	check(all, "photo mode: zoomed all the way out, the whole picture is in the window");
+}
+
 static void guard_checks()
 {
 	frame_guard g;
@@ -106,6 +150,7 @@ static int rects()
 {
 	small_screens();
 	guard_checks();
+	photo_checks();
 	printf("%-11s %-11s %-8s %-22s %s\n", "window", "shape", "scaling", "picture (x,y wxh)", "unused");
 	for (auto &sz : kSizes)
 		for (view_shape sh : kShapes)
@@ -153,8 +198,14 @@ static int rects()
 	check(wide.h == 1080 && wide.w >= 1915, "true widescreen: 533 columns fill 16:9");
 	check(compute_view(1920, 1080, 533, kH, view_shape::original, view_scaling::fit, true).w == 1440, "the same game in Original stays 4:3");
 	// settings
+	// the whole court, 1020 columns: its own shape, as wide as the window; fixed screens stay 4:3
+	view_rect full = compute_view(1920, 1080, 1020, kH, view_shape::full_court, view_scaling::fit, true);
+	check(full.w == 1920 && full.h == 565 && full.y == (1080 - 565) / 2, "full court keeps its shape on a 16:9 window, with bars above and below");
+	check(compute_view(1920, 1080, kW, kH, view_shape::full_court, view_scaling::fit).w == 1440, "fixed screens are 4:3 in full court");
+
 	view_shape s; view_scaling c;
 	check(view_shape_from_id("widescreen", s) && s == view_shape::widescreen && !view_shape_from_id("16:9", s), "shape ids");
+	check(view_shape_from_id("fullcourt", s) && s == view_shape::full_court && !strcmp(view_shape_id(s), "fullcourt"), "the full court's id");
 	check(view_scaling_from_id("fit", c) && c == view_scaling::fit && !view_scaling_from_id("", c), "scaling ids");
 	check(view_shape_from_old_aspect(0) == view_shape::original && view_shape_from_old_aspect(1) == view_shape::stretch &&
 	      view_shape_from_old_aspect(2) == view_shape::stretch && view_shape_from_old_aspect(3) == view_shape::stretch, "old aspect= values map to the nearest new shape");

@@ -8,7 +8,9 @@
 // Player/cabinet inputs, active-high booleans from the frontend
 struct cabinet_inputs
 {
-	struct player { bool up, down, left, right, shoot, pass, turbo, start, coin; } p[4] = {};
+	// cpu: nobody holds this controller any more (a player left an online game): the computer plays.
+	// It is an input like the others, so every computer and every replay has it at the same frame
+	struct player { bool up, down, left, right, shoot, pass, turbo, start, coin, cpu; } p[4] = {};
 	bool service = false;     // service credit
 	bool test = false;        // test switch (dip)
 	bool volume_up = false, volume_down = false;
@@ -134,6 +136,8 @@ public:
 	//                midtunit_video_device::blit_to)
 	//   pens         XRGB8888 for each of the 0x8000 palette entries
 	virtual void watch_pc(u32 pc, std::function<void()> cb) { (void)pc; (void)cb; }
+	// puts a picture back as frame()'s (a state holds none): photo mode, after its look ahead
+	virtual void show_frame(const std::vector<u32> &px) { (void)px; }
 	virtual void observe_dma(std::function<void(const u16 *regs)> cb) { (void)cb; }
 	virtual void wide_blit(const u16 regs[18], u16 *target, int pitch) { (void)regs; (void)target; (void)pitch; }
 	virtual const u32 *pens() const { return nullptr; }

@@ -1,0 +1,46 @@
+# a lobby that stays, the host: Maximum Hangtime, back to the lobby, then NBA JAM
+wait 5000
+expect menu
+tap down 5
+tap a
+expect online
+tap a
+wait 1200
+expect lobby
+wait 7000
+shot
+tap a
+wait 8000
+expect game
+shot
+tap guide
+wait 500
+expect pause
+tap down 4
+tap a
+wait 300
+tap left
+tap a
+wait 2500
+log everybody is back, the lobby stays
+expect lobby
+wait 4000
+tap down
+tap right
+wait 300
+shot
+tap up
+tap a
+wait 8000
+expect game
+shot
+tap guide
+wait 500
+tap down 5
+tap a
+wait 300
+tap left
+tap a
+wait 1000
+expect menu
+quit

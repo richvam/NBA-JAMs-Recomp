@@ -23,7 +23,7 @@ nothing in an online game (it says so in the log); all the others run online too
   codes_te.lua       T.E., SE                the cabinet codes, as options.
   cpu_difficulty.lua T.E., SE                the computer players' skill and catch-up.
   cpu_vs_cpu.lua     all five                whole games between computer teams. Not online.
-  fantasy_draft.lua  T.E., SE                a draft from every team; ladder, slots. Not online.
+  fantasy_draft.lua  T.E., SE                pick teams, then draft players (faces, ratings), the whole league too; ladder. Not online.
   fast_boot.lua      all five                skips the power-on tests.
   alley_oop.lua      NBA JAM, T.E., SE       a pass under the basket becomes a lob, caught and dunked (Hangtime style).
   spin_move.lua      NBA JAM, T.E., SE       double-tap turbo while running: Hangtime's spin move, with its frames (needs nbahangt.zip).
@@ -33,11 +33,11 @@ nothing in an online game (it says so in the log); all the others run online too
   hitboxes.lua       T.E., SE                the game's collision boxes on the overlay.
   hitboxes_hangtime.lua Hangtime, Max. Hangtime  the same boxes for the two Hangtime games.
   hot_spots.lua      Max. Hangtime 1.03      each player's hidden hot spot on the court.
-  no_select_timer.lua all five                no countdown on team select (and initials).
+  hot_zones.lua      Max. Hangtime 1.3       adds 1.03's hot spots, with their shooting bonus.
+  no_select_timer.lua all five                no countdown on team select (and initials). On by default.
   operator_settings.lua T.E., SE                the service menu adjustments, as options.
   panel_info.lua     all five                second screen: box score (not 1993), clock.
-  practice.lua       all five                the game clock and shot clock stand still.
-  shootaround.lua    all five                1 player, one team or 2-on-2, no clocks. Not online.
+  practice.lua       all five                practice or shootaround: 1 player, one team or all, no clocks.
   quarter_length.lua all five                the length of a quarter.
   random_matchup.lua T.E., SE                random teams and player pairs. Not online.
   rules.lua          T.E., SE                shot clock, goaltending and injuries.
@@ -148,6 +148,14 @@ Buttons and drawing
                                of the court, and the drawing is moved by it. Without a depth
                                it stays where it is on the screen. A line has one for each
                                end (depth2 is depth1 when left out).
+  nba.image(x, y, header [, w, h])
+                               draws a picture of the running game's own ROMs (a face, a
+                               logo, a name) with its top left corner at x, y. header is the
+                               address of its image header in the program ROM, as the
+                               game's tables hold it (nba.rom_read16(header) is its width,
+                               the next word its height). With w and h it is drawn at that
+                               size. Returns true, or false when there is no picture there.
+                               See fantasy_draft.lua.
   nba.picture([age])           the picture is older than the memory on_frame reads: 2 frames,
                                or 1 in widescreen. The drawings after nba.picture(1) are
                                shown only on a picture 1 frame old, those after
@@ -176,7 +184,7 @@ Example:
     nba.text(12, 11, "FRAME " .. f, 0xffff00)
   end
 Online, a press counts only for this computer's own player, and is sent to the others like
-the pad.
+the pad. With Rollback on, it counts for every player, as offline: all computers press it.
 
 Saving files
 ------------
@@ -297,5 +305,8 @@ host sends the list with the game start, and each player runs exactly that set f
 Every player needs the same files: each script, and every library it names, is compared by
 a hash (line ends do not matter). When a file is missing or differs, that player does not
 start, and the message names the file. Mods may write RAM and use on_frame online.
+With Rollback on, a frame can run more than once (the others' buttons were guessed wrong).
+The program puts back everything a script holds before that, and files and messages wait
+until the frame is final, so a script needs nothing special for it.
   nba.netplay                  true in an online game: a script that should not run online
                                can check it in on_load and do nothing.

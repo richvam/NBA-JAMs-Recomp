@@ -33,6 +33,11 @@ tap left 6
 tap a
 shot
 tap rb
+wait 300
+log the first time online: a nickname is asked for
+expect typing
+tap a
+tap rb
 wait 1500
 expect lobby
 shot
@@ -42,9 +47,19 @@ shot
 wait 5000
 shot
 wait 15000
-log after the host left: back on the game list with the reason
-expect menu
+log after the host left: this player plays on, then leaves
+expect game
 shot
+tap guide
+wait 500
+expect pause
+tap down 5
+tap a
+wait 300
+tap left
+tap a
+wait 1500
+expect menu
 tap b
 tap left
 tap a

@@ -1,0 +1,18 @@
+# a lobby that stays, a player with last_host=127.0.0.1 in the ini
+wait 6500
+expect menu
+tap down 5
+tap a
+tap down
+tap a
+wait 1500
+expect lobby
+wait 10000
+expect game
+wait 9500
+log the first game is over
+expect lobby
+wait 10000
+log the next one
+expect game
+shot

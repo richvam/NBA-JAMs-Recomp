@@ -48,7 +48,9 @@ bool make_portable(const app_paths &p);
 
 // Installed copies: create the data folder with roms/ and mods/, and copy the scripts and
 // read-me files shipped next to the executable that the user does not have yet. Never
-// overwrites a file. Does nothing in a portable copy.
-void seed_data_dir(const app_paths &p);
+// overwrites a file the user edited. In a portable copy it only removes the unedited scripts
+// that this version no longer ships.
+// log: a line for each script replaced by its new version, and for each that could not be
+void seed_data_dir(const app_paths &p, std::vector<std::string> *log = nullptr);
 // 64-bit FNV-1a of a file without its carriage returns (tools/shipped_history.py); 0 if unreadable
 uint64_t shipped_hash(const std::string &path);

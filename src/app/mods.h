@@ -31,10 +31,13 @@
 // creates the file), up to 64 MB a file. nba.date() is the local date and time (nil online).
 #pragma once
 #include "panel.h"
+#include "lua_arena.h"
 #include "machine.h"
+#include "rom_art.h"
 #include <map>
 #include <memory>
 #include <string>
+#include <tuple>
 #include <vector>
 
 struct lua_State;
@@ -57,13 +60,14 @@ struct mod_option
 // touched. Drawn by draw_mod_overlay (mod_draw.h).
 struct mod_draw
 {
-	enum kind { text, rect, fill, line } type = text;
+	enum kind { text, rect, fill, line, image } type = text;
 	int x = 0, y = 0, x2 = 0, y2 = 0, scale = 1;   // rect/fill: x2, y2 are the width and height
 	u32 color = 0xffffffff;                        // 0xAARRGGBB
 	std::string s;
 	// a drawing on something in the arena (the depth arguments): how many pixels each end moves when
 	// the camera moves one. The wide view's camera is not always the game's (draw_mod_overlay)
 	float depth = 0, depth2 = 0;
+	std::shared_ptr<const rom_art::picture> pic;   // image: the picture, at the size it is drawn
 	int age = 0;                                   // nba.picture: only on a picture this many frames old; 0 = any
 };
 
@@ -137,7 +141,11 @@ public:
 	// After apply_presses and, online, after the players' inputs are merged (the same on every
 	// computer), just before set_inputs: keeps each player's buttons for nba.input and clears
 	// those of a player a script holds with nba.hold (roadmap 6.F2), so the game does not see them.
+	// A controller the computer plays (cabinet_inputs::player::cpu) is handed over here too.
 	void take_inputs(cabinet_inputs &in);
+	// can the computer take over a seat in this game? (the game's symbol file says where)
+	u32 net_fingerprint(u32 roms) { return can_hand_over() ? roms : ~roms; }   // the players of an online game must agree on that too
+	bool can_hand_over() { return symbols().count("PSTATUS") && symbols().count("GAMSTATE"); }
 	const std::vector<mod_draw> &draws() const { return m_draw; }
 	u32 frame_count() const { return m_frame; }                  // on_frame rounds since the start (or the loaded state)
 	// nba.panel(label, value [, color]): a row on the Info page of the second-screen panel
@@ -155,8 +163,17 @@ public:
 	// the scripts' state. On false nothing has changed, and err says why.
 	bool save_state(std::vector<u8> &out, std::string &err) const;
 	bool load_state(const std::vector<u8> &in, std::string &err, const std::function<bool()> &between = {});
-	std::vector<std::string> take_log();                         // messages for the UI
-	int active_count() const { return int(m_running.size()); }
+	// Rollback (roadmap N9.2, rollback_machine.h). set_rollback(true) before start(): the scripts
+	// then keep their memory where rb_save() can copy it every frame, whatever they hold.
+	// rb_load() puts it back within the same game, and a script stopped by an error in a frame
+	// that is run again runs again. nba.save and messages wait until rb_confirm(n) says that the
+	// first n frames are final; what was only guessed is dropped by rb_load(), stop() or never done.
+	void set_rollback(bool on) { m_rollback = on; }
+	void rb_save(std::vector<u8> &out) const;
+	bool rb_load(const std::vector<u8> &in);
+	void rb_confirm(u32 frames);
+	std::vector<std::string> take_log(bool errors_only = false);  // messages for the UI since the last call; errors_only: without what scripts log themselves
+	int active_count() const { int n = 0; for (const auto &r : m_running) n += !r.dead; return n; }
 
 	// Online games (roadmap 1.7; replaces the 0.3 guard). The host sends net_description()
 	// with the game start: one line per script it runs for the game, with a hash of the
@@ -166,6 +183,11 @@ public:
 	// net_restore() puts them back after the game. set_netplay(true) gives scripts
 	// nba.netplay = true.
 	std::string net_description(const std::string &game_id) const;
+	// For a rollback table with Lua mods: a line after the description that net_apply() skips and
+	// that a version without scripts under rollback takes for a script it does not have, so its
+	// player is refused with that name instead of playing on without what the others run.
+	static constexpr const char *kRollbackLine = "(rollback with Lua mods: needs a newer NBA JAM Recomp)";
+	static std::string rollback_description(const std::string &d) { return d.empty() ? d : d + kRollbackLine + "\t0\t\n"; }
 	std::vector<std::string> active_names(const std::string &game_id) const;
 	// whose: who the set comes from, in the messages ("the host", "the replay")
 	bool net_apply(const std::string &game_id, const std::string &desc, std::string &err, const char *whose = "the host");
@@ -209,7 +231,16 @@ private:
 		mod_script *mod;
 		lua_State *L;
 		bool has_frame;
+		bool dead = false;                     // rollback: stopped by an error, kept in case the frame is run again
+		std::shared_ptr<lua_arena> arena;      // rollback: L's memory (freed after lua_close)
 	};
+	// rollback: what a script did outside the game in a frame that may still be run again
+	struct effect { u32 frame; bool save, error; std::string text, name, header; bool append; const mod_script *mod; };
+	std::vector<effect> m_effects;
+	bool m_rollback = false;
+	bool holding() const { return m_rollback && m_frame > 0; }
+	bool write_save(const std::string &name, const std::string &text, bool append, const std::string &header, bool &too_big);
+	void put_log(bool error, const std::string &line);
 	std::vector<mod_script> m_mods;
 	std::vector<running> m_running;
 	struct view { running r; std::vector<mod_draw> draws; };
@@ -218,6 +249,7 @@ private:
 	mutable std::map<std::string, u32> m_hashes;   // recorded_mods: source_hash by file, until the next scan
 	std::string m_ini, m_dir;
 	std::string m_save_dir;
+	void hand_over(const cabinet_inputs &in);
 	std::map<std::string, u32> m_syms;
 	bool m_syms_loaded = false;
 	std::string m_game;
@@ -230,23 +262,26 @@ private:
 	bool m_netplay = false;
 	u32 m_seed = 0x4e42414a;
 	mod_outside m_outside;
-	std::vector<std::string> m_log;
+	std::vector<std::pair<bool, std::string>> m_log;             // error or not, the line
 	struct press { int player; u32 buttons; int frames; };
 	std::vector<press> m_press;
 	u32 m_seen[4] = {};      // each player's buttons this frame (nba.input)
 	int m_hold[4] = {};      // frames each player's buttons are still kept from the game (nba.hold)
 	std::vector<mod_draw> m_draw;
+	// nba.image: pictures read from the running game's ROMs, by header address and size; null = none there
+	using image_key = std::tuple<u32, int, int>;
+	std::map<image_key, std::shared_ptr<const rom_art::picture>> m_images;
 	int m_draw_age = 0;      // nba.picture, for the drawings that follow; 0 again before each on_frame
 	std::vector<panel_row> m_panel;
 	panel_box m_box;
 	struct saved { bool enabled, all_games; std::vector<std::string> games; std::map<std::string, int> opt; };
 	std::vector<saved> m_saved;      // a player's own settings during an online game
 
-	lua_State *new_state(mod_script *mod, bool with_game, bool as_view = false);
+	lua_State *new_state(mod_script *mod, bool with_game, bool as_view = false, lua_arena *arena = nullptr);
 	bool open_script(mod_script &m, bool as_view, running &out);
 	bool run_view(size_t i);
 	bool load_meta(mod_script &m);
 	void load_settings();
-	void report(const mod_script &m, const std::string &s);
+	void report(const mod_script &m, const std::string &s, bool error = false);
 	friend struct mod_api;
 };

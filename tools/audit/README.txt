@@ -11,7 +11,7 @@ src/app/pad_script.h.
                  menu (held Start + Back, then Guide), quit to the game list, quit
   c_host.pad     online, the host: host, start, pause menu while the game goes on, leave
   c_join.pad     online, the other side: the host's address on the on-screen keyboard,
-                 join, play, back on the game list when the host leaves
+                 join, play, play on when the host leaves, leave
   e_deck.pad     the menus at 1280 x 800 (Steam Deck), then inside a TV's safe area
   g_first_run.pad  first start with no ROMs to a game (R3.2): Open my ROM folder, then
                  nbajam.zip dropped on the window (`drop ${ROMS}/nbajam.zip`, ROMS=<folder>
@@ -24,9 +24,15 @@ src/app/pad_script.h.
   i_replay.pad   replays (N5.4): a game recorded, watched to its end ("as recorded"),
                  stepped, sought, exported
   i_replay_take.pad  REPLAY=<a .njr file> in the environment: dropped on the window,
-                 watched, taken over, the new recording watched to its end
+                 watched, taken over for 15 s, tried again, back in the replay at the
+                 same moment, taken over with no limit, the new recording watched
+  k_nickname.pad the first time online, with no nickname in the data folder's ini: asked for
+                 when hosting, Back and an empty one do not host, asked for once
+  l_lobby_host.pad, l_lobby_join.pad, l_lobby_noroms.pad   at the same time, with a nickname
+                 and last_host=127.0.0.1 in each ini: two games from one lobby; the third
+                 has only nbajam.zip, so it waits out the first game and plays the second
 
-run_audit.sh runs one under Xvfb (Linux build); run c_host and c_join at the same time,
+run_audit.sh runs one under Xvfb (Linux build); run c_host and c_join (and the three l_lobby scripts) at the same time,
 each with its own data folder. The scripts that need ROMs use NBA JAM, T.E. and Maximum
 Hangtime positions in the game list, so a data folder with all five games is assumed.
 Screenshots land in the data folder's screenshots/ and contain game pictures: keep them

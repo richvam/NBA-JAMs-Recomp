@@ -1,7 +1,9 @@
 # N5.4: a replay from somewhere else. ${REPLAY} is dropped on the window: it is imported and the
-# list opens on it. It is watched, gone on in, and taken over with Y; what is then played is a
-# game of its own ("replay: taken over at frame N"), saved in slot 1 (F9), loaded (Shift+F9) and
-# kept as a new replay when left. That one is watched to its end, as recorded.
+# list opens on it. It is watched, gone on in, and taken over with Y (asks who, how long, the
+# count): 15 seconds with a count of 3, until the time is up. Tried again from the same moment
+# ("back at frame N", the same state), then back to the replay, which goes on; taken over once
+# more with Keep playing, and what is played is kept as a new replay when left. That one is
+# watched to its end, as recorded.
 wait 5000
 expect menu
 drop ${REPLAY}
@@ -15,27 +17,58 @@ tap right
 wait 1500
 tap y
 wait 500
+expect take_over
+shot
+tap down 3
+tap left
+tap up 3
+tap a
+wait 1000
 expect game
+shot
+wait 2500
 hold left+x 1500
-key f9
 hold right 1500
-key shift+f9
+shot
+wait 15000
+expect take_over
+shot
+tap a
+wait 4000
+expect game
+tap guide
 wait 500
+expect take_over
+shot
+tap down 2
+tap a
+wait 500
+expect watch
+shot
+tap a
+wait 2000
+tap y
+wait 500
+tap a
+wait 4000
+tap guide
+wait 500
+tap down 3
+tap a
+wait 500
+expect game
 hold up+x 1200
 tap a 2
-wait 2000
+wait 14000
+expect game
 shot
 tap guide
 wait 500
-expect pause
-tap down 7
-tap a
-wait 1500
-expect menu
-tap down 5
+expect take_over
+shot
 tap down 8
 tap a
-wait 800
+wait 1500
 expect replays
 tap a
 wait 2500

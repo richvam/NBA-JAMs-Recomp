@@ -123,7 +123,7 @@ The keyboard also has shortcuts for what is in those menus:
 | F4 | picture: sharp, smooth, scanlines, CRT, curved CRT |
 | F5 | scaling: Fit (fills the height, crisp pixels), Smooth (the same, filtered), Integer (whole-number size, may leave borders) |
 | F6 | scanline strength |
-| F7 | shape: Original 4:3, Widescreen, or Stretch (fills the window, distorts the picture). Widescreen is true widescreen on all five games: during play you see more of the court, as wide as the window, nothing stretched; fixed screens stay 4:3, and the players' names and turbo bars spread out to the sides. It needs the game's symbol file in `mods/sym` (included); without it F7 skips Widescreen. |
+| F7 | shape: Original 4:3, Widescreen, Full court (the whole court at once), or Stretch (fills the window, distorts the picture). Widescreen is true widescreen on all five games: during play you see more of the court, as wide as the window, nothing stretched; fixed screens stay 4:3, and the players' names and turbo bars spread out to the sides. It needs the game's symbol file in `mods/sym` (included); without it F7 skips Widescreen. |
 | F8 | around the 4:3 picture on a wider screen: black, the picture blurred and dimmed, then each overlay in the `overlays` folder (see [Overlays](#overlays-and-borders)) |
 | F9 | quick save in the current slot while playing offline; Shift+F9 loads it, Ctrl+F9 changes the slot (1 to 3) |
 | Controller: hold Back, click the left stick (L3) to save, the right stick (R3) to load | the same quick save and load; Settings, Program, "Quick save on a controller" turns it off or switches it to Back + right stick left / right (`quick_save_pad` in the ini) |
@@ -195,8 +195,14 @@ that only draw, such as Hitboxes (Tournament Edition and Special Edition) or Hit
 watching, even if they were off in the game. They cannot change the replay. They start afresh
 when you go back.
 
-**Take over** ends the replay and puts you in the game at that moment, offline. What you play
-is saved as a new replay, with everything that led up to it.
+**Take over** puts you in the game at that moment, to try something else and then go back. It asks
+which player you play, for how long (15, 30 or 60 seconds, or no limit) and how long it counts
+down first (at once, 3, 5 or 10 seconds); your choices are kept. Any controller plays the player
+you picked, and the others repeat what they pressed in the replay. Nobody plays a computer's
+player until you press Start for him. When the time is up: **Retry** from the very same moment,
+**Back to the replay**, or **Keep playing** with no limit. The menu (Esc, Start) has the same while you
+play. A game with no limit is saved as a new replay, with everything that led up to it; short
+tries are not kept.
 
 Loading a save state made in the same game keeps the recording going from that point. Loading
 one from another day ends it, because there is no way back to how that game started. Sound is
@@ -248,6 +254,32 @@ Press F7 until it says "Widescreen" (or choose it in Settings, Video, Shape). Du
 | 32:9 | 5120x1440 | 1000 columns (the widest), thin sides |
 
 Menus, team select, halftime, the final stats and other fixed screens stay 4:3. The players' names and turbo bars move out towards the sides; popups and messages stay in the middle. At the ends of the court the wide view stops short of the game's own camera, because the arena art ends there. "Widest view" in Settings, Video (Window, 16:9 or 21:9; `max_view_width` in the ini) limits how wide it gets. If your graphics card cannot draw the chosen look (F4) fast enough, the program switches to a cheaper one by itself and says so; `frame_time_log=1` in the ini writes the timings to `frame_times.log`.
+
+### Full court
+
+Press F7 until it says "Full court" (or choose it in Settings, Video, Shape). During play you see the whole court, both baskets included, from a camera that stands still at mid-court. It works in all five games, and online it changes nothing for the others. Fixed screens stay 4:3, as in Widescreen.
+
+The whole court is 1020 game columns wide in NBA JAM, T.E. and SE and 1148 in the two Hangtime games, against 400 on the arcade screen. In its true shape it fills the width of a 16:9 screen and a little over half its height, so the players are small. "Full court height" in Settings, Video (`full_court_height` in the ini) chooses between **True shape** and **Stretched**, which uses the whole height of the window but makes everybody look tall and thin. With F8 on "blurred picture" the bars are filled. The arrows that point to a player off the screen are left out, since nobody is.
+
+### Photo mode
+
+**Photo mode** in the pause menu of an offline game, and in the menu of a replay (Esc, Start), stops the moment and lets you look at any point of the court, also where the game's camera is not. The picture stays flat, as the game draws it: you slide it and go nearer or further. For a moment from an online game, open its replay.
+
+| | Keyboard and mouse | Controller | Touch |
+|---|---|---|---|
+| Move | arrows, W A S D, drag | left stick, d-pad | drag |
+| Nearer, further | + and -, wheel | right and left trigger | two fingers, bar |
+| A frame on, or back | . and , | RB, LB | bar |
+| Hide the score and names | N | Y | bar |
+| Look (the F4 looks, for the photo only) | L | X | bar |
+| Save | Space, F12 | A | bar |
+| Back to the game's own camera | R | press the right stick | bar |
+| Hide the bar | H | Back | bar |
+| Leave | Esc | B | bar |
+
+The photo is saved in `screenshots`, as large as the window, without the bar. Hiding the score takes out the names, turbo bars, messages and the numbers over the players; the scoreboard on the table is part of the arena and stays.
+
+In a game, stepping looks ahead at what would happen with nothing new pressed, up to 600 frames; you cannot step back past the moment you paused. When you leave, the game goes on from exactly that moment. In a replay, stepping moves the replay, both ways. Lua mods' drawings are not in the picture, and their effects do not act while a game looks ahead. On fixed screens (team select, halftime) there is only the game's own screen.
 
 ### Frame rate
 
@@ -358,6 +390,27 @@ and special combos do nothing there.
 
 Good to know:
 
+* **The lobby** comes first and stays from one game to the next. Up to 8 people can be in it:
+  four play, the others wait and watch.
+  * Choose an open place to be that player: P1 and P2 are the left team, P3 and P4 the right.
+    First come, first served; the host can choose a person and then their new place. Places
+    can change between games.
+  * The host picks the next game, or **Let everybody vote** (30 seconds, among the games
+    everybody has the ROMs for). Whoever has no ROMs for a game waits in the lobby.
+  * **Back to the lobby** in the host's pause menu ends the game for everybody and keeps the lobby.
+* **Come in at any time with the code**, also while a game runs: the game stops for a moment
+  for everybody, you watch, and **Start** takes an open seat (one nobody plays, even when the
+  computer has it), as at a cabinet. When all four are taken you watch.
+* The players' names are shown over the game: each under that player's plate (one
+  too long for it scrolls), or in one line at the top centre. **Player names** in Settings, Game (and in the pause menu, and while watching a
+  replay of an online game) switches between the two and off.
+* A code is 7 letters, like `ABC-DEFG`, when the host's port is the usual one (7845), and 10
+  when the router uses another. If it does not connect, the host sends the one from **Copy a
+  backup code** (long, to be pasted).
+* Whoever has the code gets in without being asked for. The host removes somebody in the
+  lobby (choose the person) or in the pause menu; they cannot come back to that lobby.
+* The first time you host or join, you choose a nickname (up to 16 characters): it is what the
+  others see. It is kept; change it with **Nickname** on the Online screen.
 * Everybody plays with their own player 1 keys or first controller.
 * Everybody needs the same ROMs and the same version of the program; you are told if they differ.
 * Over the internet no router settings are needed in most homes. When hosting, the program
@@ -374,9 +427,19 @@ Good to know:
 * The pause menu opens online too, but the game goes on for everybody while it is open.
 * If a player's network changes during a game (a phone moving from Wi-Fi to mobile data), the
   game goes on at the new address, as long as the other side's router lets it in; otherwise
-  the game ends after 10 seconds. On Android, switching to another app leaves the online game,
+  the game goes on without that player after 10 seconds. On Android, switching to another app leaves the online game,
   so the others are not left waiting.
-* If "DESYNC" appears, leave (pause menu, "Leave the online game") and host the game again.
+* When a player leaves, the others play on and the computer plays for the one who left, with the
+  game's own computer player, until somebody takes the seat with **Start**. Whoever quits is replaced at
+  once; for a lost connection it is after 10 seconds without a word (nobody moves that player until
+  then). Before the tip-off (team select) it starts at the tip-off. When the host leaves, the next
+  player becomes the host.
+  * It is the same as a free seat on the cabinet: when nobody who is left has a player in the
+    game, the game ends as it does there. On Hangtime the number over the player can stay until
+    the next tip-off.
+* Players 1 and 2 are one team, players 3 and 4 the other. For two players against each other on
+  Hangtime, the host turns off "Four players" (Settings, Game) before starting.
+* If "DESYNC" appears, the host chooses **Back to the lobby** in the pause menu and starts the game again.
 * Lua mods: the host's mods run on every computer, with the host's options, whatever each
   player has switched on (their own settings come back afterwards). The lobby lists them.
   Every player needs the same mod files; if one differs or is missing, that player is told
@@ -389,7 +452,7 @@ Included:
 | Script | What it does |
 |---|---|
 | `quarter_length.lua` | Quarter and overtime length from 0:30 to 12:00 (the original is 3:00). Over 9:00 the game clock does not show the time correctly (it reads 9 minutes until nine minutes are left), but the quarter lasts the time chosen. |
-| `no_select_timer.lua` | Removes the countdown on the team select screen, and optionally on initials entry. |
+| `no_select_timer.lua` | On by default. Every game: removes the countdown on the team select screen, and optionally on initials entry. |
 | `codes_te.lua` | T.E. and T.E. Special Edition: every cabinet code as a switch, without entering it: tournament mode, big head, huge head, maximum power, quick hands, goaltending, shot percentage, computer assistance off, baby-size players, expanded roster, switch teams at halftime, and a secret player for each player. Per-player codes apply to each player you tick. While tournament mode is on, the codes it blocks in the game are greyed. |
 | `codes_mht.lua` | NBA Hangtime (L1.3, L1.1) and Maximum Hangtime (1.3, 1.03): every number code and stick code as a switch, without entering it (per-player codes for each player you tick). Not included: the number code lock and the special combo, whose parts each have their own switch. While tournament mode is on, the codes it clears are greyed. |
 | `codes_jam.lua` | NBA JAM (1993, rev 3.01): its five cabinet codes as switches, without entering them: big head, quick hands, goaltending, shot percentage, computer assistance off (per-player codes for each player you tick). |
@@ -405,17 +468,18 @@ Included:
 | `full_game.lua` | Every game: a started game is paid through all four quarters, so no buy-in screen comes between quarters. Credits are not touched. |
 | `target_score.lua` | Every game: first to 11, 15, 21, 30, 50, 75 or 100 points wins, and a mercy rule that ends the game when a team leads by 10 to 30 points. The game ends through its own end-of-game screens. |
 | `fast_boot.lua` | Every game: no wait on the power-on screen, so attract mode starts after about a tenth of a second instead of 1 second (T.E., SE, NBA JAM 1993), or about 0.9 seconds instead of 3.6 (Maximum Hangtime, Hangtime). Optionally the game also goes on by itself after a blank NVRAM instead of waiting for a button. It acts at power-on: after turning it on, reset the game. |
-| `practice.lua` | Every game: a practice game. The game clock stands still, so the quarter never ends, and there is no shot clock. Each can be switched back on. Turn the script off to end the game. |
-| `shootaround.lua` | Every game: a shootaround with no game clock or shot clock. "Players": 1 player or 2 players of one team (by default whoever joined, or the team of whoever joined; you can choose) or all 4 as a 2-on-2. The players who sit out are hidden ("Players who sit out": Hidden, the default, or Behind the sideline, where you see them); they still take part in the tip-off and the inbound after a basket, which the game needs, then step back behind the far sideline. Their number arrows and "CPU" tags are hidden with them; the inbound after a basket is cut short (the ball comes back at once on NBA JAM, T.E. and SE, in about a second on Hangtime) and the score plate does not come up; a ball one of the players who sit out holds or is passed goes to your player instead, who can dribble, shoot and pass with it as after a rebound. "Computer plays" picks which players the computer runs. The announcer (player names included) is off unless you switch it on. A short tap of shoot is a head fake, as in the normal game: hold it to jump. In "2 players" on Hangtime the computer teammate holds the ball until you call for it with pass. Not in an online game. |
+| `practice.lua` | Every game: practice and shootaround. The game clock stands still, so the quarter never ends, and there is no shot clock; each can be switched back on. "Players": 1 player (the default), 2 players of one team, or all 4 as a 2-on-2; by default it is whoever joined, or you choose. The players who sit out are hidden, with their number arrows and "CPU" tags; they still take part in the tip-off and the inbound after a basket, which the game needs, out of sight. Between inbounds they wait just past the corner at the basket you shoot at. The inbound is cut short and the ball goes straight to your player, so the camera stays at that basket (the ball comes back at once on NBA JAM, T.E. and SE, in about a second on Hangtime) and the score plate does not come up. "Computer plays" picks which players the computer runs. "On fire" is off by default: nobody catches fire. The announcer (player names included) is off unless you switch it on. A short tap of shoot is a head fake, as in the normal game: hold it to jump. In "2 players" on Hangtime the computer teammate holds the ball until you call for it with pass. In an online game all four players are in. Turn the script off to end the game. |
 | `show_info.lua` | T.E. and SE: during play, one line per player at the bottom (or top) of the screen with field goals and percentage, threes, a turbo bar, and the player's baskets in a row or ON FIRE. |
 | `stats_export.lua` | T.E. and SE: when a game ends, adds its box score to `stats/<game>_box.csv` (one row per player: teams, score, points, shots, threes, dunks, free throws, rebounds, assists, steals, blocks, human or CPU) and `stats/<game>_games.jsonl` (one JSON line per game). |
 | `cpu_vs_cpu.lua` | Every game: starts whole games between two computer teams, for watching. From attract mode it starts a game, picks a random team (not on NBA JAM 1993), and lets the computer play all four players through four quarters; then the next game starts, or attract mode comes back. "Label players: CPU" shows CPU VS CPU in play, and on Hangtime and Maximum Hangtime keeps the drones' tags from showing player 1. Turn it off to play yourself. |
 | `hitboxes.lua` | T.E. and SE, during play: draws what the game tests on the overlay. Each player's body box (blue team 1, red team 2) with its depth on the floor, the ball reach used for steals and blocks (filled while a steal or block is on), the push reach while a push is on, the ball and the rims. Each layer can be turned off. |
 | `hitboxes_hangtime.lua` | NBA Hangtime and Maximum Hangtime, during play: the same boxes as `hitboxes.lua`, from Hangtime's own collision tests: body boxes, ball reach (filled while a steal or block is on), push reach, the ball and the rims. Each layer can be turned off. |
+| `hot_spots.lua` | Maximum Hangtime 1.03: shows each player's hidden hot spot on the court. The game is not changed. |
+| `hot_zones.lua` | Maximum Hangtime 1.3, which has no hot spots: adds those of 1.03. Each player has one spot, the one 1.03 gives him; a jump shot from it gets the game's +80% until he has made one from it, and again after two. The spots are drawn on the court ("Show on the court" hides them): bright while the next shot gets the bonus, dim when it does not, white while he stands in it. Changes the program in memory only; both players of an online game need it on. |
 | `auto_initials.lua` | T.E. and SE: when a player joins, enters the initials and birthday set in the options with that player's controls, so the saved record loads without typing. Choose the players it enters for. |
 | `random_matchup.lua` | T.E. and SE: on team select, picks a random team and pair of players for the players, the computer or both. Teams can be left out one by one. |
 | `sound_options.lua` | T.E. and SE: turns the music during play, or the announcer, off, from the next game. The referee's whistle and the tunes between quarters stay. |
-| `fantasy_draft.lua` | T.E. and SE, offline: on team select the players who joined draft players from every team, in snake order with a pick timer, with up, down and Shoot. Then each side picks the team it plays as and takes the court with its drafted players. Options: order (fixed, random, loser first), pool (team rosters, all players, everyone with the hidden players), the same player on both sides, and replay the last draft. Ladder mode: the drafted pair takes on the computer's teams one after another, in the game's own order, saved between games, in four slots that can be resumed from the mods menu; the computer can draft too. |
+| `fantasy_draft.lua` | T.E. and SE, offline: each side picks the team it plays as on team select, then the game waits there while the players who joined draft players from every team, in snake order with a pick timer. The draft page shows every player's face and, for the one under the cursor, his team and the game's eight ratings from 0 to 10 (speed, 3 points, dunks, passing, power, steals, blocks, clutch). The stick moves, Turbo with up or down goes a page, Pass sorts by team, name, all ratings or one of them, and Shoot picks. Options: time for a pick (10 to 60 seconds, or no limit), order (fixed, random, loser first), pool (team rosters, all players, everyone with the hidden players), the same player on both sides, and replay the last draft. "Whole league drafts": all the other teams draft two players each in the same snake order (Shoot skips ahead to your next pick, and you can look around meanwhile), the whole league is shown at the end, and the computer's team you meet has the pair it drafted, in a ladder too. Ladder mode: the drafted pair takes on the computer's teams one after another, in the game's own order, saved between games, in four slots that can be resumed from the mods menu; the computer can draft too. |
 
 The scripts that change a game (`handicap.lua`, `unlock_players.lua`, the cabinet code mods) have "Protect records", on by default: such a game is not counted in the players' saved records (games, wins, losses, win streaks) on T.E., SE, Hangtime and Maximum Hangtime.
 

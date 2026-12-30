@@ -320,6 +320,34 @@ the wide camera stops short of the game's), and the other 1993 revisions.
   GPU times mean nothing. Not checked: a real 4K or 5120 x 1440 monitor and integrated graphics.
   By pixel count those would be about 0.25 ms on the owner's card.
 
+## Phase W7: the whole court and photo mode
+
+Asked for by the owner on 2026-12-30.
+
+| ID | Model | Task |
+|---|---|---|
+| W7.1 | Opus | An experiment: a fourth Shape, "Full court", with both baskets in view and a camera that stays still. Its own shape with bars by default, or stretched to the window's height. |
+| W7.2 | Opus | An experiment: photo mode. Freeze an offline game or a replay, and slide and zoom a flat camera to any point on the court. Hide the score and names, step frame by frame, pick a look. |
+
+**Status:**
+* **W7.1:** the view is as wide as the court's art: 1020 columns on the three JAM games, 1148 on
+  the two Hangtime games. The blitter addresses 1024, so the picture is drawn in two halves and
+  joined. The camera stays at mid-court and the arrows that point at players outside the screen
+  are left out, as nobody is outside. Only play is drawn this way; the rest stays 4:3. The game
+  itself still runs its own camera, so online play and replays are not touched. Checks:
+  `WIDETEST_COLS=full widetest` on all five games (3000 frames each: same frame hashes as without
+  the view, no empty column, the camera does not move); 70 of 70 pictures at 1000 columns are
+  the same bytes as before the change. The far Hangtime hoop that W5.1 below 1000 columns could
+  not show is drawn: it was outside the view, not removed by the game.
+* **W7.2:** `screen::photo` in main.cpp, its camera in `src/app/photo_cam.h`. The picture comes from
+  a look ahead: the machine's state is kept, a wide view of the whole court watches the next few
+  frames, and the state goes back. "Clean" leaves out what is fixed to the screen, commands of no
+  object (messages) and the signs over the players (the 3D objects that are not scaled and have no
+  collision). Offline steps are a look ahead too, with a state every 15 frames for going back;
+  in a replay a step seeks. Checks: `WIDETEST_PHOTO=1 widetest` on all five games (same frame
+  hashes, picture and sound as a machine that was never photographed), `viewtest --rects` (the
+  camera), `uitest` (the bar on every device).
+
 ## Phase W6: release
 
 | ID | Model | Task |
@@ -788,6 +816,8 @@ expectation, both languages, the README list updated by Haiku.
 
 **Status:** 6.F2 is done for T.E. and SE, offline: `fantasy_draft.lua`, with `lib/draft_pool.lua` (the 92 players in `name_sort` order, checked against the ROM at load) and two new calls: `nba.input(p)` gives a player's buttons in the frame just run, `nba.hold(p, frames)` keeps them (coin excepted) from the game; both act on the final inputs (`mod_manager::take_inputs`, after the online merge). On the first team select the joined players draft on the overlay (name and six ratings from the attribute table: shooting, dunks, blocks, steals, passing, power), in snake order, each for his own place and an empty teammate place; a side with nobody keeps its team's players; a pick timer (10 to 60 seconds) takes the player under the cursor. While drafting all players' buttons are held and the team select countdown is off. Then each side's chosen team plays with its first pair made the drafted players (`player_names` in the ROM, 6.F1), held through the game and put back in attract mode; the game is marked for "Protect records". Check (`fantasy_draft.expect`, `draft_probe.lua`, owner's ROMs): four players join and draft four different players in order 1 2 3 4, and at tip-off the four on court are the drafted ones (places 1 0 4 3); `luatest` (77 checks) reads held buttons and checks the game does not get them. Not done: hidden players in the pool, online (6.F4), the options of 6.F3. Not checked: with a real controller, the halftime team select.
 
+**Status (2026-12-30, the draft after the team choice):** the owner found the draft came too late. Cause, from his own replay: 6.F2 started the draft 120 frames into team select and held only the buttons, not the game, so with a team already picked the matchup screen and the tip-off ran behind the draft, and the drafted players were not on court. Now each side picks its team first and the game waits on team select: `team_selection` (SELECT.ASM) goes on when `exit_status` is 0, one bit for each side still choosing, and the script keeps a bit of its own (0x100) set until the last pick. The address is found by the code of `team1_cursor` and `team2_cursor`, as `exit_status` has no public name. The page is a grid of faces (`player_heads`, `our_heads`) with a card of the eight ratings of `player_attribs`; a hidden player's, which the game shows as "?", are worked out from his attribute table by the steps the other 92 have. New call `nba.image` (`rom_art::read_picture`). The left side now uses its team's first pair and the right side the second, so two sides with the same team keep their own players, and `player_heads` is changed with `player_names`. Check: `fantasy_draft.expect` (seven runs on each game: the matchup screen always after the draft, the drafted four at tip-off), `luatest` (`nba.image`). Not checked: with a real controller.
+
 **Status:** 6.F3 is done for T.E. and SE; the port to the other three games is not done (their player tables are not mapped: NBA JAM 1993 has no source, Hangtime builds players from records). New `nba.load(name)`: reads back a file in `stats/` by the rules of `nba.save`, at most 1 MB; nil in an online game. Options of `fantasy_draft.lua`: order Fixed, Random, or Loser first (the script saves the losing side at each end of game, `stats/<game>_draft_loser.txt`); pool Team rosters (the players of the 27 teams' pairs 0-5), All players (the 92 of `name_sort`, with the players the expanded rosters add), Everyone (and the hidden players of `lib/hidden.lua`, put on court through `special_heads` from the matchup screen to a second after tip-off, as `unlock_players.lua` does); Same player on both sides; Draft: New, or Replay the last (`stats/<game>_draft_last.txt`, written after every draft, with every draft also added to `stats/<game>_drafts.jsonl`). Check (`fantasy_draft.expect`, six runs on each game, owner's ROMs): the 6.F2 draft unchanged; a saved draft of Karl Malone and John Stockton is replayed without drafting and they are on court at tip-off; with team 2 saved as the loser the order is 3 4 1 2; with nobody moving the cursor and both sides allowed the same player, player 3 takes the player player 1 took while player 2 (same side) cannot and his timer takes the next; Everyone and Team rosters finish a draft; `luatest` (78 checks) reads a saved file back. Not checked: a hidden player on court after a real draft (the mechanism is the one `unlock_players.expect` checks), with a real controller.
 
 **Status:** 6.F4 (online draft) is put off to a later release, at the owner's decision. `fantasy_draft.lua` says so and does nothing in an online game. `nba.input` and `nba.hold` already act on the merged online inputs, so the draft can be made to run in lockstep later.
@@ -1024,6 +1054,19 @@ Opus designs the room protocol; Sonnet builds the screens on the Part 2 toolkit.
 | N4.6 | Opus | **Quick join:** the open room near you with a free seat for a game you own, else the shortest queue. | Simulator picks the expected room |
 | N4.7 | Opus | **Reconnect:** a dropped player's seat is held for a short time; the game pauses or the CPU takes over per table rule; on return they receive a save state and resume. | Drop and return in `nettest`; hashes equal afterwards |
 
+**Status:** half of N4.7 is done at the owner's request, for every online game and with no rule to
+choose: the computer takes over from whoever left. An empty seat has a mark of its own in the
+shared inputs (a tenth bit beside the nine buttons), from the frame after the leaver's last one,
+which every computer already agreed on, to the first of whoever takes the seat. While the mark is
+there and the game is in play, `mod_manager::hand_over` clears the seat's bit in the game's own
+list of who is in (`PSTATUS`), and the game's own computer player runs it, as for any free seat;
+Start joins again. The mark is an input, so rollback, late joiners and replays need nothing more.
+The online protocol is version 5. `nettest` in all five games: a player leaves in play, in lockstep
+and in rollback; the state hashes stay equal, the seat then runs as far as the computer's other
+players do, a recording of it plays back to the same end, and a watcher takes the seat back; also
+with the host leaving (T.E.). **Not checked:** real computers over the internet. Not done: holding the
+seat for the one who dropped.
+
 ## Phase N5: spectating
 
 | ID | Model | Task | Check |
@@ -1082,6 +1125,26 @@ N4.1 leaves a field for it.
 | N9.1 | Opus | **Feasibility:** from the N1.3 numbers, can the emulator save every frame and re-run up to 8 frames inside one frame's time on a modest machine, with sound handled separately? Go or no-go, with figures. |
 | N9.2 | Opus | If go: rollback for two-player tables first, input prediction, sound and Lua overlay made rollback-safe; lockstep stays as the fallback and for four players until proven. |
 | N9.3 | Sonnet | Per-table choice of netcode, shown in the room; mixed tables refused. |
+
+**Status (2026-12-17):** N9.1 is a go and N9.2 is built, with N9.3's choice in the lobby; see
+`docs/ROLLBACK.md`. A frame takes 1.1 to 1.5 ms, a save 0.07 ms and a load 0.1 ms, so an
+8-frame correction fits in one frame. `src/app/rollback.{h,cpp}` holds the bookkeeping
+(GGPO-style guesses, a state ring, corrections, time sync), and `app::step_rollback` drives
+it over the existing packets; the host picks **Rollback** in the lobby. Frames run again
+drop their sound. The host's Lua mods run under rollback too (since 2026-12-28: a script's
+memory is copied every frame, `src/app/lua_arena.h`), and final frames are recorded as a
+replay. No protocol change is needed: an
+older player plays lockstep with the same delay and still agrees (with Lua mods it is
+refused). Checks:
+`netstudy --rom` (real emulator, two machines over modelled links, 8 000 of 8 000 confirmed
+frames equal to lockstep on NBA JAM, T.E. and Hangtime); `NETCODE=rollback nettest` over
+UDP with lag, jitter and loss, two and four players, hashes equal to lockstep, no desync;
+the ROM-free `netstudy` in CI (49 links, every player ends in the reference state). The
+study of both netcodes on Ethernet and Wi-Fi of every strength, from the same home to the
+other side of the world, is in `docs/ROLLBACK.md` and `docs/rollback-study/`. Still to do:
+choosing the delay from the ping (the table in the doc), a real
+test between two homes, and the "mixed tables refused" part of N9.3 (mixed tables turned
+out to work, so nothing is refused).
 
 ## Part 4 risks
 

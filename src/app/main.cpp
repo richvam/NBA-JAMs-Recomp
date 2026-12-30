@@ -19,6 +19,7 @@
 #include "touch_pad.h"
 #include "panel.h"
 #include "netplay.h"
+#include "rollback_machine.h"
 #include "nat.h"
 #include "mods.h"
 #include "state_file.h"
@@ -27,6 +28,7 @@
 #include "controls.h"
 #include "shaders.h"
 #include "wide_view.h"
+#include "photo_cam.h"
 #include "frame_guard.h"
 #include "replay.h"
 #include "file_dialog.h"
@@ -240,6 +242,7 @@ static std::string joined_names(const std::vector<std::string> &v)
 	return s;
 }
 
+static const char *const kNamesIds[3] = { "off", "top", "seats" };
 static const char *const kButtonStyleIds[ui::kButtonStyles] = { "letters", "xbox", "playstation" };
 
 struct config
@@ -261,15 +264,19 @@ struct config
 	float scan_strength = 0.6f;
 	int frame_rate = 0;           // 0 original (the game's own ~54.7 Hz), 1 match the display (vsync, a game frame a refresh), 2 smooth (vsync, frames blended)
 	bool replay_inputs = true;    // replay_inputs=1: what the players press, at the sides of a replay
+	int take_limit = 1, take_count = 1;   // takeover_time, takeover_countdown: seconds, as indexes into ui::takeover_limits() and _counts()
 	int replay_buttons = 0;       // replay_buttons=letters, xbox or playstation: how those are drawn (ui::button_style)
 	std::vector<std::string> replay_views;   // replay_views=a.lua,b.lua: Lua mods shown over a replay that was recorded without them
 	bool perf_hud = false;        // perf_hud=1: frame rate and frame times over the game (F10)
+	int player_names = 2;         // player_names=off, top or seats (ui::names_at): names over online games and their replays
+	bool mod_messages = false;    // mod_messages=1: what Lua mods log is shown over the game (script errors always are)
 	bool frame_log = false;       // frame_time_log=1: one line per 120 game frames in frame_times.log (W5.3)
 	int max_wide = 0;             // the widest true widescreen view (W5.2): 0 as wide as the window, 1 16:9, 2 21:9
 	int side_fill = 0;            // F8: around a 4:3 picture on a wider screen: 0 black, 1 blurred picture, 2 an overlay
 	std::string overlay;          // name of the chosen overlay (overlays/ in the data folder)
 	float overlay_opacity = 1.0f; // of overlays with a transparent opening
-	view_shape shape = view_shape::original;      // F7: original 4:3, widescreen, stretch (view.h)
+	view_shape shape = view_shape::original;      // F7: original 4:3, widescreen, full court, stretch (view.h)
+	bool full_tall = false;                       // Full court stretched to the height of the window
 	bool use_opengl = true;
 	float volume = 0.8f;
 	bool news = true;             // ask the Releases feed for the latest version at start (R2.3)
@@ -277,6 +284,7 @@ struct config
 	int mht_version = 0;          // Maximum Hangtime when both are in roms/: 0 = 1.3, 1 = 1.03
 	int net_port = 7845;
 	int net_delay = 4;
+	bool net_rollback = false;    // N9.2: host tables with rollback instead of lockstep
 	std::string net_host;
 	std::string net_name;         // the nickname the other players see online
 	std::vector<std::string> net_recent;   // hosts joined before, the last one first (U4.2)
@@ -321,14 +329,15 @@ static void save_config(const std::string &path, config &c)
 	std::ofstream f(path);
 	f << "# NBA JAM Recomp - configuration\n[general]\n# news=1 asks github.com once at start for the latest release (only to tell you; nothing is downloaded)\nnews=" << c.news << "\n# pause_button: held on a controller for the pause menu (Esc and Guide always work): start (one second; a quick press still goes to the game), start+back or l3+r3 (half a second)\npause_button=" << (c.pause_buttons == 2 ? "l3+r3" : c.pause_buttons == 1 ? "start+back" : "start") << "\n# quick_save_pad: controller shortcut for save and load while playing offline: off, back+l3r3 (hold Back, click the left stick to save, the right stick to load) or back+rstick (hold Back, push the right stick left to save, right to load)\nquick_save_pad=" << (c.quick_pad == 2 ? "back+rstick" : c.quick_pad == 1 ? "back+l3r3" : "off") << "\n# save_states=1 adds Save and Load (three slots per game) to the pause menu of an offline game\nsave_states=" << c.save_states << "\n# mht_version: the Maximum Hangtime to play when both are in roms/: 1.3 (built from the source zip) or 1.03 (MAME nbamht.zip, which has the hot spots)\nmht_version=" << (c.mht_version == 1 ? "1.03" : "1.3") << "\n# the menus play the highlighted game's own music and sounds, from its ROMs\nmenu_music=" << c.menu_music << "\nmenu_sounds=" << c.menu_sounds << "\nmenu_volume=" << c.menu_volume << "\n\n[video]\n# scale: size of the window in multiples of 400x300; 0 = chosen from the screen size\nscale=" << c.scale << "\nfullscreen=" << c.fullscreen << "\n# tv_margins=1 keeps the menus 5% in from each edge, for TVs that cut the edges off\ntv_margins=" << c.tv_margins
 	  << "\n# shader: 0 sharp, 1 smooth, 2 scanlines, 3 CRT, 4 curved CRT\nshader=" << c.shader
-	  << "\n# view: original (4:3), widescreen (more of the court in play; all five games) or stretch (fills the window, distorted).\nview=" << view_shape_id(c.shape)
-	  << "\n# scaling: integer (whole multiples of the game's lines), fit (fills the height, crisp pixels), smooth (fills the height, filtered)\nscaling=" << view_scaling_id(c.scaling) << "\n# frame_time_log=1 writes how long each 120 game frames took to draw to frame_times.log in the data folder\nframe_time_log=" << c.frame_log << "\n# frame_rate: original (the game's own rate, about 54.7 frames a second), display (one game frame each screen refresh, with vsync: on a 60 Hz screen the game runs about 10% faster), smooth (with vsync, at the screen's rate, neighbouring game frames blended; same game speed). Online games always use original\nframe_rate=" << (c.frame_rate == 1 ? "display" : c.frame_rate == 2 ? "smooth" : "original") << "\n# perf_hud=1 shows the frame rate and frame times over the game (F10 switches it)\nperf_hud=" << c.perf_hud << "\n# replay_inputs=1 shows what each player pressed at the sides while a replay plays (I switches it)\nreplay_inputs=" << c.replay_inputs << "\n# replay_buttons: letters (S shoot, P pass, T turbo), xbox or playstation (the buttons they are on in each player's control profile)\nreplay_buttons=" << kButtonStyleIds[c.replay_buttons] << "\n# replay_views: Lua mods that only show something (hitboxes.lua...), shown over every replay of a game they are for\nreplay_views=" << joined_names(c.replay_views) << "\n# max_view_width: the widest the Widescreen view gets: widest (as wide as the window, up to 1000 columns), 16:9 or 21:9; a wider window gets sides\nmax_view_width=" << (c.max_wide == 1 ? "16:9" : c.max_wide == 2 ? "21:9" : "widest") << "\n# side_fill: around a 4:3 picture on a wider screen: black, blur (the picture, blurred and dimmed), overlay (an image from overlays/ in the data folder)\nside_fill=" << (c.side_fill == 1 ? "blur" : c.side_fill == 2 ? "overlay" : "black") << "\noverlay=" << c.overlay << "\n# overlay_opacity: 0.1 to 1, for overlays with a transparent opening\noverlay_opacity=" << c.overlay_opacity << "\nscanline_strength=" << c.scan_strength
+	  << "\n# view: original (4:3), widescreen (more of the court in play; all five games) fullcourt (the whole court in play) or stretch (fills the window, distorted).\nview=" << view_shape_id(c.shape)
+	  << "\n# full_court_height: true (its own shape, bars above and below) or stretched (as high as the window; the players look tall)\nfull_court_height=" << (c.full_tall ? "stretched" : "true")
+	  << "\n# scaling: integer (whole multiples of the game's lines), fit (fills the height, crisp pixels), smooth (fills the height, filtered)\nscaling=" << view_scaling_id(c.scaling) << "\n# frame_time_log=1 writes how long each 120 game frames took to draw to frame_times.log in the data folder\nframe_time_log=" << c.frame_log << "\n# frame_rate: original (the game's own rate, about 54.7 frames a second), display (one game frame each screen refresh, with vsync: on a 60 Hz screen the game runs about 10% faster), smooth (with vsync, at the screen's rate, neighbouring game frames blended; same game speed). Online games always use original\nframe_rate=" << (c.frame_rate == 1 ? "display" : c.frame_rate == 2 ? "smooth" : "original") << "\n# perf_hud=1 shows the frame rate and frame times over the game (F10 switches it)\nperf_hud=" << c.perf_hud << "\n# mod_messages=1 shows what Lua mods report (an alley-oop scored...) at the bottom of the game; the log file has it either way, and script errors always show\nmod_messages=" << c.mod_messages << "\n# player_names: the players' names over online games and their replays: off, top (in the middle under the score) or seats (under each player's plate)\nplayer_names=" << kNamesIds[c.player_names] << "\n# replay_inputs=1 shows what each player pressed at the sides while a replay plays (I switches it)\nreplay_inputs=" << c.replay_inputs << "\n# replay_buttons: letters (S shoot, P pass, T turbo), xbox or playstation (the buttons they are on in each player's control profile)\nreplay_buttons=" << kButtonStyleIds[c.replay_buttons] << "\n# takeover_time: how long you play when you take over a replay, in seconds: 15, 30, 60 or 0 (no limit)\ntakeover_time=" << ui::takeover_limits()[size_t(c.take_limit)] << "\n# takeover_countdown: the count before it starts, in seconds: 0, 3, 5 or 10\ntakeover_countdown=" << ui::takeover_counts()[size_t(c.take_count)] << "\n# replay_views: Lua mods that only show something (hitboxes.lua...), shown over every replay of a game they are for\nreplay_views=" << joined_names(c.replay_views) << "\n# max_view_width: the widest the Widescreen view gets: widest (as wide as the window, up to 1000 columns), 16:9 or 21:9; a wider window gets sides\nmax_view_width=" << (c.max_wide == 1 ? "16:9" : c.max_wide == 2 ? "21:9" : "widest") << "\n# side_fill: around a 4:3 picture on a wider screen: black, blur (the picture, blurred and dimmed), overlay (an image from overlays/ in the data folder)\nside_fill=" << (c.side_fill == 1 ? "blur" : c.side_fill == 2 ? "overlay" : "black") << "\noverlay=" << c.overlay << "\n# overlay_opacity: 0.1 to 1, for overlays with a transparent opening\noverlay_opacity=" << c.overlay_opacity << "\nscanline_strength=" << c.scan_strength
 	  << "\n# opengl=0 uses the basic SDL renderer (no shaders)\nopengl=" << c.use_opengl
 	  << "\n\n[touch]\n# touch_controls: auto (on a touch screen while no controller is connected), on or off\ntouch_controls=" << (c.touch_mode == 1 ? "on" : c.touch_mode == 2 ? "off" : "auto")
 	  << "\n\n[screens]\n# dual_screen (Android with two screens): auto (the game on the larger screen), this (the screen the app opens on), other, off (one screen only)\ndual_screen=" << (c.dual_screen == 1 ? "this" : c.dual_screen == 2 ? "other" : c.dual_screen == 3 ? "off" : "auto")
 	  << "\n# where each control is (x,y as fractions of the window: stick, shoot, pass, turbo, start, coin), then size and opacity\ntouch_layout=" << c.touch_layout
 	  << "\n\n[audio]\nvolume=" << c.volume
-	  << "\n\n[network]\nport=" << c.net_port << "\ninput_delay=" << c.net_delay << "\nupnp=" << c.net_upnp << "\nstun=" << c.net_stun << "\nstun_server=" << c.net_stun_server << "\n# nickname: what the other players see you as online (up to 16 characters)\nnickname=" << c.net_name << "\nlast_host=" << c.net_host << "\nrecent_hosts=" << [&] { std::string r; for (auto &h : c.net_recent) r += (r.empty() ? "" : ",") + h; return r; }()
+	  << "\n\n[network]\nport=" << c.net_port << "\ninput_delay=" << c.net_delay << "\n# lockstep or rollback (when hosting)\nnetcode=" << (c.net_rollback ? "rollback" : "lockstep") << "\nupnp=" << c.net_upnp << "\nstun=" << c.net_stun << "\nstun_server=" << c.net_stun_server << "\n# nickname: what the other players see you as online (up to 16 characters)\nnickname=" << c.net_name << "\nlast_host=" << c.net_host << "\nrecent_hosts=" << [&] { std::string r; for (auto &h : c.net_recent) r += (r.empty() ? "" : ",") + h; return r; }()
 	  << "\n\n[dips]\nfree_play=" << c.dips.free_play << "\nfour_players=" << c.dips.four_players
 	  << "\ncountry=" << c.dips.country << "\nvideo_clips=" << c.dips.video_clips
 	  << "\n\n[controllers]\n# profile of each player's pad (files in controller_profiles/, edit them in the Controls menu)\n";
@@ -378,7 +387,11 @@ static void load_config(const std::string &path, config &c)
 		else if (k == "dual_screen") c.dual_screen = v == "this" ? 1 : v == "other" ? 2 : v == "off" ? 3 : 0;
 		else if (k == "frame_time_log") c.frame_log = atoi(v.c_str()) != 0;
 		else if (k == "perf_hud") c.perf_hud = atoi(v.c_str()) != 0;
+		else if (k == "mod_messages") c.mod_messages = atoi(v.c_str()) != 0;
+		else if (k == "player_names") { for (int i = 0; i < 3; i++) if (v == kNamesIds[i]) c.player_names = i; }
 		else if (k == "replay_inputs") c.replay_inputs = atoi(v.c_str()) != 0;
+		else if (k == "takeover_time") { for (size_t i = 0; i < ui::takeover_limits().size(); i++) if (atoi(v.c_str()) == ui::takeover_limits()[i]) c.take_limit = int(i); }
+		else if (k == "takeover_countdown") { for (size_t i = 0; i < ui::takeover_counts().size(); i++) if (atoi(v.c_str()) == ui::takeover_counts()[i]) c.take_count = int(i); }
 		else if (k == "replay_views") { c.replay_views.clear(); std::stringstream vs(v); for (std::string n; std::getline(vs, n, ',');) if (!n.empty()) c.replay_views.push_back(n); }
 		else if (k == "replay_buttons") { for (int i = 0; i < ui::kButtonStyles; i++) if (v == kButtonStyleIds[i]) c.replay_buttons = i; }
 		else if (k == "frame_rate") c.frame_rate = v == "display" ? 1 : v == "smooth" ? 2 : 0;
@@ -387,6 +400,7 @@ static void load_config(const std::string &path, config &c)
 		else if (k == "smooth") c.smooth = atoi(v.c_str()) != 0;
 		else if (k == "scanlines") c.scanlines = atoi(v.c_str()) != 0;
 		else if (k == "shader") c.shader = std::clamp(atoi(v.c_str()), 0, kNumShaders - 1);
+		else if (k == "full_court_height") c.full_tall = v == "stretched";
 		else if (k == "view") { view_shape_from_id(v.c_str(), c.shape); have_view = true; }
 		else if (k == "scaling") view_scaling_from_id(v.c_str(), c.scaling);
 		else if (k == "side_fill") { c.side_fill = v == "blur" ? 1 : (v == "overlay" || v == "bezel") ? 2 : 0; if (v == "bezel" && c.overlay.empty()) c.overlay = "bezel"; }
@@ -400,6 +414,7 @@ static void load_config(const std::string &path, config &c)
 		else if (k == "opengl") c.use_opengl = atoi(v.c_str()) != 0;
 		else if (k == "port") c.net_port = std::clamp(atoi(v.c_str()), 1024, 65535);
 		else if (k == "input_delay") c.net_delay = std::clamp(atoi(v.c_str()), 1, 10);
+		else if (k == "netcode") c.net_rollback = v == "rollback";
 		else if (k == "last_host") c.net_host = v;
 		else if (k == "upnp") c.net_upnp = atoi(v.c_str()) != 0;
 		else if (k == "stun") c.net_stun = atoi(v.c_str()) != 0;
@@ -489,7 +504,7 @@ private:
 	const char *screen_name() const;
 	void gallery_loop();
 	void rom_art_loop();
-	enum class screen { menu, settings, net_menu, net_lobby, game, about, mods, mod_detail, controls, news, pause, touch_arrange, replays };
+	enum class screen { menu, settings, net_menu, net_lobby, game, about, mods, mod_detail, controls, news, pause, touch_arrange, replays, photo };
 	// on-screen touch controls (R7.3)
 	touch_pad m_touch;
 	// D2: the second-screen panel (docs/DUALSCREEN.md): an Android Presentation, or on a
@@ -540,13 +555,49 @@ private:
 	bool pause_held(SDL_GameController *c);
 	bool pause_shortcut();
 	void open_pause();
+	// photo mode (W7.2): an offline game or a replay stands still, and a flat camera goes over the court
+	struct photo_state
+	{
+		bool replay = false;
+		std::vector<u8> here;                    // offline: the game as it was, to go on from
+		std::vector<u32> here_frame;             // and the picture it showed
+		u32 here_hash = 0;
+		int step = 0;                            // frames looked ahead (offline)
+		std::vector<std::vector<u8>> marks;      // the game at step 0, MARK, 2 * MARK...
+		std::vector<u32> px;                     // the picture: the whole court, or the game's own screen
+		int w = 0, h = 0;
+		bool court = false, score = true, bar = true, stale = false;
+		int look = 0;
+		photo_cam cam;
+		unsigned last = 0;
+		bool drag = false;                       // the mouse holds the picture
+		struct finger { long long id; float x, y; };
+		std::vector<finger> fingers;
+		std::string bar_key;                     // what the bar last drawn showed
+		std::vector<ui::bar_spot> spots;
+		int bar_scale = 1;                       // window pixels a pixel of the bar
+		canvas bar_cv{ 1, 1 };
+	} m_photo;
+	static constexpr int PHOTO_MARK = 15, PHOTO_MOST = 600;
+	void open_photo();
+	void close_photo();                          // the game is exactly as it was
+	void photo_take();                           // draws the picture of this moment
+	void photo_step(int dir);
+	void photo_do(int id);                       // a ui::photo_bar_id
+	void photo_bar_draw(int ww, int wh);
+	void photo_present(int ww, int wh, bool save);
+	bool photo_event(const SDL_Event &e);        // true: it was for photo mode
+	void photo_window(int &ww, int &wh) const;
+	void photo_frame();
 	void resume_game();
 	bool pause_frame();
 	bool step_game(bool menu_open);
 	cabinet_inputs menu_inputs();
 	void add_pulses(cabinet_inputs &in);
-	int m_edit_what = 0;               // online: 1 the address is being typed, 2 the port
+	int m_edit_what = 0;               // online: 1 the address is being typed, 2 the port, 3 the nickname
 	bool m_edit_join = false;          // join as soon as the address is typed
+	enum class after_name { nothing, host, join };
+	after_name m_after_name = after_name::nothing;   // what the player chose before a nickname was asked for
 	int m_about_player = 0;
 	bool m_news_shown = false;         // the News screen was built with a release to show
 	void ui_show(ui::screen &s);
@@ -570,6 +621,20 @@ private:
 	void follow_theme(const std::string &game_id, unsigned now);
 	void net_menu_frame();
 	void net_lobby_frame();
+	ui::lobby_state lobby_now();
+	u32 games_here() const;
+	void net_load();
+	void net_give_state();
+	void net_pause(ui::pause_state &st);
+	int m_kick_place = -1;
+	void draw_player_names(canvas &cv);
+	ui::theme m_names_theme;             // of the running game (m_theme is the menus')
+	int m_names_game = -1;
+	cabinet_inputs net_seat_input(cabinet_inputs in);
+	int m_lobby_pick = -1;               // host: the place of who is being moved
+	bool m_lobby_voting = false, m_to_lobby = false;   // m_to_lobby: stop_game() keeps the online session
+	int m_seat_start = 0;                // frames: Start is pressed for a player who has just got a seat
+	bool m_wish_held = false;
 	void about_frame();
 	void mods_frame();
 	void controls_frame();
@@ -596,6 +661,7 @@ private:
 	std::string m_rec_path;
 	struct rec_slot { bool ok = false, reset = false; u32 hash = 0; replay rec; } m_rec_slot[3];   // the recording as it was when each slot was saved
 	void reset_game();
+	void rec_begin();
 	void rec_frame(const cabinet_inputs &in);
 	void rec_save(u32 end_hash);
 	// watching one
@@ -618,7 +684,25 @@ private:
 	bool m_watch_bar = true;           // the controls are shown under the picture
 	std::vector<ui::bar_spot> m_watch_spots;
 	int m_watch_cw = 400, m_watch_ch = 254;            // the canvas the spots are on
+	// Taking over: the replay stays loaded (m_play holds the moment), the game runs with this
+	// player's inputs for one seat and the recorded ones for the others, and it can go back
+	enum class take { off, setup, count, playing, over } m_take = take::off;
+	int m_take_player = -1;            // 0-3; -1: not chosen yet for this replay
+	bool m_take_keep = false;          // Keep playing: this try has no limit any more
+	u32 m_take_frames = 0;             // played in this try
+	unsigned m_take_t = 0;             // when the count began, or the time was up
+	bool taking() const { return m_take == take::count || m_take == take::playing || m_take == take::over; }
+	bool watching() const { return m_play.active() && !taking(); }
+	bool take_unlimited() const { return m_take_keep || !ui::takeover_limits()[size_t(m_cfg.take_limit)]; }
+	double take_left() const { return ui::takeover_limits()[size_t(m_cfg.take_limit)] - m_take_frames / m_mach->refresh_hz(); }
+	unsigned replay_people();
 	void take_over();
+	void take_begin();
+	bool take_back(bool leave);
+	bool take_step();
+	void draw_take(canvas &cv);
+	ui::takeover_state take_state();
+	bool take_menu_frame();
 	void draw_watch(canvas &cv);
 	void draw_watch_inputs(canvas &cv);
 	ui::pad_names watch_names(int pad);
@@ -651,7 +735,8 @@ private:
 	// where the picture goes: the game uses the player's settings, menus are always 4:3 and fitted
 	view_rect view_for(int win_w, int win_h, int w, int h, bool game) const
 	{
-		if (game) return compute_view(win_w, win_h, w, h, m_cfg.shape, m_cfg.scaling, m_presenting_wide);
+		const bool tall = m_cfg.shape == view_shape::full_court && m_cfg.full_tall && m_presenting_wide;
+		if (game) return compute_view(win_w, win_h, w, h, tall ? view_shape::stretch : m_cfg.shape, m_cfg.scaling, m_presenting_wide);
 		return menu_rect(win_w, win_h, w, h);
 	}
 	// R7.8: the edges a phone's rounded corners or camera cut into, in drawable pixels
@@ -796,6 +881,8 @@ private:
 	bool load_slot(int n);
 	bool write_state(const std::string &path, std::string &err, u32 &hash);
 	bool read_state(const std::string &path, std::string &err, u32 &saved, u32 &now);
+	bool read_state(const std::vector<u8> &file, std::string &err, u32 &saved, u32 &now);
+	bool pack_state(std::vector<u8> &file, std::string &err, u32 &hash);
 	// R7.5: the app put away and brought back (phones); the game is kept in states/resume.state
 	// in case the system closes the app meanwhile, and goes on from there on the next start
 	std::string resume_path() const;
@@ -821,6 +908,11 @@ private:
 	void kbd_open(ui::layout l, const std::string &title, const std::string &start, size_t max_len);
 	int kbd_step();                    // 0 still typing, 1 OK, 2 cancelled
 	bool m_net_game = false;           // current game runs under netplay
+	rollback_machine m_rb_game;        // N9.2: rollback, the machine and the Lua mods as rollback_sync sees them
+	rollback_sync m_rb;
+	bool m_rb_on = false;              // m_rb started for the current online game
+	u32 m_rb_tick = 0;
+	bool step_rollback(const cabinet_inputs &local);
 	std::vector<std::string> m_local_ips;
 	net_addr m_local6;                        // this computer's public IPv6 address, if it has one (N2.2)
 };
@@ -1109,8 +1201,10 @@ void app::next_shape()
 	// Tournament Edition 4.0 and Special Edition. On the others F7 goes between
 	// Original 4:3 and Stretch; calling a 4:3 picture "Widescreen" would be a lie.
 	const bool wide_ok = m_wide_possible;
+	// and the same for Full court.
 	if (m_cfg.shape == view_shape::original) m_cfg.shape = wide_ok ? view_shape::widescreen : view_shape::stretch;
-	else if (m_cfg.shape == view_shape::widescreen) m_cfg.shape = view_shape::stretch;
+	else if (m_cfg.shape == view_shape::widescreen) m_cfg.shape = wide_ok ? view_shape::full_court : view_shape::stretch;
+	else if (m_cfg.shape == view_shape::full_court) m_cfg.shape = view_shape::stretch;
 	else m_cfg.shape = view_shape::original;
 	say_view(false);
 }
@@ -1465,8 +1559,9 @@ void app::poll_events()
 			ui::raw_event raw;
 			if (ui::from_sdl(e, m_ui_shown, m_ui_ww, m_ui_wh, raw)) m_ui_in.feed(raw, SDL_GetTicks());
 		}
+		if (m_screen == screen::photo && photo_event(e)) continue;
 		// a replay's bar shows the buttons of the device used last
-		if (m_play.active() && m_screen == screen::game)
+		if (watching() && m_screen == screen::game)
 		{
 			if (e.type == SDL_KEYDOWN) m_ui_in.saw(ui::device::keyboard);
 			if (e.type == SDL_CONTROLLERBUTTONDOWN) m_ui_in.saw(ui::pad_family(SDL_GameControllerFromInstanceID(e.cbutton.which)));
@@ -1503,7 +1598,7 @@ void app::poll_events()
 			case SDL_FINGERMOTION:
 			case SDL_FINGERUP:
 				// (a laptop's touchpad also sends finger events: only a touch screen counts)
-				if (m_play.active() && m_screen == screen::game && e.type == SDL_FINGERDOWN && SDL_GetTouchDeviceType(e.tfinger.touchId) == SDL_TOUCH_DEVICE_DIRECT)
+				if (watching() && m_screen == screen::game && e.type == SDL_FINGERDOWN && SDL_GetTouchDeviceType(e.tfinger.touchId) == SDL_TOUCH_DEVICE_DIRECT)
 				{
 					int ww = 1, wh = 1;
 					SDL_GetWindowSize(m_win, &ww, &wh);
@@ -1520,7 +1615,7 @@ void app::poll_events()
 				}
 				break;
 			case SDL_MOUSEBUTTONDOWN:
-				if (m_play.active() && m_screen == screen::game && e.button.button == SDL_BUTTON_LEFT && e.button.which != SDL_TOUCH_MOUSEID)
+				if (watching() && m_screen == screen::game && e.button.button == SDL_BUTTON_LEFT && e.button.which != SDL_TOUCH_MOUSEID)
 				{
 					watch_touch(float(e.button.x), float(e.button.y));
 				}
@@ -1602,7 +1697,7 @@ void app::poll_events()
 					break;
 				}
 				if (m_editing) break;          // the on-screen keyboard has the controller
-				if (m_play.active() && m_screen == screen::game && watch_button(e.cbutton.button)) break;
+				if (watching() && m_screen == screen::game && watch_button(e.cbutton.button)) break;
 				if (e.cbutton.button == SDL_CONTROLLER_BUTTON_X) m_menu_clear = true;
 				if (e.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_UP) m_menu_up = true;
 				if (e.cbutton.button == SDL_CONTROLLER_BUTTON_DPAD_DOWN) m_menu_down = true;
@@ -1642,7 +1737,7 @@ void app::poll_events()
 					if (k == SDLK_ESCAPE || k == SDLK_AC_BACK) m_menu_back = true;
 					break;
 				}
-				if (!fs_key && m_play.active() && m_screen == screen::game && watch_key(k, e.key.keysym.mod)) break;
+				if (!fs_key && watching() && m_screen == screen::game && watch_key(k, e.key.keysym.mod)) break;
 				if (k == SDLK_UP) m_menu_up = true;
 				if (k == SDLK_DOWN) m_menu_down = true;
 				if (k == SDLK_LEFT) m_menu_left = true;
@@ -1725,11 +1820,11 @@ void app::panel_tick()
 		m_panel_online_at = now;
 		m_panel_online_net = ps.net;
 		m_panel_online.clear();
-		if (!ps.net) m_panel_online = { "Not online", "Host or join from the Online menu.", "Up to four players, on any mix of devices." };
+		if (!ps.net) m_panel_online = { "Not online", "Host or join from the Online menu.", "Up to four players and four who watch, on any mix of devices." };
 		else
 		{
 			const bool host = m_net.role() == netplay::mode::host;
-			m_panel_online.push_back((host ? std::string("Hosting as ") : "Player " + std::to_string(m_net.local_slot() + 1) + ": ") + m_net.name_of(m_net.local_slot()));
+			m_panel_online.push_back((host ? std::string("Hosting as ") : m_net.seated() ? "Player " + std::to_string(m_net.local_slot() + 1) + ": " : std::string("Watching: ")) + m_net.name_of(m_net.local_slot()));
 			if (host && ps.net == 1)
 			{
 				std::string code;
@@ -1739,7 +1834,7 @@ void app::panel_tick()
 			for (const netplay::link_info &l : m_net.links())
 				m_panel_online.push_back(m_net.name_of(l.slot) + ": " + std::to_string(l.ping) + " ms" + (l.jitter > 4 ? " (+/-" + std::to_string(l.jitter) + ")" : "") + (l.relayed ? ", relayed" : ""));
 			if (m_net.links().empty() && !host) m_panel_online.push_back("Ping: " + std::to_string(m_net.ping_ms()) + " ms");
-			m_panel_online.push_back("Players: " + std::to_string(m_net.players()) + "   Input delay: " + std::to_string(m_net.delay()) + " frames");
+			m_panel_online.push_back("Players: " + std::to_string(m_net.here()) + "   Input delay: " + std::to_string(m_net.delay()) + " frames   Netcode: " + netplay::netcode_name(m_net.code()));
 			if (m_net.desynced()) m_panel_online.push_back("DESYNC: restart the online game");
 		}
 	}
@@ -1905,14 +2000,15 @@ const char *app::screen_name() const
 	case screen::settings: return "settings";
 	case screen::net_menu: return "online";
 	case screen::net_lobby: return "lobby";
-	case screen::game: return m_play.active() ? "watch" : "game";
+	case screen::game: return watching() ? "watch" : "game";
 	case screen::about: return "about";
 	case screen::mods: case screen::mod_detail: return "mods";
 	case screen::controls: return "controls";
 	case screen::news: return "news";
 	case screen::replays: return "replays";
-	case screen::pause: return m_play.active() ? "watch_menu" : "pause";
+	case screen::pause: return m_take != take::off ? "take_over" : m_play.active() ? "watch_menu" : "pause";
 	case screen::touch_arrange: return "touch_arrange";
+	case screen::photo: return "photo";
 	}
 	return "?";
 }
@@ -2065,7 +2161,7 @@ cabinet_inputs app::gather_inputs()
 // and its prompts take over); On and Off as set
 bool app::touch_shown() const
 {
-	if (m_cfg.touch_mode == 2 || m_scripted || m_play.active()) return false;
+	if (m_cfg.touch_mode == 2 || m_scripted || watching()) return false;
 	if (m_cfg.touch_mode == 1) return true;
 	return SDL_GetNumTouchDevices() > 0 && m_pads.empty();
 }
@@ -2159,13 +2255,14 @@ int app::wide_columns() const
 
 void app::update_wide()
 {
-	if (!m_mach || !m_wide_possible || m_cfg.shape != view_shape::widescreen) { m_wide.reset(); return; }
-	int const cols = wide_columns();
+	const bool full = m_cfg.shape == view_shape::full_court;
+	if (!m_mach || !m_wide_possible || (m_cfg.shape != view_shape::widescreen && !full)) { m_wide.reset(); return; }
+	const wide_game *wg = m_cur_game >= 0 ? wide_game_for(game_list()[size_t(m_cur_game)].id) : nullptr;
+	int const cols = full && wg ? wide_view::full_court_columns(*wg) : wide_columns();
 	if (m_wide && m_wide->columns() == cols) return;
 	wide_symbols ws;
 	if (!wide_symbols_of(ws)) { m_wide_possible = false; m_wide.reset(); return; }
 	m_wide.reset();
-	const wide_game *wg = m_cur_game >= 0 ? wide_game_for(game_list()[size_t(m_cur_game)].id) : nullptr;
 	if (!wg) { m_wide_possible = false; return; }
 	m_wide = std::make_unique<wide_view>(*m_mach, ws, cols, *wg);
 	m_wide->set_clock([this] { return m_mods.frame_count(); });
@@ -2199,6 +2296,7 @@ bool app::start_game(int index, bool net_client, const replay *from)
 	}
 	// Lua mods patch the ROM / hook frames; they also count in the netplay fingerprint
 	m_mods.set_netplay(from ? from->online : m_net_game);
+	m_mods.set_rollback(!from && m_net_game && (net_client ? m_net.code() == netplay::netcode::rollback : m_cfg.net_rollback));
 	m_rec = replay();
 	m_rec.seed = from ? from->seed : u32(std::random_device{}());
 	m_mods.set_seed(m_rec.seed);
@@ -2225,7 +2323,7 @@ bool app::start_game(int index, bool net_client, const replay *from)
 		std::string const id = g.id;
 		m_wide_possible = wide_game_for(id.c_str()) && wide_symbols_of(ws);
 	}
-	bool const wide_missing = m_cfg.shape == view_shape::widescreen && !m_wide_possible;
+	bool const wide_missing = (m_cfg.shape == view_shape::widescreen || m_cfg.shape == view_shape::full_court) && !m_wide_possible;
 	m_join = audio_join();
 	m_mach->reset();
 	m_cur_game = index;
@@ -2235,13 +2333,13 @@ bool app::start_game(int index, bool net_client, const replay *from)
 	if (m_msound) m_msound->silence();
 	SDL_SetWindowTitle(m_win, (std::string("NBA JAM Recomp - ") + g.title + (m_net_game ? "   [ONLINE]" : "   [Esc: pause menu  F1: help]")).c_str());
 	SDL_ClearQueuedAudio(m_audio);
-	if (wide_missing) message("Widescreen is not available for this game: 4:3", 4000);
+	if (wide_missing) message(std::string(view_shape_name(m_cfg.shape)) + " is not available for this game: 4:3", 4000);
 #ifdef __ANDROID__
 	else if (!m_net_game) message("Back gesture: pause menu", 3000);
 #else
 	else if (!m_net_game) message("Press F1 to see the controls", 3000);
 #endif
-	if (m_mods.active_count() > 0)
+	if (m_mods.active_count() > 0 && m_cfg.mod_messages)
 	{
 		std::string log;
 		for (const auto &l : m_mods.take_log()) log += (log.empty() ? "" : "  ") + l;
@@ -2249,7 +2347,7 @@ bool app::start_game(int index, bool net_client, const replay *from)
 	}
 	else
 	{
-		auto log = m_mods.take_log();       // errors of mods that failed to load
+		auto log = m_mods.take_log(true);   // only errors, such as of mods that failed to load
 		if (!log.empty()) message(log.front(), 6000);
 	}
 	return true;
@@ -2257,11 +2355,14 @@ bool app::start_game(int index, bool net_client, const replay *from)
 
 void app::stop_game(bool keep_resume)
 {
-	if (m_mach) rec_save(m_mach->state_hash());
+	if (m_screen == screen::photo) close_photo();
+	if (m_mach) rec_save(m_rb_on ? m_rb_game.final_hash() : m_mach->state_hash());   // rollback: only its final frames are recorded
+	m_rb_on = false;
 	m_rec_on = false;
 	m_rec = replay();
 	for (rec_slot &r : m_rec_slot) r = rec_slot();
 	m_play.end();
+	m_take = take::off;
 	m_watch_cmds.clear();
 	if (!keep_resume) std::remove(resume_path().c_str());
 	m_pic[0].clear(); m_pic[1].clear(); m_pic_pair = false;
@@ -2270,7 +2371,7 @@ void app::stop_game(bool keep_resume)
 	m_presenting_wide = false;
 	// a netplay client never overwrites its own NVRAM with the host's
 	// (nor with the one of a replay)
-	bool save = !m_guest && !(m_net_game && m_net.role() == netplay::mode::client);
+	bool save = !m_guest && !(m_net_game && m_net.joined());
 	if (m_mach && m_cur_game >= 0 && save)
 		write_whole_file(nv_path(game_list()[size_t(m_cur_game)]), m_mach->nvram());
 	m_mods.stop();
@@ -2280,22 +2381,58 @@ void app::stop_game(bool keep_resume)
 	m_guest = false;
 	m_mach.reset();
 	m_cur_game = -1;
+	m_screen = screen::menu;
 	if (m_net_game)
 	{
-		std::string err = m_net.error();
-		m_net.stop();
 		m_net_game = false;
-		if (!err.empty()) message("Network: " + err, 6000);
+		m_seat_start = 0;
+		if (m_to_lobby && m_net.active()) m_screen = screen::net_lobby;
+		else
+		{
+			std::string err = m_net.error();
+			m_net.stop();
+			if (!err.empty()) message("Network: " + err, 6000);
+		}
 	}
-	m_screen = screen::menu;
+	m_to_lobby = false;
 	SDL_ClearQueuedAudio(m_audio);
 	SDL_SetWindowTitle(m_win, "NBA JAM Recomp");
 }
 
+// Who plays, over an online game or a replay of one
+void app::draw_player_names(canvas &cv)
+{
+	if (!m_cfg.player_names || m_cur_game < 0 || (!m_net_game && !m_play.active())) return;
+	const auto &sy = m_mods.symbols();
+	const auto kit = sy.find("TWOPLAYERS");
+	// set up as a two-player cabinet, controllers 1 and 2 have the seats 2 and 3: one a team
+	const bool two = kit != sy.end() && m_mach->peek16(kit->second) != 0;
+	std::vector<ui::name_tag> who;
+	for (int s = 0; s < (two ? 2 : 4); s++)
+	{
+		ui::name_tag t;
+		if (m_net_game) { if (m_net.gone(s)) continue; t.name = m_net.name_of(s); t.me = s == m_net.local_slot(); }
+		else t.name = m_play.recording().name_at(s, m_play.pos());
+		if (t.name.empty()) continue;
+		t.seat = two ? s + 1 : s;
+		who.push_back(std::move(t));
+	}
+	if (who.empty()) return;
+	if (m_names_game != m_cur_game)
+	{
+		const std::string id = game_list()[size_t(m_cur_game)].id;
+		m_names_theme = ui::make_theme(ui::load_theme_spec(ui::theme_id_for_game(id), m_base), art_of(id));
+		m_names_game = m_cur_game;
+	}
+	ui::draw_names(cv, who, ui::names_at(m_cfg.player_names), m_names_theme, SDL_GetTicks());
+}
+
 void app::draw_overlay(canvas &cv)
 {
-	if (m_play.active()) { draw_watch_inputs(cv); draw_watch(cv); }
-	if (m_show_help && m_play.active())
+	draw_player_names(cv);
+	if (watching()) { draw_watch_inputs(cv); draw_watch(cv); }
+	if (taking()) draw_take(cv);
+	if (m_show_help && watching())
 	{
 		cv.blend(0, 0, cv.w, cv.h, 0xff000000, 200);
 		int y = 20;
@@ -2325,7 +2462,7 @@ void app::draw_overlay(canvas &cv)
 		line("F4   video: sharp/smooth/scanl./CRT", 0xffa0e0ff);
 		line("F5   scaling: integer/fit/smooth", 0xffa0e0ff);
 		line("F6   scanline strength", 0xffa0e0ff);
-		line(m_wide_possible ? "F7   shape: 4:3 / widescreen / stretch" : "F7   shape: original 4:3 / stretch", 0xffa0e0ff);
+		line(m_wide_possible ? "F7   shape: 4:3 / wide / full court / stretch" : "F7   shape: original 4:3 / stretch", 0xffa0e0ff);
 		line("F8   sides: black / blur / overlays", 0xffa0e0ff);
 		line("F10  frame times (FPS)", 0xffa0e0ff);
 		line("F11  fullscreen            - / +  volume", 0xffa0e0ff);
@@ -2336,9 +2473,12 @@ void app::draw_overlay(canvas &cv)
 	}
 	if (m_net_game)
 	{
-		std::string tag = "NET P" + std::to_string(m_net.local_slot() + 1) + (m_cfg.net_name.empty() ? "" : " " + m_cfg.net_name) + " " + std::to_string(m_net.ping_ms()) + "ms";
-		cv.blend(cv.w - cv.text_w(tag) - 6, 0, cv.text_w(tag) + 6, 10, 0xff000000, 140);
-		cv.text(cv.w - cv.text_w(tag) - 3, 1, tag, 0xff80ff80, 1, false);
+		std::string tag = (m_net.seated() ? "NET P" + std::to_string(m_net.local_slot() + 1) : std::string("WATCHING")) + (m_cfg.net_name.empty() || m_cfg.player_names ? "" : " " + m_cfg.net_name) + " " + std::to_string(m_net.ping_ms()) + "ms";
+		// at the bottom: the top right corner is player 4's name
+		const bool under = !m_message.empty() && SDL_GetTicks() < m_message_until;
+		const int ty = cv.h - 10 - (under ? 14 : 0);
+		cv.blend(cv.w - cv.text_w(tag) - 6, ty, cv.text_w(tag) + 6, 10, 0xff000000, 140);
+		cv.text(cv.w - cv.text_w(tag) - 3, ty + 1, tag, 0xff80ff80, 1, false);
 		if (m_net.desynced())
 		{
 			cv.blend(0, 12, cv.w, 12, 0xff800000, 200);
@@ -2354,7 +2494,7 @@ void app::draw_overlay(canvas &cv)
 	if (m_paused) { std::string pt = "PAUSED"; cv.text(cv.w / 2 - cv.text_w(pt, 2) / 2, cv.h / 2 - 8, pt, 0xffffff40, 2); }
 	if (!m_message.empty() && SDL_GetTicks() < m_message_until)
 	{
-		const int up = m_play.active() && !m_watch_spots.empty() ? ui::watch_bar_h(m_watch_bar) + 8 : 0;   // above a replay's bar
+		const int up = watching() && !m_watch_spots.empty() ? ui::watch_bar_h(m_watch_bar) + 8 : 0;   // above a replay's bar
 		cv.blend(0, cv.h - 14 - up, cv.w, 14, 0xff000000, 170);
 		cv.text(4, cv.h - 11 - up, m_message.substr(0, size_t(cv.w / 8)), 0xffffffff);
 	}
@@ -2590,23 +2730,11 @@ void app::menu_frame()
 	ui::event ev;
 	while (ui_next(ev))
 	{
-		// Online game: left and right choose its game, so a controller can reach every game from
-		// this row (down from the game list always arrived with the last game chosen)
-		if ((ev.a == ui::act::left || ev.a == ui::act::right) && m_picker.focused() && m_picker.focused()->id == ui::pk_online)
-		{
-			for (int n = 0; n < ng; n++)
-			{
-				m_sel = (m_sel + (ev.a == ui::act::right ? 1 : ng - 1)) % ng;
-				if (m_avail[size_t(m_sel)]) break;
-			}
-			m_picker.tabs[0].panels[0].focus = m_sel;
-			continue;
-		}
 		ui::result r = m_picker.handle(ev);
 		m_sel = ui::picker_game_index(m_picker, m_sel);
 		if (r.what == ui::result::back) m_picker.ask("Quit NBA JAM Recomp?", ui::pk_quit);
 		else if (r.what == ui::result::yes && r.id == ui::pk_quit) { m_quit = true; return; }
-		else if (r.what == ui::result::context && m_avail[size_t(m_sel)]) { open_online(); return; }
+		else if (r.what == ui::result::context && games_here()) { open_online(); return; }
 		else if (r.what == ui::result::activated)
 		{
 			if (r.id >= ui::pk_game0 && r.id < ui::pk_game0 + ng)
@@ -2648,8 +2776,8 @@ void app::menu_frame()
 			else if (r.id == ui::pk_quit) m_picker.ask("Quit NBA JAM Recomp?", ui::pk_quit);
 		}
 	}
-	// N on the keyboard still opens the online menu for the highlighted game
-	if (m_menu_net && !m_picker.asking() && m_avail[size_t(m_sel)]) { open_online(); return; }
+	// N on the keyboard still opens the online menu
+	if (m_menu_net && !m_picker.asking() && games_here()) { open_online(); return; }
 
 	ui::update_picker(m_picker, st, m_sel);
 	follow_theme(list[size_t(m_sel)].id, now);
@@ -2664,7 +2792,8 @@ void app::menu_frame()
 ui::settings_state app::settings_now()
 {
 	ui::settings_state st;
-	st.shape = m_cfg.shape == view_shape::stretch ? 2 : m_cfg.shape == view_shape::widescreen ? 1 : 0;
+	st.shape = m_cfg.shape == view_shape::stretch ? 3 : m_cfg.shape == view_shape::full_court ? 2 : m_cfg.shape == view_shape::widescreen ? 1 : 0;
+	st.full_height = m_cfg.full_tall ? 1 : 0;
 	st.max_wide = m_cfg.max_wide;
 	st.scaling = int(m_cfg.scaling);
 	st.shader = m_cfg.shader;
@@ -2679,6 +2808,8 @@ ui::settings_state app::settings_now()
 	st.tv_margins = m_cfg.tv_margins;
 	st.frame_log = m_cfg.frame_log;
 	st.perf_hud = m_cfg.perf_hud;
+	st.mod_messages = m_cfg.mod_messages;
+	st.player_names = m_cfg.player_names;
 	st.frame_rate = m_cfg.frame_rate;
 	st.volume = m_cfg.volume;
 	st.free_play = m_cfg.dips.free_play; st.four_players = m_cfg.dips.four_players; st.video_clips = m_cfg.dips.video_clips; st.country = m_cfg.dips.country;
@@ -2699,7 +2830,8 @@ ui::settings_state app::settings_now()
 void app::apply_settings(const ui::settings_state &want)
 {
 	const ui::settings_state had = settings_now();
-	m_cfg.shape = want.shape == 2 ? view_shape::stretch : want.shape == 1 ? view_shape::widescreen : view_shape::original;
+	m_cfg.full_tall = want.full_height == 1;
+	m_cfg.shape = want.shape == 3 ? view_shape::stretch : want.shape == 2 ? view_shape::full_court : want.shape == 1 ? view_shape::widescreen : view_shape::original;
 	m_cfg.max_wide = std::clamp(want.max_wide, 0, 2);
 	m_cfg.scaling = view_scaling(std::clamp(want.scaling, 0, 2));
 	if (want.shader != had.shader) m_guard.reset();
@@ -2721,6 +2853,8 @@ void app::apply_settings(const ui::settings_state &want)
 	m_cfg.tv_margins = want.tv_margins;
 	m_cfg.frame_log = want.frame_log;
 	m_cfg.perf_hud = want.perf_hud;
+	m_cfg.mod_messages = want.mod_messages;
+	m_cfg.player_names = std::clamp(want.player_names, 0, 2);
 	m_cfg.frame_rate = std::clamp(want.frame_rate, 0, 2);
 	m_cfg.touch_mode = std::clamp(want.touch_mode, 0, 2);
 	m_cfg.dual_screen = std::clamp(want.dual_screen, 0, 3);
@@ -3260,7 +3394,7 @@ void app::net_menu_frame()
 	{
 		ui::online_state st;
 		st.game = g.title;
-		st.available = m_avail[size_t(m_sel)];
+		st.available = games_here() != 0;
 		st.address = m_cfg.net_host;
 		st.port = m_cfg.net_port;
 		st.delay = m_cfg.net_delay;
@@ -3281,12 +3415,25 @@ void app::net_menu_frame()
 		else if (what == 3) kbd_open(ui::layout::text, "Your nickname online", start, netplay::NICK_MAX);
 		else kbd_open(ui::layout::number, "UDP port (1024 to 65535)", start, 5);
 	};
+	// the first time online: a nickname has to be chosen, then the game is hosted or joined
+	auto need_name = [&](after_name then)
+	{
+		if (!m_cfg.net_name.empty()) return false;
+		m_edit_what = 3; m_edit_join = false;
+		kbd_open(ui::layout::text, "Choose a nickname to play online", "", netplay::NICK_MAX);
+		m_after_name = then;
+		return true;
+	};
 	if (m_online_scr.tabs.empty()) m_online_scr = ui::make_online(state());
-	bool join_now = false;
+	bool join_now = false, host_now = false;
 	if (m_editing)
 	{
 		// the address or the port, on the on-screen keyboard or typed
-		if (kbd_step() == 1)
+		const int typed = kbd_step();
+		const after_name then = m_after_name;
+		if (typed) m_after_name = after_name::nothing;
+		if (typed == 2 && then != after_name::nothing) message("Choose a nickname to play online", 4000);
+		if (typed == 1)
 		{
 			if (m_edit_what == 1) { m_cfg.net_host = m_edit; join_now = m_edit_join && !m_edit.empty(); }
 			else if (m_edit_what == 3)
@@ -3294,7 +3441,10 @@ void app::net_menu_frame()
 				m_cfg.net_name = netplay::clean_name(m_edit);
 				save_config(m_cfgpath, m_cfg);
 				SDL_Log("online: nickname \"%s\"", m_cfg.net_name.c_str());
-				message(m_cfg.net_name.empty() ? "No nickname: the others see \"Player n\"" : "Nickname: " + m_cfg.net_name, 3000);
+				if (!m_cfg.net_name.empty()) message("Nickname: " + m_cfg.net_name, 3000);
+				else message(then == after_name::nothing ? "No nickname: you choose one when you host or join" : "Type a nickname first", 4000);
+				host_now = then == after_name::host;
+				join_now = then == after_name::join;     // still without a name: asked again below
 			}
 			else
 			{
@@ -3323,15 +3473,14 @@ void app::net_menu_frame()
 			if (r.what != ui::result::activated) continue;
 			if (r.id == ui::on_host)
 			{
-				std::string err;
-				if (!m_avail[size_t(m_sel)]) message(m_why[size_t(m_sel)], 6000);
-				else if ((m_net.set_nickname(m_cfg.net_name), !m_net.host(u16(m_cfg.net_port), err))) { SDL_Log("online: cannot host on port %d: %s", m_cfg.net_port, err.c_str()); message("Network: " + err, 6000); }
-				else { SDL_Log("online: hosting %s on UDP port %d, delay %d, UPnP %d, STUN %d", g.id, m_cfg.net_port, m_cfg.net_delay, int(m_cfg.net_upnp), int(m_cfg.net_stun)); net_traversal_start(); m_lobby_scr = ui::screen(); m_screen = screen::net_lobby; return; }
+				if (!games_here()) message("No game has its ROMs yet", 6000);
+				else { host_now = true; break; }
 			}
 			else if (r.id == ui::on_join)
 			{
 				if (m_cfg.net_host.empty()) { type(1, "", true); break; }
 				join_now = true;
+				break;
 			}
 			else if (r.id == ui::on_address) { type(1, m_cfg.net_host, false); break; }
 			else if (r.id == ui::on_port) { type(2, std::to_string(m_cfg.net_port), false); break; }
@@ -3340,10 +3489,31 @@ void app::net_menu_frame()
 			{
 				m_cfg.net_host = m_cfg.net_recent[size_t(r.id - ui::on_recent0)];
 				join_now = true;
+				break;
 			}
 		}
 	}
-	if (join_now)
+	if (host_now && !need_name(after_name::host))
+	{
+		std::string err;
+		m_net.set_nickname(m_cfg.net_name);
+		if (!m_net.host(u16(m_cfg.net_port), err)) { SDL_Log("online: cannot host on port %d: %s", m_cfg.net_port, err.c_str()); message("Network: " + err, 6000); }
+		else
+		{
+			// the next game: the one selected in the list, or the first with ROMs
+			int next = m_sel;
+			for (size_t i = 0; i < game_list().size() && !m_avail[size_t(next)]; i++) next = int(i);
+			m_net.set_games(games_here());
+			m_net.set_lobby_game(next);
+			m_lobby_pick = -1;
+			SDL_Log("online: a lobby on UDP port %d, delay %d, UPnP %d, STUN %d", m_cfg.net_port, m_cfg.net_delay, int(m_cfg.net_upnp), int(m_cfg.net_stun));
+			net_traversal_start();
+			m_lobby_scr = ui::screen();
+			m_screen = screen::net_lobby;
+			return;
+		}
+	}
+	if (join_now && !need_name(after_name::join))
 	{
 		std::string err;
 		m_net.set_nickname(m_cfg.net_name);
@@ -3359,6 +3529,8 @@ void app::net_menu_frame()
 			SDL_Log("online: joining %s (UDP port %d, STUN %d)", m_cfg.net_host.c_str(), m_cfg.net_port, int(m_cfg.net_stun));
 			net_traversal_start();
 			m_join_t = SDL_GetTicks();
+			m_net.set_games(games_here());
+			m_lobby_pick = -1;
 			m_lobby_scr = ui::screen();
 			m_screen = screen::net_lobby;
 			return;
@@ -3393,20 +3565,20 @@ std::string app::net_code_note(std::string &code, std::string *longer)
 	std::string note = note_v4(code, host);
 	if (six.v6)
 	{
-		// with both: the short IPv4 code is the one to type; the longer one (IPv4 and IPv6
-		// together) is offered under it for when the short one does not connect, as on mobile
-		// data, where the IPv4 address is often shared by many phones
+		// The short IPv4 code is the one to type. The one with IPv6 is far too long for that: it can
+		// be copied, for when the short one does not connect, as on mobile data, where the IPv4
+		// address is often shared by many phones
 		if (code.empty())
 		{
-			code = net_code(six);
-			note = "Your code holds only your IPv6 address: players with IPv6 can join with it.";
+			if (longer) *longer = net_code(six);
+			if (m_net.stun_status() != netplay::stun_state::asking) note += " Players with IPv6 can join with the backup code.";
 		}
 		else if (longer) *longer = net_code_pair(m_code4, six);
 	}
 	// N2.3: a player who cannot reach the host goes through a player already in
 	net_addr relay = host ? m_net.relay_candidate() : net_addr{};
-	if (relay.port && m_code4.ip)
-		note += " A player who still cannot connect can join through a player already in with this code: " + net_code(m_code4) + "-" + net_code(relay) + ".";
+	if (relay.port && m_code4.ip && longer) *longer = net_code_full(m_code4) + "-" + net_code_full(relay);
+	if (longer && !longer->empty() && !code.empty()) note += " If somebody still cannot connect, copy the backup code and send it to them.";
 	return note;
 }
 
@@ -3443,9 +3615,84 @@ std::string app::net_mod_names(const std::string &game_id)
 	return names.empty() ? "none" : names;
 }
 
+// the lobby (or the players of a game) as the screens show it
+ui::lobby_state app::lobby_now()
+{
+	ui::lobby_state st;
+	const bool host = m_net.role() == netplay::mode::host;
+	st.host = host;
+	st.local_ips = m_local_ips;
+	st.port = m_cfg.net_port;
+	st.delay = m_cfg.net_delay;
+	st.rollback = m_cfg.net_rollback;
+	st.address = m_cfg.net_host;
+	st.me = m_net.local_slot();
+	st.receiving = m_net.stage() == netplay::phase::transfer;
+	st.code_note = net_code_note(st.code, &st.code_long);
+	st.inviting = m_net.invites();
+	st.no_answer = !host && st.me < 0 && SDL_GetTicks() - m_join_t > 5000;
+	st.mods = m_net.lobby_mods();
+	st.game_on = m_net.game_on();
+	st.picked = m_lobby_pick;
+	st.game = m_net.lobby_game();
+	const auto links = m_net.links();
+	for (int k = 0; k < netplay::PLACES; k++)
+	{
+		const netplay::person &p = m_net.place(k);
+		auto &q = st.place[k];
+		q.on = p.on; q.host = p.host; q.in_game = p.in_game;
+		if (!p.on) continue;
+		q.name = p.name.empty() ? "No name" : p.name;
+		q.vote = int(p.vote) - 1;
+		q.status = p.host ? "host" : "";
+		for (auto &l : links) if (l.slot == k) q.status = (p.host ? "host, " : "") + std::to_string(l.ping) + " ms";
+	}
+	const auto &games = game_list();
+	for (size_t g = 0; g < games.size(); g++)
+	{
+		std::string missing;
+		for (int k = 0; k < netplay::PLACES; k++)
+			if (m_net.place(k).on && !(m_net.place(k).games >> g & 1)) missing += (missing.empty() ? "" : ", ") + st.place[k].name;
+		st.games.push_back({ games[g].title, missing });
+	}
+	st.vote = m_net.vote_on();
+	st.vote_left = m_net.vote_seconds();
+	if (st.vote)
+	{
+		for (size_t g = 0; g < games.size(); g++) if (!(m_net.vote_games() >> g & 1)) st.games[g].missing = "-";      // not offered
+		if (st.me >= 0) st.my_vote = std::max(int(m_net.place(st.me).vote) - 1, -1);
+	}
+	// N2.4: the connection type and every link
+	bool forwarded = host && m_upnp.status() == upnp_mapper::state::mapped && !st.code.empty() && st.code_note.find("port is open") != std::string::npos;
+	if (m_net.stun_status() == netplay::stun_state::found)
+		for (const std::string &ip : m_local_ips) forwarded = forwarded || ip == net_ip_str(m_net.public_addr().ip);   // no router in between
+	st.connection = netplay::conn_name(m_net.connection(forwarded));
+	for (auto &l : links)
+	{
+		std::string t = std::to_string(l.ping) + " ms, jitter " + std::to_string(l.jitter) + ", ";
+		if (l.via_host) t += "via host";
+		else if (l.relayed) t += l.through >= 0 ? "via " + m_net.name_of(l.through) : std::string("relayed");
+		else t += l.v6 ? "direct IPv6" : "direct";
+		const char *on = netplay::platform_name(m_net.platform_of(l.slot));      // R8.1
+		st.links.push_back({ m_net.name_of(l.slot) + (*on ? std::string(" (") + on + ")" : std::string()), t });
+	}
+	return st;
+}
+
+u32 app::games_here() const
+{
+	u32 mask = 0;
+	for (size_t i = 0; i < game_list().size() && i < 32; i++) if (m_avail[i]) mask |= 1u << i;
+	return mask;
+}
+
+// The lobby stays from one game to the next: people choose places (the first four are the
+// players), the host moves or removes them and picks the game, or lets everybody vote.
 void app::net_lobby_frame()
 {
+	m_net.set_games(games_here());
 	m_net.poll();
+	for (const std::string &l : m_net.take_notices()) message(l, 4000);
 	if (!m_net.active())
 	{
 		message("Network: " + m_net.error(), 6000);
@@ -3453,63 +3700,18 @@ void app::net_lobby_frame()
 		return;
 	}
 	ui_frame_begin();
-	const game_info &g = game_list()[size_t(m_sel)];
-	bool host = m_net.role() == netplay::mode::host;
-	auto state = [&]()
+	const bool host = m_net.role() == netplay::mode::host;
+	const int game = m_net.lobby_game();
+	if (host)
 	{
-		ui::lobby_state st;
-		st.host = host;
-		st.game = g.title;
-		st.local_ips = m_local_ips;
-		st.port = m_cfg.net_port;
-		st.delay = m_cfg.net_delay;
-		st.address = m_cfg.net_host;
-		st.slot = m_net.local_slot();
-		st.ping = m_net.ping_ms();
-		st.count = m_net.players();
-		st.receiving = m_net.stage() == netplay::phase::transfer;
-		st.code_note = net_code_note(st.code, &st.code_long);
-		st.inviting = m_net.invites();
-		st.no_answer = !host && st.slot < 0 && SDL_GetTicks() - m_join_t > 5000;
-		if (host) m_net.set_lobby_mods(net_mod_names(g.id));
-		st.mods = m_net.lobby_mods();
-		// N2.4: the connection type and every link
-		bool forwarded = host && m_upnp.status() == upnp_mapper::state::mapped && !st.code.empty() && st.code_note.find("port is open") != std::string::npos;
-		if (m_net.stun_status() == netplay::stun_state::found)
-			for (const std::string &ip : m_local_ips) forwarded = forwarded || ip == net_ip_str(m_net.public_addr().ip);   // no router in between
-		st.connection = netplay::conn_name(m_net.connection(forwarded));
-		auto path = [](const netplay::link_info &l)
-		{
-			// short enough for one line of the players' panel
-			std::string s = std::to_string(l.ping) + " ms, jitter " + std::to_string(l.jitter) + ", ";
-			if (l.via_host) return s + "via host";
-			if (l.relayed) return s + (l.through >= 0 ? "via P" + std::to_string(l.through + 1) : std::string("relayed"));
-			return s + (l.v6 ? "direct IPv6" : "direct");
-		};
-		const auto links = m_net.links();
-		// R8.1: what each player plays on, after the name
-		auto on = [&](int slot) { const char *p = netplay::platform_name(m_net.platform_of(slot)); return *p ? std::string(" (") + p + ")" : std::string(); };
-		// nicknames: "P2 Rich", or "Player 2" for a player who chose none
-		auto who = [&](int slot) { std::string n = m_net.name_of(slot), def = "Player " + std::to_string(slot + 1); return n == def ? n : "P" + std::to_string(slot + 1) + " " + n; };
-		if (!host)
-			for (auto &l : links) st.links.push_back({ (l.slot == 0 ? "Host, " + who(0) : who(l.slot)) + on(l.slot), path(l) });
-		if (host)
-		{
-			st.players.push_back({ who(0) + on(0), "you (host)" });
-			// a peer's line is its slot, then its address, ping and whether it is ready
-			for (const std::string &p : m_net.peer_list())
-			{
-				size_t sp = p.find("  ");
-				std::string slot = p.substr(0, sp), rest = sp == std::string::npos ? "" : p.substr(sp + 2);
-				int n = slot.size() > 1 ? atoi(slot.c_str() + 1) - 1 : -1;
-				for (auto &l : links)
-					if (l.slot == n) rest = path(l) + (rest.find("ready") != std::string::npos ? ", ready" : "");
-				st.players.push_back({ (n >= 0 ? who(n) : "Player " + slot) + on(n), rest });
-			}
-		}
-		return st;
-	};
-	if (m_lobby_scr.tabs.empty()) m_lobby_scr = ui::make_lobby(state());
+		m_net.set_lobby_mods(game >= 0 ? net_mod_names(game_list()[size_t(game)].id) : "");
+	}
+	if (game >= 0) m_sel = game;            // the look of the menus follows the next game
+	if (m_lobby_pick >= 0 && (!host || !m_net.place(m_lobby_pick).on)) m_lobby_pick = -1;
+	const bool voting = m_net.vote_on();
+	if (m_lobby_voting && !voting && game >= 0) message(std::string("The vote: ") + game_list()[size_t(game)].title, 5000);
+	m_lobby_voting = voting;
+	if (m_lobby_scr.tabs.empty()) m_lobby_scr = ui::make_lobby(lobby_now());
 	bool start = false;
 	if (m_editing)
 	{
@@ -3523,9 +3725,9 @@ void app::net_lobby_frame()
 				if (a6.v6) m_net.invite(a6);
 				message("Letting " + net_code(a) + " in for 60 seconds", 3000);
 			}
-			else message("That is not a code: letters and digits, like ABCDE-FGHJK", 5000);
+			else message("That is not a code: letters and digits, like ABC-DEFG", 5000);
 		}
-		ui::update_lobby(m_lobby_scr, state());
+		ui::update_lobby(m_lobby_scr, lobby_now());
 		ui_show(m_lobby_scr);
 		return;
 	}
@@ -3533,69 +3735,245 @@ void app::net_lobby_frame()
 	while (ui_next(ev))
 	{
 		ui::result r = m_lobby_scr.handle(ev);
-		if (r.what == ui::result::activated && r.id == ui::lb_invite) { kbd_open(ui::layout::text, "The player's code", "", 48); break; }
-		if (r.what == ui::result::activated && r.id == ui::lb_copy)
+		if (r.what == ui::result::back && m_lobby_pick >= 0) { m_lobby_pick = -1; continue; }
+		if (r.what == ui::result::back || (r.what == ui::result::activated && r.id == ui::lb_leave))
+		{
+			// Back once by accident does not send everybody home
+			if (r.what == ui::result::back && m_net.players() > 1) { m_lobby_scr.ask(host ? "Close the lobby? Everybody has to leave it." : "Leave the lobby?", ui::lb_leave); continue; }
+			m_net.stop(); m_screen = screen::net_menu; return;
+		}
+		if (r.what == ui::result::yes && r.id == ui::lb_leave) { m_net.stop(); m_screen = screen::net_menu; return; }
+		if (r.what == ui::result::yes && r.id == ui::lb_kick) { m_net.kick(m_lobby_pick); m_lobby_pick = -1; continue; }
+		if (r.what == ui::result::changed)
+		{
+			const ui::item *it = m_lobby_scr.find(r.id);
+			if (it && r.id == ui::lb_delay) m_cfg.net_delay = std::clamp(int(it->value + 0.5f), 1, 10);
+			if (it && r.id == ui::lb_rollback) { m_cfg.net_rollback = it->on; save_config(m_cfgpath, m_cfg); }
+			if (it && r.id == ui::lb_game && host) m_net.set_lobby_game(it->choice);
+			continue;
+		}
+		if (r.what != ui::result::activated) continue;
+		if (r.id == ui::lb_invite) { kbd_open(ui::layout::text, "The player's code", "", 48); break; }
+		if (r.id == ui::lb_copy)
 		{
 			std::string code;
 			net_code_note(code);
 			if (code.empty()) message("No code yet", 3000);
 			else { SDL_SetClipboardText(code.c_str()); message("Copied: " + code, 3000); }
-			continue;
 		}
-		if (r.what == ui::result::back || (r.what == ui::result::activated && r.id == ui::lb_leave)) { m_net.stop(); m_screen = screen::net_menu; return; }
-		if (r.what == ui::result::activated && r.id == ui::lb_start) start = true;
-		if (r.what == ui::result::changed && r.id == ui::lb_delay)
-			if (const ui::item *it = m_lobby_scr.find(r.id)) m_cfg.net_delay = std::clamp(int(it->value + 0.5f), 1, 10);
+		else if (r.id == ui::lb_backup)
+		{
+			std::string code, longer;
+			net_code_note(code, &longer);
+			if (!longer.empty()) { SDL_SetClipboardText(longer.c_str()); message("Copied the backup code: paste it into a chat", 4000); }
+		}
+		else if (r.id == ui::lb_start) start = true;
+		else if (r.id == ui::lb_put) m_lobby_pick = -1;
+		else if (r.id == ui::lb_kick) m_lobby_scr.ask("Remove " + m_net.name_of(m_lobby_pick) + "? They cannot come back to this lobby.", ui::lb_kick);
+		else if (r.id == ui::lb_count) m_net.end_vote();
+		else if (r.id == ui::lb_vote)
+		{
+			// the games everybody has
+			u32 mask = games_here();
+			for (int k = 0; k < netplay::PLACES; k++) if (m_net.place(k).on) mask &= m_net.place(k).games;
+			if (!mask) message("There is no game that everybody has the ROMs for", 5000);
+			else m_net.start_vote(mask);
+		}
+		else if (r.id >= ui::lb_vote0 && r.id < ui::lb_vote0 + int(game_list().size())) m_net.vote(r.id - ui::lb_vote0);
+		else if (r.id >= ui::lb_place0 && r.id < ui::lb_place0 + netplay::PLACES)
+		{
+			const int k = r.id - ui::lb_place0;
+			if (host && m_lobby_pick >= 0) { if (k != m_lobby_pick) m_net.move(m_lobby_pick, k); m_lobby_pick = -1; }
+			else if (!m_net.place(k).on) m_net.want_place(k);                  // first come, first served
+			else if (host) m_lobby_pick = k;
+			else if (k != m_net.local_slot()) message(m_net.name_of(k) + " is there. The host can move people", 3000);
+		}
 	}
 
-	if (host && start)
+	if (host && start && m_net.stage() == netplay::phase::lobby)
 	{
+		if (game < 0 || !m_avail[size_t(game)]) { message(game < 0 ? std::string("Choose a game first") : m_why[size_t(game)], 6000); return; }
+		if (!m_net.here()) { message("Nobody is a player: choose P1 to P4 first", 5000); return; }
+		const game_info &g = game_list()[size_t(game)];
 		m_net_game = true;
-		if (!start_game(m_sel)) { m_net_game = false; m_net.stop(); m_screen = screen::net_menu; return; }
-		m_net.host_start(g.id, m_mach->fingerprint(), m_cfg.dips, m_mach->nvram(), m_cfg.net_delay, m_mods.net_description(g.id));
-		message("Online game: " + std::to_string(m_net.players()) + " players", 3000);
-		SDL_Log("online: game started, %d players, delay %d, connection %s", m_net.players(), m_cfg.net_delay, netplay::conn_name(m_net.connection(false)));
+		m_rb_on = false;
+		if (!start_game(game)) { m_net_game = false; m_screen = screen::net_lobby; return; }
+		// the host's Lua mods run on every computer, under both netcodes
+		const netplay::netcode code = m_cfg.net_rollback ? netplay::netcode::rollback : netplay::netcode::lockstep;
+		std::string mods = m_mods.net_description(g.id);
+		if (m_cfg.net_rollback) mods = mod_manager::rollback_description(mods);
+		m_net.host_start(g.id, m_mods.net_fingerprint(m_mach->fingerprint()), m_cfg.dips, m_mach->nvram(), m_cfg.net_delay, mods, code);
+		message("Online game: " + std::to_string(m_net.here()) + " players", 3000);
+		SDL_Log("online: game started, %d players, %d in the lobby, delay %d, %s, connection %s", m_net.here(), m_net.players(), m_cfg.net_delay, netplay::netcode_name(code), netplay::conn_name(m_net.connection(false)));
 		return;
 	}
-	if (!host && m_net.start_received())
+	if (!host && m_net.start_received()) { net_load(); return; }
+
+	ui::update_lobby(m_lobby_scr, lobby_now());
+	ui_show(m_lobby_scr);
+}
+
+// The host has started a game, or one was running when we joined: load it. Whoever cannot stays
+// in the lobby, the others play.
+void app::net_load()
+{
+	int idx = -1;
+	for (size_t i = 0; i < game_list().size(); i++) if (m_net.start_game_id() == game_list()[i].id) idx = int(i);
+	std::string why;
+	if (idx < 0) why = "unknown game: " + m_net.start_game_id();
+	else if (!m_avail[size_t(idx)]) why = std::string("no ROMs for ") + game_list()[size_t(idx)].title;
+	// exactly the host's Lua mods, with its options (roadmap 1.7); this computer's own
+	// settings come back when the game ends
+	if (why.empty()) m_mods.net_apply(game_list()[size_t(idx)].id, m_net.start_mods(), why);
+	if (why.empty())
 	{
-		int idx = -1;
-		for (size_t i = 0; i < game_list().size(); i++) if (m_net.start_game_id() == game_list()[i].id) idx = int(i);
-		std::string why;
-		if (idx < 0) why = "unknown game: " + m_net.start_game_id();
-		else if (!m_avail[size_t(idx)]) why = std::string("you don't have ") + game_list()[size_t(idx)].title;
-		// exactly the host's Lua mods, with its options (roadmap 1.7); this computer's own
-		// settings come back when the game ends
-		if (why.empty()) m_mods.net_apply(game_list()[size_t(idx)].id, m_net.start_mods(), why);
-		if (why.empty())
-		{
-			m_net_game = true;
-			if (!start_game(idx, true)) why = "the game could not be loaded";
-			else if (m_mach->fingerprint() != m_net.start_fingerprint()) why = "your ROMs (or Lua mods) are not the same as the host's";
-		}
-		if (!why.empty())
-		{
-			m_net.client_ready(false, why);
-			m_mods.net_restore();
-			m_net.poll();
-			m_wide.reset();
-			m_wide_possible = false;
-			m_mach.reset();
-			m_net_game = false;
-			m_net.stop(why.c_str());
-			message("Network: " + why, 6000);
-			m_screen = screen::net_menu;
-			return;
-		}
+		m_net_game = true;
+		m_rb_on = false;
+		if (!start_game(idx, true)) why = "the game could not be loaded";
+		else if (m_mods.net_fingerprint(m_mach->fingerprint()) != m_net.start_fingerprint()) why = "the ROMs (or Lua mods) are not the same as the host's";
+	}
+	if (why.empty())
+	{
 		m_mach->set_nvram(m_net.start_nvram());
 		m_mach->set_dips(m_net.start_dips());
 		m_mach->reset();
-		m_net.client_ready(true, "");
+		const std::vector<u8> state = m_net.start_state();
+		if (!state.empty())
+		{
+			// it was running: go on from where it is. A replay needs the start, so there is none
+			u32 saved = 0, now = 0;
+			if (!read_state(state, why, saved, now)) why = "the running game could not be loaded: " + why;
+			else if (saved != now) why = "the running game did not load as it was";
+			m_rec_on = false;
+			SDL_Log("online: came in at frame %u, game state %08x", m_net.start_frame(), now);
+		}
+	}
+	if (!why.empty())
+	{
+		SDL_Log("online: this game cannot be played here: %s", why.c_str());
+		m_net.client_ready(false, why);
+		m_rec_on = false;
+		if (m_mach) { m_to_lobby = true; stop_game(); }
+		else m_mods.net_restore();
+		m_net_game = false;
+		m_screen = screen::net_lobby;
+		message("You wait in the lobby: " + why, 8000);
 		return;
 	}
+	m_net.client_ready(true, "");
+	if (!m_net.seated()) message("Watching. Start: take an open seat", 6000);
+}
 
-	ui::update_lobby(m_lobby_scr, state());
-	ui_show(m_lobby_scr);
+// host: somebody has come in during the game and needs it as it stands
+void app::net_give_state()
+{
+	std::vector<u8> file;
+	std::string err;
+	u32 hash = 0;
+	const u32 f = m_net.frame();
+	bool ok = true;
+	if (m_net.code() == netplay::netcode::rollback)
+	{
+		if (!m_rb_on || m_rb.confirmed() != f) return;     // in a moment
+		ok = m_rb.at_confirmed(m_rb_game, [&] { return pack_state(file, err, hash); });
+	}
+	else ok = pack_state(file, err, hash);
+	if (!ok) { m_net.refuse_state(err.empty() ? "the running game could not be copied" : err); return; }
+	SDL_Log("online: the game at frame %u is sent, game state %08x, %d bytes", f, hash, int(file.size()));
+	m_net.give_state(f, file);
+}
+
+// N9.2: one display frame under rollback. Every input the network has brought goes to the
+// rollback, which corrects what it guessed wrong (loading a state and running the frames
+// again) and runs the next frame with guesses for what has not come yet; this computer's
+// input is sampled `delay` frames ahead, as in lockstep, and sent at once. netplay then
+// counts the frames that are confirmed, with the hash of their final run (desync check).
+bool app::step_rollback(const cabinet_inputs &local)
+{
+	if (m_net.stage() != netplay::phase::running) return false;   // a player waits for the host's first frames
+	const int n = netplay::SEATS, me = m_net.seated() ? m_net.local_slot() : -1, delay = m_net.delay();
+	if (!m_rb_on)
+	{
+		rec_begin();
+		const u32 first = m_net.start_frame();      // not 0: came in while it ran
+		m_rb_game.start(*m_mach, m_mods, first);
+		m_rb.start(n, me, rollback_sync::MAX_PREDICT, first);
+		if (!first) for (int s = 0; s < n; s++) for (int f = 0; f < delay; f++) m_rb.set_input(s, u32(f), 0);
+		m_rb_on = true;
+		m_rb_tick = 0;
+	}
+	m_rb.set_local(me);
+	for (auto &c : m_net.take_seat_changes()) m_rb.forget(c.slot, c.from);
+	{
+		u8 empty = 0;
+		for (int s = 0; s < n; s++) if (m_net.gone(s)) empty |= u8(1u << s);
+		m_rb.set_vacant(empty);
+	}
+	u16 v;
+	for (u32 f = m_rb.confirmed(); f < m_rb.confirmed() + u32(rollback_sync::RING) - 4; f++)
+		for (int s = 0; s < n; s++)
+			if (!m_rb.has_input(s, f) && m_net.slot_input(s, f, v)) m_rb.set_input(s, f, v);
+	// GGPO's time sync: a computer ahead of the others lets a frame pass now and then
+	const int half = int(std::lround(m_net.rtt_ms() / 2.0 * m_mach->refresh_hz() / 1000.0));
+	const bool wait = m_rb.frame_advantage(half) >= 2 && (++m_rb_tick & 1);
+	bool ran = false;
+	const u32 before = m_rb.stats().rollbacks;
+	// (the host: a seat is being taken, and not everybody knows of it yet)
+	if (wait || (me >= 0 && m_net.held(m_rb.head() + u32(delay)))) m_rb.correct(m_rb_game);
+	else
+	{
+		const u32 tf = m_rb.head() + u32(delay);
+		if (me >= 0 && !m_rb.has_input(me, tf))
+		{
+			m_net.set_local_input(tf, local.p[0]);
+			m_rb.set_input(me, tf, net_pack_input(local.p[0]));
+		}
+		ran = m_rb.advance(m_rb_game);
+	}
+	if (m_rb.failed())
+	{
+		SDL_Log("online: rollback stopped: %s", m_rb_game.why().c_str());
+		m_net.stop("a player's game could not be corrected");
+		stop_game();
+		message("The online game had to stop: " + m_rb_game.why(), 6000);
+		return false;
+	}
+	if (m_rb.stats().rollbacks != before) m_join.jump();      // the sound goes on from the corrected game: no click
+	m_rb_game.confirm(m_rb, m_rec_on ? &m_rec : nullptr);     // final frames: recorded (N5.4), the scripts' files written
+	m_net.flush();
+	while (m_net.frame() < m_rb.confirmed() && m_net.can_run())
+	{
+		const u32 f = m_net.frame();
+		if (m_net.merged_input(f) != m_rb.used_inputs(f) && !m_net.desynced())
+			SDL_Log("online: rollback ran frame %u with other inputs than the merged ones", f);
+		m_net.frame_done(m_rb.hash_of(f));
+	}
+	return ran;
+}
+
+// Online: who watches takes an open seat with Start, as at a cabinet. Once the seat is theirs,
+// Start is pressed for them, so that the one press is enough.
+cabinet_inputs app::net_seat_input(cabinet_inputs in)
+{
+	const bool start = in.p[0].start;
+	if (!m_net.seated())
+	{
+		if (start && !m_wish_held)
+		{
+			bool open = false;
+			for (int s = 0; s < netplay::SEATS; s++) open = open || m_net.gone(s);
+			if (open) { m_net.want_place(netplay::ANY_SEAT); message("Taking a seat...", 3000); }
+			else message("All four seats are taken: you are watching", 3000);
+		}
+		m_seat_start = 40;
+	}
+	else if (m_seat_start > 0)
+	{
+		m_seat_start--;
+		in.p[0].start = m_seat_start < 20 && m_seat_start >= 10;
+	}
+	m_wish_held = start;
+	return in;
 }
 
 // One frame of the game, when it is due. menu_open: the pause menu is up, so offline nothing
@@ -3606,11 +3984,20 @@ bool app::step_game(bool menu_open)
 	if (m_net_game)
 	{
 		m_net.poll();
+		for (const std::string &l : m_net.take_notices()) message(l, 5000);
 		if (!m_net.active()) { stop_game(); return false; }
-		if (m_net.can_run())
+		// the host has ended the game (or this computer fell so far behind that it gets it anew)
+		if (m_net.stage() == netplay::phase::lobby || m_net.reload()) { m_to_lobby = true; stop_game(); return false; }
+		if (m_net.wants_state()) net_give_state();
+		if (m_net.code() == netplay::netcode::rollback)
 		{
-			cabinet_inputs local = menu_open ? menu_inputs() : gather_inputs();
-			if (!menu_open) m_mods.apply_presses(local, m_net.local_slot());   // nba.press (1.6), sent like the pad
+			ran = step_rollback(net_seat_input(menu_open ? menu_inputs() : gather_inputs()));
+			if (!m_mach) return false;
+		}
+		else if (m_net.can_run())
+		{
+			cabinet_inputs local = net_seat_input(menu_open ? menu_inputs() : gather_inputs());
+			if (!menu_open && m_net.seated()) m_mods.apply_presses(local, m_net.local_slot());   // nba.press (1.6), sent like the pad
 			cabinet_inputs in = m_net.frame_inputs(local.p[0]);
 			rec_frame(in);                                             // N5.4: the same on every computer
 			m_mods.take_inputs(in);                                    // nba.input / nba.hold (6.F2)
@@ -3621,6 +4008,7 @@ bool app::step_game(bool menu_open)
 			ran = true;
 		}
 	}
+	else if (taking()) { if (!m_paused && !menu_open) ran = take_step(); }
 	else if (m_play.active()) ran = watch_step();                             // N5.4
 	else if (!m_paused && !menu_open)
 	{
@@ -3633,14 +4021,16 @@ bool app::step_game(bool menu_open)
 		m_mods.frame();
 		ran = true;
 	}
-	for (const auto &l : m_mods.take_log()) if (!m_play.seeking()) message(l, 4000);
+	if (ran && m_net_game && m_rec_on)
+		for (int s = 0; s < netplay::SEATS; s++) m_rec.note_name(s, m_net.gone(s) ? "" : m_net.name_of(s));
+	for (const auto &l : m_mods.take_log(!m_cfg.mod_messages)) if (!m_play.seeking()) message(l, 4000);
 	if (ran)
 	{
 		for (int &c : m_coin_pulse) c = std::max(0, c - 1);
 		m_service_pulse = std::max(0, m_service_pulse - 1);
 		m_abuf.clear();
 		m_mach->take_audio(m_abuf);
-		if (m_play.active() && m_watch_quiet) { m_abuf.clear(); m_join.jump(); }   // sound at normal speed only
+		if (watching() && m_watch_quiet) { m_abuf.clear(); m_join.jump(); }   // sound at normal speed only
 		m_join.apply(m_abuf);
 		if (m_audio_ratio != 1.0 && m_abuf.size() > 1)
 		{
@@ -3710,7 +4100,7 @@ bool app::game_frame(int steps, float blend)
 {
 	// Esc, the Guide button, or the held shortcut: the pause menu (U5.1)
 	if (m_menu_back || pause_shortcut()) { open_pause(); return false; }
-	for (watch w : std::vector<watch>(std::exchange(m_watch_cmds, {}))) if (m_play.active() && m_screen == screen::game) do_watch(w);
+	for (watch w : std::vector<watch>(std::exchange(m_watch_cmds, {}))) if (watching() && m_screen == screen::game) do_watch(w);
 	if (m_screen != screen::game) return false;
 	bool ran = false;
 	for (int i = 0; i < steps; i++)
@@ -3736,9 +4126,11 @@ bool app::game_frame(int steps, float blend)
 		}
 	else
 		std::memcpy(cv.px.data(), cur.data(), size_t(w) * h * 4);
-	if (m_shot) save_screenshot(cur.data(), w, h);         // the game picture, without the overlay
+	const bool shot = m_shot;
+	if (shot && !m_scripted) save_screenshot(cur.data(), w, h);   // the game picture, without the overlay
 	draw_mod_overlay(cv, m_mods.draws(), (cv.w - 400) / 2, m_pic_age, m_pic_pan);   // nba.text / rect / line (1.6)
 	draw_overlay(cv);
+	if (shot && m_scripted) save_screenshot(cv.px.data(), cv.w, cv.h);   // a scripted run shows what the player sees
 	present(cv.px.data(), w, h, true);
 	return ran;
 }
@@ -3773,7 +4165,16 @@ void app::read_slots()
 
 bool app::write_state(const std::string &path, std::string &err, u32 &hash)
 {
-	std::vector<u8> mach, scripts, file;
+	std::vector<u8> file;
+	if (!pack_state(file, err, hash)) return false;
+	if (!write_whole_file(path, file)) { err = "could not write " + path; return false; }
+	return true;
+}
+
+// the running game as a state file
+bool app::pack_state(std::vector<u8> &file, std::string &err, u32 &hash)
+{
+	std::vector<u8> mach, scripts;
 	if (!m_mach->save_state_to(mach)) { err = m_mach->state_error(); return false; }
 	if (!m_mods.save_state(scripts, err)) return false;
 	state_file::header h;
@@ -3781,7 +4182,7 @@ bool app::write_state(const std::string &path, std::string &err, u32 &hash)
 	h.game = game_list()[size_t(m_cur_game)].id;
 	h.saved_at = int64_t(std::time(nullptr));
 	h.hash = hash = m_mach->state_hash();
-	if (!state_file::pack(h, mach, scripts, file) || !write_whole_file(path, file)) { err = "could not write " + path; return false; }
+	if (!state_file::pack(h, mach, scripts, file)) { err = "could not pack the state"; return false; }
 	return true;
 }
 
@@ -3800,10 +4201,16 @@ void app::save_slot(int n)
 // into the running game; err is empty when there is no file
 bool app::read_state(const std::string &path, std::string &err, u32 &saved, u32 &now)
 {
-	std::vector<u8> file, mach, scripts, before;
+	std::vector<u8> file;
+	err.clear();
+	return read_whole_file(path, file) && read_state(file, err, saved, now);
+}
+
+bool app::read_state(const std::vector<u8> &file, std::string &err, u32 &saved, u32 &now)
+{
+	std::vector<u8> mach, scripts, before;
 	state_file::header h;
 	err.clear();
-	if (!read_whole_file(path, file)) return false;
 	if (!state_file::unpack(file, h, mach, scripts, err)) return false;
 	if (h.game != game_list()[size_t(m_cur_game)].id) { err = "a state of another game"; return false; }
 	if (h.build != app_version()) { err = "saved by another version (" + h.build + ")"; return false; }
@@ -3863,21 +4270,27 @@ void app::reset_game()
 }
 
 // before each frame, with the inputs it gets (before a mod holds any of them back)
-void app::rec_frame(const cabinet_inputs &in)
+// what the recorded game starts with, noted just before its first frame
+void app::rec_begin()
 {
-	if (!m_rec_on) return;
-	if (m_rec_new)
+	if (m_rec_on && m_rec_new)
 	{
 		m_rec_new = false;
 		m_rec.game = game_list()[size_t(m_cur_game)].id;
 		m_rec.mods = m_mods.net_description(m_rec.game);
 		m_rec.started_at = int64_t(std::time(nullptr));
 		m_rec.online = m_net_game;
-		m_rec.players = u8(m_net_game ? m_net.players() : 1);
-		m_rec.dips = m_net_game && m_net.role() == netplay::mode::client ? m_net.start_dips() : m_cfg.dips;
+		m_rec.players = u8(m_net_game ? m_net.here() : 1);
+		m_rec.dips = m_net_game && m_net.joined() ? m_net.start_dips() : m_cfg.dips;
 		m_rec.nvram = m_mach->nvram();
 		m_rec.fingerprint = m_mach->fingerprint();
 	}
+}
+
+void app::rec_frame(const cabinet_inputs &in)
+{
+	if (!m_rec_on) return;
+	rec_begin();
 	m_rec.record(in, m_rec_reset, *m_mach);
 	m_rec_reset = false;
 }
@@ -3888,6 +4301,7 @@ static std::string utf8_of(const std::filesystem::path &p) { auto u = p.u8string
 void app::rec_save(u32 end_hash)
 {
 	if (!m_rec_on || m_cur_game < 0 || m_rec.count() < 600) return;
+	if (taking() && !take_unlimited()) return;       // a short try is not kept
 	m_rec.end_hash = end_hash;
 	m_rec.build = app_version();
 	m_rec.answers = m_mods.outside().list;
@@ -3955,6 +4369,8 @@ bool app::start_replay(const std::string &path)
 	m_watch_paused = m_watch_quiet = m_watch_drift_said = false;
 	m_watch_speed = 2;
 	m_watch_acc = 0;
+	m_take = take::off;
+	m_take_player = -1;
 	m_watch_cmds.clear();
 	m_watch_hud_until = SDL_GetTicks() + 4000;
 	SDL_SetWindowTitle(m_win, (std::string("NBA JAM Recomp - ") + game_list()[size_t(idx)].title + "   [REPLAY]").c_str());
@@ -4166,11 +4582,74 @@ bool app::watch_step()
 	return ran;
 }
 
-// The replay stops and the player goes on from here, offline. The recording goes on as well:
-// the replay's inputs up to here, then the player's
+// who a person plays at this moment, a bit a controller; the game itself knows (see draw_watch_inputs)
+unsigned app::replay_people()
+{
+	const auto &sy = m_mods.symbols();
+	const auto who = sy.find("PSTATUS"), kit = sy.find("TWOPLAYERS");
+	if (who == sy.end()) return 1;
+	const unsigned seats = m_mach->peek16(who->second) & 15;
+	return kit != sy.end() && m_mach->peek16(kit->second) ? seats >> 1 & 3 : seats;
+}
+
+// Asks which player, how long and the count; the replay waits meanwhile
 void app::take_over()
 {
 	if (m_play.seeking()) { message("Wait until it is there", 1500); return; }
+	std::string why;
+	if (!m_play.hold(why)) { message("Cannot take over: " + why, 5000); return; }
+	if (m_take_player < 0)
+	{
+		const unsigned people = replay_people();
+		m_take_player = 0;
+		for (int i = 3; i >= 0; i--) if (people >> i & 1) m_take_player = i;
+	}
+	m_watch_paused = true;
+	m_take = take::setup;
+	m_watch_scr = ui::make_takeover(take_state());
+	m_screen = screen::pause;
+	m_show_help = false;
+	SDL_ClearQueuedAudio(m_audio);
+}
+
+ui::takeover_state app::take_state()
+{
+	ui::takeover_state st;
+	st.when = m_take == take::setup ? ui::takeover_state::setup : m_take == take::over ? ui::takeover_state::over : ui::takeover_state::paused;
+	st.game = game_list()[size_t(m_cur_game)].title;
+	st.player = std::max(0, m_take_player);
+	st.people = replay_people();
+	st.limit = m_cfg.take_limit;
+	st.count = m_cfg.take_count;
+	st.left = take_unlimited() ? 0 : std::max(1, int(std::ceil(take_left())));
+	return st;
+}
+
+// The replay as it was at the moment it was taken over. leave: and it is watched again, paused
+bool app::take_back(bool leave)
+{
+	std::string why;
+	m_rec_on = false;
+	m_rec = replay();
+	if (!m_play.back_to_held(why)) { SDL_Log("replay: %s", why.c_str()); stop_game(); open_replays(m_watch_path); message("Cannot go back: " + why, 5000); return false; }
+	SDL_ClearQueuedAudio(m_audio);
+	m_join.jump();
+	SDL_Log("replay: back at frame %u, game state %08x", m_play.pos(), m_mach->state_hash());
+	if (leave)
+	{
+		m_take = take::off;
+		m_watch_paused = true;
+		m_watch_acc = 0;
+		m_watch_hud_until = SDL_GetTicks() + 4000;
+		SDL_SetWindowTitle(m_win, (std::string("NBA JAM Recomp - ") + game_list()[size_t(m_cur_game)].title + "   [REPLAY]").c_str());
+	}
+	return true;
+}
+
+// The game goes on from here, offline, with the player's inputs. The recording goes on as well:
+// the replay's inputs up to here, then what is played
+void app::take_begin()
+{
 	m_rec = m_play.up_to_here();
 	mod_outside &o = m_mods.outside();
 	o.list = m_rec.answers;
@@ -4179,14 +4658,138 @@ void app::take_over()
 	m_rec_path.clear();
 	m_rec_on = true;
 	m_rec_new = m_rec_reset = false;
-	SDL_Log("replay: taken over at frame %u, game state %08x", m_play.pos(), m_mach->state_hash());
-	m_play.end();
+	m_take_keep = false;
+	m_take_frames = 0;
+	m_take_t = SDL_GetTicks();
+	m_take = ui::takeover_counts()[size_t(m_cfg.take_count)] ? take::count : take::playing;
+	SDL_Log("replay: taken over at frame %u as P%d, %d s, count %d s, game state %08x", m_play.pos(), m_take_player + 1,
+	        ui::takeover_limits()[size_t(m_cfg.take_limit)], ui::takeover_counts()[size_t(m_cfg.take_count)], m_mach->state_hash());
 	m_test = m_paused = false;
 	for (int &c : m_coin_pulse) c = 0;
 	m_service_pulse = 0;
 	m_join.jump();
 	SDL_SetWindowTitle(m_win, (std::string("NBA JAM Recomp - ") + game_list()[size_t(m_cur_game)].title + "   [Esc: pause menu  F1: help]").c_str());
-	message("You are playing now", 2500);
+	m_screen = screen::game;
+}
+
+// one frame of a taken-over replay: this player's inputs for the seat he took, the recorded
+// ones for the others until the recording ends
+bool app::take_step()
+{
+	const unsigned now = SDL_GetTicks();
+	if (m_take == take::over) return false;
+	if (m_take == take::count)
+	{
+		if (now - m_take_t < unsigned(ui::takeover_counts()[size_t(m_cfg.take_count)]) * 1000u) return false;
+		m_take = take::playing;
+	}
+	if (!take_unlimited() && take_left() <= 0)
+	{
+		SDL_Log("replay: the time is up after %u frames, game state %08x", m_take_frames, m_mach->state_hash());
+		m_take = take::over;
+		m_take_t = now;
+		m_watch_scr = ui::make_takeover(take_state());
+		m_screen = screen::pause;
+		SDL_ClearQueuedAudio(m_audio);
+		return false;
+	}
+	cabinet_inputs mine = gather_inputs(), in{};
+	const u32 f = m_play.pos() + m_take_frames;
+	const size_t me = size_t(m_take_player);
+	auto add = [](cabinet_inputs::player &a, const cabinet_inputs::player &b) { net_unpack_input(u16(net_pack_input(a) | net_pack_input(b)), a); };
+	if (f < m_play.count())
+	{
+		bool reset = false;
+		in = m_play.recording().at(f, reset);
+		cabinet_inputs::player p{};
+		for (int s = 0; s < 4; s++) add(p, mine.p[s]);        // whichever controls he uses
+		mine.p[me] = p;
+	}
+	else if (me) { add(mine.p[me], mine.p[0]); mine.p[0] = {}; }
+	m_mods.apply_presses(mine);
+	if (f < m_play.count()) in.p[me] = mine.p[me]; else in = mine;
+	rec_frame(in);
+	m_mods.take_inputs(in);
+	m_mach->set_inputs(in);
+	m_mach->run_frame();
+	m_mods.frame();
+	m_take_frames++;
+	return true;
+}
+
+// the count in the middle, then who he is and the time left at the bottom
+void app::draw_take(canvas &cv)
+{
+	const ui::ink gold = ui::ink_of(0xffffd040), white = ui::ink_of(0xffffffff);
+	const std::string who = "PLAYER " + std::to_string(m_take_player + 1);
+	auto middle = [&](int y, const std::string &s, ui::face f, const ui::ink &k) { ui::draw_text(cv, (cv.w - ui::text_w(s, f)) / 2, y, s, f, k); };
+	if (m_take == take::count)
+	{
+		const int total = ui::takeover_counts()[size_t(m_cfg.take_count)] * 1000, gone = int(SDL_GetTicks() - m_take_t);
+		cv.blend(cv.w / 2 - 60, cv.h / 2 - 30, 120, 56, 0xff000000, 150);
+		middle(cv.h / 2 - 22, "YOU ARE " + who, ui::face::list, white);
+		middle(cv.h / 2 - 4, std::to_string(std::max(1, (total - gone + 999) / 1000)), ui::face::title, gold);
+		return;
+	}
+	if (m_take != take::playing) return;
+	const bool free = take_unlimited();
+	const std::string s = who + (free ? "" : "   " + ui::clock_text(std::max(0, int(std::ceil(take_left())))));
+	const int w = ui::text_w(s, ui::face::list) + 12;
+	cv.blend((cv.w - w) / 2, cv.h - 16, w, 13, 0xff000000, 150);
+	middle(cv.h - 13, s, ui::face::list, !free && take_left() < 5 ? gold : white);
+}
+
+// before, during and after: see ui::takeover_state
+bool app::take_menu_frame()
+{
+	ui_frame_begin();
+	// the time is up in the middle of a play: buttons still being pressed must not choose
+	const bool deaf = m_take == take::over && SDL_GetTicks() - m_take_t < 800;
+	if (!deaf && m_take != take::over && m_take != take::setup && (m_menu_guide || pause_shortcut())) { m_take_t = SDL_GetTicks(); resume_game(); return false; }
+	ui::event ev;
+	while (ui_next(ev))
+	{
+		if (deaf) continue;
+		const ui::result r = m_watch_scr.handle(ev);
+		const ui::item *it = m_watch_scr.find(r.id);
+		if (r.what == ui::result::back)
+		{
+			if (m_take == take::over) continue;
+			if (m_take == take::setup) m_take = take::off;
+			m_take_t = SDL_GetTicks();
+			resume_game();
+			return false;
+		}
+		if (r.what == ui::result::changed && it)
+		{
+			if (r.id == ui::to_player) m_take_player = std::clamp(it->choice, 0, 3);
+			if (r.id == ui::to_limit) m_cfg.take_limit = std::clamp(it->choice, 0, int(ui::takeover_limits().size()) - 1);
+			if (r.id == ui::to_count) m_cfg.take_count = std::clamp(it->choice, 0, int(ui::takeover_counts().size()) - 1);
+			save_config(m_cfgpath, m_cfg);
+		}
+		if (r.what != ui::result::activated) continue;
+		switch (r.id)
+		{
+			case ui::to_start: take_begin(); return false;
+			case ui::to_resume: m_take_t = SDL_GetTicks(); resume_game(); return false;
+			case ui::to_retry: if (take_back(false)) take_begin(); return false;
+			case ui::to_back:
+				if (m_take == take::setup) m_take = take::off;
+				else if (!take_back(true)) return false;
+				resume_game();
+				return false;
+			case ui::to_keep:
+				m_take_keep = true;
+				m_take = take::playing;
+				resume_game();
+				message("No limit. The menu goes back to the replay", 3000);
+				return false;
+			case ui::to_quit: stop_game(); open_replays(m_watch_path); return false;
+			default: break;
+		}
+	}
+	show_over_game(m_watch_scr);
+	return false;
 }
 
 // The button a player has Shoot, Pass and Turbo on: a recording only has the game's own buttons,
@@ -4267,6 +4870,7 @@ ui::watch_state app::watch_now()
 	st.speed = m_watch_speed;
 	st.volume = m_cfg.volume;
 	st.inputs = m_cfg.replay_inputs;
+	st.names = m_play.recording().names.empty() ? -1 : m_cfg.player_names;
 	st.style = m_cfg.replay_buttons;
 	st.views = watch_views(m_play.recording().game, m_play.recording().mods);
 	return st;
@@ -4287,6 +4891,7 @@ bool app::watch_menu_frame()
 		if (r.what == ui::result::changed && it)
 		{
 			if (r.id == ui::wt_volume) m_cfg.volume = std::clamp(std::round(it->value * 10.0f) / 10.0f, 0.0f, 1.0f);
+			if (r.id == ui::wt_names) { m_cfg.player_names = std::clamp(it->choice, 0, 2); save_config(m_cfgpath, m_cfg); }
 			if (r.id == ui::wt_inputs) { m_cfg.replay_inputs = it->on; save_config(m_cfgpath, m_cfg); }
 			if (r.id == ui::wt_style) { m_cfg.replay_buttons = std::clamp(it->choice, 0, ui::kButtonStyles - 1); save_config(m_cfgpath, m_cfg); }
 			if (r.id >= ui::wt_view0)
@@ -4302,7 +4907,7 @@ bool app::watch_menu_frame()
 		{
 			case ui::wt_resume: if (!m_play.at_end()) m_watch_paused = false; resume_game(); return ran;
 			case ui::wt_restart: watch_seek(0); m_watch_paused = false; resume_game(); return ran;
-			case ui::wt_take_over: take_over(); if (!m_play.active()) { resume_game(); return ran; } break;
+			case ui::wt_take_over: take_over(); if (m_take == take::setup) return ran; break;
 			case ui::wt_export: export_replay(m_watch_path); break;
 			case ui::wt_shot:
 			{
@@ -4311,6 +4916,7 @@ bool app::watch_menu_frame()
 				save_screenshot(g.px.data(), g.w, g.h);
 				break;
 			}
+			case ui::wt_photo: open_photo(); if (m_screen == screen::photo) return ran; break;
 			case ui::wt_quit: stop_game(); open_replays(m_watch_path); return ran;
 			default: break;
 		}
@@ -4541,6 +5147,7 @@ void app::went_background()
 		message("You left the online game when the app was put away", 6000);
 		return;
 	}
+	if (m_screen == screen::photo) close_photo();
 	if (m_screen == screen::game) open_pause();
 	rec_save(m_mach->state_hash());          // in case the system closes the app; written again when the game ends
 	if (m_guest) return;                     // a replay, or a game taken over from one, is not kept
@@ -4638,11 +5245,29 @@ bool app::pause_shortcut()
 	return true;
 }
 
+// online: who is at the table, for the pause menu
+void app::net_pause(ui::pause_state &st)
+{
+	if (!m_net_game) return;
+	st.names = m_cfg.player_names;
+	st.can_kick = m_net.role() == netplay::mode::host;
+	st.watching = !m_net.seated();
+	const auto links = m_net.links();
+	for (int k = 0; k < netplay::PLACES; k++)
+	{
+		if (k < netplay::SEATS && m_net.gone(k)) st.open_seats |= 1 << k;
+		if (!m_net.place(k).on) continue;
+		std::string s = m_net.place(k).host ? "host" : "";
+		for (auto &l : links) if (l.slot == k) s = std::to_string(l.ping) + " ms";
+		st.people.push_back({ k, m_net.name_of(k), s, k == m_net.local_slot() });
+	}
+}
+
 void app::open_pause()
 {
 	if (m_play.active())
 	{
-		m_watch_scr = ui::make_watch(watch_now());
+		m_watch_scr = taking() ? ui::make_takeover(take_state()) : ui::make_watch(watch_now());
 		m_screen = screen::pause;
 		m_show_help = false;
 		SDL_ClearQueuedAudio(m_audio);
@@ -4655,6 +5280,7 @@ void app::open_pause()
 	if (st.states) read_slots();
 	st.slot = m_state_slot;
 	for (int n = 0; n < 3; n++) st.slots[n] = m_slot_info[n];
+	net_pause(st);
 	m_pause_scr = ui::make_pause(st);
 	m_screen = screen::pause;
 	m_show_help = false;
@@ -4671,6 +5297,7 @@ void app::resume_game()
 
 bool app::pause_frame()
 {
+	if (m_take != take::off) return take_menu_frame();
 	if (m_play.active()) return watch_menu_frame();
 	ui_frame_begin();
 	const unsigned now = SDL_GetTicks();
@@ -4689,6 +5316,7 @@ bool app::pause_frame()
 		st.states = m_cfg.save_states && !m_net_game;
 		st.slot = m_state_slot;
 		for (int n = 0; n < 3; n++) st.slots[n] = m_slot_info[n];
+		net_pause(st);
 		return st;
 	};
 	if (m_menu_guide || pause_shortcut()) { resume_game(); return ran; }
@@ -4699,8 +5327,11 @@ bool app::pause_frame()
 		const ui::item *it = m_pause_scr.find(r.id);
 		if (r.what == ui::result::back) { resume_game(); return ran; }
 		if (r.what == ui::result::yes && r.id == ui::ps_quit) { stop_game(); return ran; }
+		if (r.what == ui::result::yes && r.id == ui::ps_lobby) { m_net.end_round(); m_to_lobby = true; stop_game(); return ran; }
+		if (r.what == ui::result::yes && r.id == ui::ps_person0) { m_net.kick(m_kick_place); continue; }
 		if (r.what == ui::result::changed && it)
 		{
+			if (r.id == ui::ps_names) { m_cfg.player_names = std::clamp(it->choice, 0, 2); save_config(m_cfgpath, m_cfg); }
 			if (r.id == ui::ps_volume) m_cfg.volume = std::clamp(std::round(it->value * 10.0f) / 10.0f, 0.0f, 1.0f);
 			if (r.id == ui::ps_test && !m_net_game) { m_test = it->on; message(m_test ? "TEST switch: ON (service menu)" : "TEST switch: OFF", 2000); }
 			if (r.id == ui::ps_slot) m_state_slot = std::clamp(it->choice, 0, 2);
@@ -4717,8 +5348,9 @@ bool app::pause_frame()
 			save_screenshot(g.px.data(), w, h);           // the game picture, without the menu
 			break;
 		}
+		case ui::ps_photo: open_photo(); if (m_screen == screen::photo) return ran; break;
 		case ui::ps_quit:
-			if (m_net_game) m_pause_scr.ask("Leave the online game? It ends for you.", ui::ps_quit);
+			if (m_net_game) m_pause_scr.ask("Leave the lobby? The game ends for you.", ui::ps_quit);
 			else { stop_game(); return ran; }
 			break;
 		case ui::ps_service: if (!m_net_game) m_service_pulse += 8; break;
@@ -4737,7 +5369,15 @@ bool app::pause_frame()
 			m_about_scr.cur_tab = 1;
 			m_about_scr.fix_focus();
 			m_back_to = screen::pause; m_screen = screen::about; return ran;
+		case ui::ps_lobby: m_pause_scr.ask("End the game? Everybody goes back to the lobby.", ui::ps_lobby); break;
 		default:
+			if (r.id >= ui::ps_seat0 && r.id < ui::ps_seat0 + 4) { m_net.want_place(r.id - ui::ps_seat0); resume_game(); return ran; }
+			if (r.id >= ui::ps_person0 && r.id < ui::ps_person0 + netplay::PLACES)
+			{
+				m_kick_place = r.id - ui::ps_person0;
+				m_pause_scr.ask("Remove " + m_net.name_of(m_kick_place) + "? They cannot come back to this lobby.", ui::ps_person0);
+				break;
+			}
 			if (r.id >= ui::ps_coin0 && r.id < ui::ps_coin0 + 4 && (!m_net_game || r.id == ui::ps_coin0)) m_coin_pulse[r.id - ui::ps_coin0] += 8;
 			break;
 		}
@@ -4746,6 +5386,420 @@ bool app::pause_frame()
 	if (m_net_game && m_net.desynced()) m_pause_scr.toast("DESYNC: restart the online game", now, 500);
 	show_over_game(m_pause_scr);
 	return ran;
+}
+
+// ---------------------------------------------------------------- photo mode (W7.2)
+// The picture is drawn by a look ahead: the machine runs a few frames with a view of the whole
+// court watching it, and is then put back to where it was. A replay really moves when it is
+// stepped; an offline game only looks ahead, and goes on from where it was paused.
+void app::open_photo()
+{
+	if (!m_mach || m_net_game || taking()) return;
+	if (m_play.active() && m_play.seeking()) { message("Wait until it is there", 1500); return; }
+	m_photo = photo_state();
+	photo_state &p = m_photo;
+	p.replay = m_play.active();
+	if (!m_mach->save_state_to(p.here)) { message("Photo mode does not work here: " + m_mach->state_error(), 5000); return; }
+	p.here_frame.assign(m_mach->frame(), m_mach->frame() + size_t(m_mach->width()) * m_mach->height());
+	p.here_hash = m_mach->state_hash();
+	p.marks = { p.here };
+	p.look = std::clamp(m_cfg.shader, 0, kNumShaders - 1);
+	if (p.replay) m_watch_paused = true;
+	SDL_ClearQueuedAudio(m_audio);
+	m_screen = screen::photo;
+	m_photo.last = SDL_GetTicks();
+	photo_take();
+	photo_do(ui::pb_reset);
+	SDL_Log("photo mode opened, game state %08x, %s", p.here_hash, p.court ? "the whole court" : "the game's screen");
+}
+
+void app::close_photo()
+{
+	photo_state &p = m_photo;
+	if (!p.replay)
+	{
+		m_mach->load_state(p.here);
+		m_mach->show_frame(p.here_frame);
+	}
+	m_abuf.clear();
+	m_mach->take_audio(m_abuf);
+	m_abuf.clear();
+	SDL_ClearQueuedAudio(m_audio);
+	m_join.jump();
+	m_gl.show_hud(false);
+	m_hud_key.clear();                       // the touch controls are drawn again
+	SDL_Log("photo mode closed, game state %08x%s", m_mach->state_hash(), p.replay ? "" : m_mach->state_hash() == p.here_hash ? ", as before" : ", NOT as before");
+	m_photo = photo_state();
+	m_screen = screen::pause;
+}
+
+void app::photo_take()
+{
+	photo_state &p = m_photo;
+	const int bw = m_mach->width(), bh = m_mach->height();
+	const std::vector<u32> screen_px(m_mach->frame(), m_mach->frame() + size_t(bw) * bh);
+	const int was = p.w;
+	p.stale = false;
+	p.court = false;
+	std::vector<u8> now;
+	const wide_game *wg = m_cur_game >= 0 ? wide_game_for(game_list()[size_t(m_cur_game)].id) : nullptr;
+	wide_symbols ws;
+	if (wg && wide_symbols_of(ws) && m_mach->save_state_to(now))
+	{
+		{
+			wide_view v(*m_mach, ws, wide_view::full_court_columns(*wg), *wg);
+			v.set_clean(!p.score);
+			for (int i = 0; i < 8 && v.frames() < 1; i++) m_mach->run_frame();
+			if (v.frames() >= 1 && v.is_wide() && m_mach->pens())
+			{
+				p.court = true;
+				p.w = v.columns();
+				p.h = wide_view::HEIGHT;
+				p.px.resize(size_t(p.w) * p.h);
+				const u32 *pens = m_mach->pens();
+				for (int y = 0; y < p.h; y++)
+					for (int x = 0; x < p.w; x++) p.px[size_t(y) * p.w + x] = pens[v.picture()[size_t(y) * v.pitch() + x] & 0x7fff] | 0xff000000u;
+			}
+		}
+		m_mach->load_state(now);
+		m_mach->show_frame(screen_px);
+		m_abuf.clear();
+		m_mach->take_audio(m_abuf);
+		m_abuf.clear();
+		if (m_wide) m_wide->attach();
+	}
+	if (!p.court) { p.px = screen_px; p.w = bw; p.h = bh; }
+	p.cam.w = p.w;
+	p.cam.h = p.h;
+	int ww, wh;
+	photo_window(ww, wh);
+	if (was && was != p.w) photo_do(ui::pb_reset);          // from the court to a fixed screen, or back
+	else p.cam.clamp(ww, wh);
+}
+
+// one frame on or back, seen at once
+void app::photo_step(int dir)
+{
+	photo_state &p = m_photo;
+	if (p.replay)
+	{
+		if (m_play.seeking() || (dir < 0 && m_play.pos() == 0)) return;
+		watch_seek(u32(int(m_play.pos()) + dir));
+		p.stale = true;                      // the picture is taken when it is there
+		return;
+	}
+	const int to = std::clamp(p.step + dir, 0, PHOTO_MOST);
+	if (to == p.step) { message(dir < 0 ? "This is where the game was paused" : "No further from here", 1500); return; }
+	// the game's own wide view stays at the moment it goes on from
+	m_mach->watch_pc(0, nullptr);
+	m_mach->observe_dma(nullptr);
+	if (dir < 0)
+	{
+		p.step = to / PHOTO_MARK * PHOTO_MARK;
+		m_mach->load_state(p.marks[size_t(p.step / PHOTO_MARK)]);
+		if (p.step == 0) m_mach->show_frame(p.here_frame);
+	}
+	while (p.step < to)
+	{
+		m_mach->run_frame();                 // with what was pressed when it stopped
+		p.step++;
+		if (p.step % PHOTO_MARK == 0 && p.marks.size() == size_t(p.step / PHOTO_MARK)) p.marks.push_back(m_mach->save_state());
+	}
+	if (m_wide) m_wide->attach();
+	photo_take();
+}
+
+void app::photo_window(int &ww, int &wh) const
+{
+	ww = wh = 0;
+	if (m_gl.ok()) m_gl.drawable_size(ww, wh);
+	else if (m_ren) SDL_GetRendererOutputSize(m_ren, &ww, &wh);
+	ww = std::max(1, ww);
+	wh = std::max(1, wh);
+}
+
+void app::photo_do(int id)
+{
+	photo_state &p = m_photo;
+	int ww, wh;
+	photo_window(ww, wh);
+	switch (id)
+	{
+	case ui::pb_zoom_in: p.cam.zoom(1.25, ww / 2.0, wh / 2.0, ww, wh); break;
+	case ui::pb_zoom_out: p.cam.zoom(0.8, ww / 2.0, wh / 2.0, ww, wh); break;
+	case ui::pb_step_back: photo_step(-1); break;
+	case ui::pb_step_forward: photo_step(1); break;
+	case ui::pb_score:
+		if (!p.court) { message("Only during play", 1500); break; }
+		p.score = !p.score;
+		photo_take();
+		break;
+	case ui::pb_look: p.look = (p.look + 1) % kNumShaders; break;
+	case ui::pb_save: photo_present(ww, wh, true); break;
+	case ui::pb_hide:
+		p.bar = !p.bar;
+		if (!p.bar)
+		{
+			const ui::device d = m_ui_in.last_device();
+			message(d == ui::device::touch ? "Tap to show the controls" : d == ui::device::keyboard || d == ui::device::mouse ? "H shows the controls" : "The same button shows the controls", 2000);
+		}
+		break;
+	case ui::pb_reset:
+	{
+		// what the game's own camera sees, the picture as high as the window
+		p.cam.lines = p.h;
+		p.cam.x = p.w / 2.0;
+		p.cam.y = p.h / 2.0;
+		wide_symbols ws;
+		if (p.court && wide_symbols_of(ws)) p.cam.x += s16(m_mach->peek16(ws.gndx + 16));
+		p.cam.clamp(ww, wh);
+		break;
+	}
+	case ui::pb_back: close_photo(); break;
+	default: break;
+	}
+}
+
+bool app::photo_event(const SDL_Event &e)
+{
+	photo_state &p = m_photo;
+	int ww, wh, lw = 1, lh = 1;
+	photo_window(ww, wh);
+	if (m_win) SDL_GetWindowSize(m_win, &lw, &lh);
+	const double sx = double(ww) / std::max(1, lw), sy = double(wh) / std::max(1, lh);     // high-DPI windows
+	auto spot = [&](double x, double y) {
+		if (!p.bar) return int(ui::pb_none);
+		const float cx = float(x * p.bar_cv.w / ww), cy = float(y * p.bar_cv.h / wh);
+		for (const ui::bar_spot &s : p.spots) if (s.id != ui::pb_none && s.r.has(cx, cy)) return s.id;
+		return cy >= float(p.bar_cv.h - ui::kPhotoBarH) ? -1 : int(ui::pb_none);
+	};
+	switch (e.type)
+	{
+	case SDL_KEYDOWN:
+	{
+		const SDL_Keycode k = e.key.keysym.sym;
+		const bool alt = (e.key.keysym.mod & (KMOD_ALT | KMOD_GUI)) != 0;
+		if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_F11 || (k == SDLK_RETURN && alt) || (k == SDLK_f && alt)) return false;
+		m_ui_in.saw(ui::device::keyboard);
+		if (k == SDLK_COMMA) photo_do(ui::pb_step_back);           // held down: it goes on
+		else if (k == SDLK_PERIOD) photo_do(ui::pb_step_forward);
+		else if (k == SDLK_MINUS || k == SDLK_KP_MINUS) photo_do(ui::pb_zoom_out);
+		else if (k == SDLK_EQUALS || k == SDLK_PLUS || k == SDLK_KP_PLUS) photo_do(ui::pb_zoom_in);
+		else if (e.key.repeat) return true;
+		else if (k == SDLK_n) photo_do(ui::pb_score);
+		else if (k == SDLK_l || k == SDLK_F4) photo_do(ui::pb_look);
+		else if (k == SDLK_r) photo_do(ui::pb_reset);
+		else if (k == SDLK_h) photo_do(ui::pb_hide);
+		else if (k == SDLK_SPACE || k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_F12 || k == SDLK_PRINTSCREEN) photo_do(ui::pb_save);
+		return true;                                               // nothing else acts on the game here
+	}
+	case SDL_CONTROLLERBUTTONDOWN:
+		m_ui_in.saw(ui::pad_family(SDL_GameControllerFromInstanceID(e.cbutton.which)));
+		switch (e.cbutton.button)
+		{
+		case SDL_CONTROLLER_BUTTON_B: case SDL_CONTROLLER_BUTTON_GUIDE: return false;     // back
+		case SDL_CONTROLLER_BUTTON_A: photo_do(ui::pb_save); break;
+		case SDL_CONTROLLER_BUTTON_X: photo_do(ui::pb_look); break;
+		case SDL_CONTROLLER_BUTTON_Y: photo_do(ui::pb_score); break;
+		case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: photo_do(ui::pb_step_back); break;
+		case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: photo_do(ui::pb_step_forward); break;
+		case SDL_CONTROLLER_BUTTON_RIGHTSTICK: photo_do(ui::pb_reset); break;
+		case SDL_CONTROLLER_BUTTON_BACK: photo_do(ui::pb_hide); break;
+		default: break;
+		}
+		return true;
+	case SDL_MOUSEBUTTONDOWN:
+	{
+		if (e.button.which == SDL_TOUCH_MOUSEID) return true;
+		m_ui_in.saw(ui::device::mouse);
+		if (e.button.button != SDL_BUTTON_LEFT) return true;
+		const int s = spot(e.button.x * sx, e.button.y * sy);
+		if (s == ui::pb_none) p.drag = true;
+		else if (s > 0) photo_do(s);
+		return true;
+	}
+	case SDL_MOUSEBUTTONUP: p.drag = false; return true;
+	case SDL_MOUSEMOTION:
+		if (e.motion.which != SDL_TOUCH_MOUSEID && p.drag) p.cam.move(-e.motion.xrel * sx, -e.motion.yrel * sy, ww, wh);
+		return true;
+	case SDL_MOUSEWHEEL:
+	{
+		int mx = 0, my = 0;
+		SDL_GetMouseState(&mx, &my);
+		const double n = e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e.wheel.y : e.wheel.y;
+		p.cam.zoom(std::pow(1.15, n), mx * sx, my * sy, ww, wh);
+		return true;
+	}
+	case SDL_FINGERDOWN:
+	case SDL_FINGERMOTION:
+	case SDL_FINGERUP:
+	{
+		if (SDL_GetTouchDeviceType(e.tfinger.touchId) != SDL_TOUCH_DEVICE_DIRECT) return true;
+		const float x = e.tfinger.x * float(ww), y = e.tfinger.y * float(wh);
+		auto &f = p.fingers;
+		auto it = std::find_if(f.begin(), f.end(), [&](const photo_state::finger &i) { return i.id == (long long)e.tfinger.fingerId; });
+		if (e.type == SDL_FINGERUP) { if (it != f.end()) f.erase(it); return true; }
+		if (e.type == SDL_FINGERDOWN)
+		{
+			m_ui_in.saw(ui::device::touch);
+			if (!p.bar) { p.bar = true; return true; }
+			const int s = spot(x, y);
+			if (s == ui::pb_none) f.push_back({ (long long)e.tfinger.fingerId, x, y });
+			else if (s > 0) photo_do(s);
+			return true;
+		}
+		if (it == f.end()) return true;
+		if (f.size() == 1) p.cam.move(it->x - x, it->y - y, ww, wh);
+		else
+		{
+			// two fingers: nearer as they go apart, and the picture goes along with their middle
+			const photo_state::finger &o = &f[0] == &*it ? f[1] : f[0];
+			const double before = std::hypot(it->x - o.x, it->y - o.y), after = std::hypot(x - o.x, y - o.y);
+			const double mx = (x + o.x) / 2.0, my = (y + o.y) / 2.0;
+			p.cam.move((it->x - x) / 2.0, (it->y - y) / 2.0, ww, wh);
+			if (before > 1 && after > 1) p.cam.zoom(after / before, mx, my, ww, wh);
+		}
+		it->x = x;
+		it->y = y;
+		return true;
+	}
+	default: return false;
+	}
+}
+
+// 1:05.32: the 32nd frame of that second
+static std::string replay_moment(u32 frame, double hz)
+{
+	const int second = int(frame / hz), in = int(frame - std::ceil(second * hz)) + 1;
+	return ui::clock_text(second) + (in < 10 ? ".0" : ".") + std::to_string(in);
+}
+
+// the bar and the message, drawn again only when they change
+void app::photo_bar_draw(int ww, int wh)
+{
+	photo_state &p = m_photo;
+	const unsigned now = SDL_GetTicks();
+	const std::string note = !m_message.empty() && now < m_message_until ? m_message : "";
+	const ui::device d = m_ui_in.last_device();
+	ui::photo_bar b;
+	b.look = shader_name(p.look);
+	b.look = b.look.substr(0, b.look.find(" ("));
+	b.moment = p.replay ? replay_moment(m_play.pos(), m_mach->refresh_hz())
+	         : p.step ? "+" + std::to_string(p.step) + (p.step == 1 ? " frame" : " frames") : "This moment";
+	const std::string key = std::to_string(ww) + "x" + std::to_string(wh) + "|" + std::to_string(int(d)) + (p.bar ? "B" : "") + "|" + b.look + "|" + b.moment + "|" + note;
+	if (key == p.bar_key) return;
+	p.bar_key = key;
+	p.bar_scale = std::max(1, std::min(ww / 400, wh / 270));
+	const int f = p.bar_scale;
+	p.bar_cv = canvas((ww + f - 1) / f, (wh + f - 1) / f);
+	std::fill(p.bar_cv.px.begin(), p.bar_cv.px.end(), 0u);
+	p.spots.clear();
+	if (p.bar) p.spots = ui::draw_photo_bar(p.bar_cv, b, d);
+	if (!note.empty())
+	{
+		const int h = 15, y = p.bar_cv.h - (p.bar ? ui::kPhotoBarH : 0) - h - 4;
+		const std::string t = note.substr(0, size_t(std::max(10, p.bar_cv.w / 8 - 2)));
+		p.bar_cv.fill(4, y, int(t.size()) * 8 + 8, h, 0xc0000000);
+		p.bar_cv.text(8, y + 4, t, 0xffffffff);
+	}
+	if (!m_gl.ok()) return;
+	std::vector<uint8_t> rgba(size_t(ww) * wh * 4);
+	for (int y = 0; y < wh; y++)
+		for (int x = 0; x < ww; x++)
+		{
+			const u32 c = p.bar_cv.px[size_t(y / f) * p.bar_cv.w + size_t(x / f)];
+			uint8_t *o = &rgba[(size_t(y) * ww + x) * 4];
+			o[0] = uint8_t(c >> 16); o[1] = uint8_t(c >> 8); o[2] = uint8_t(c); o[3] = uint8_t(c >> 24);
+		}
+	m_gl.set_hud(rgba.data(), ww, wh);
+}
+
+// save: what is in the window, without the bar, goes to a file as large as the window
+void app::photo_present(int ww, int wh, bool save)
+{
+	photo_state &p = m_photo;
+	const photo_cam::part c = p.cam.crop(ww, wh);
+	std::vector<u32> px(size_t(c.w) * c.h);
+	for (int y = 0; y < c.h; y++) std::copy_n(&p.px[size_t(c.y + y) * p.w + c.x], c.w, &px[size_t(y) * c.w]);
+	const int sides = m_cfg.side_fill == 1 ? 1 : 0;
+	if (m_gl.ok())
+	{
+		m_gl.show_hud(!save);
+		m_gl.present(px.data(), c.w, c.h, p.look, c.to, m_cfg.scan_strength, !save, sides);
+		if (!save) return;
+		std::vector<uint8_t> rgb;
+		int w = 0, h = 0;
+		if (!m_gl.capture(rgb, w, h)) { message("Could not create the picture", 3000); return; }
+		std::vector<u32> out(size_t(w) * h);
+		for (size_t i = 0; i < out.size(); i++) out[i] = 0xff000000u | u32(rgb[i * 3]) << 16 | u32(rgb[i * 3 + 1]) << 8 | rgb[i * 3 + 2];
+		save_screenshot(out.data(), w, h);
+		return;
+	}
+	if (!m_ren) return;
+	if (save)
+	{
+		// no OpenGL: each point of the window is the game's pixel under it
+		std::vector<u32> out(size_t(ww) * wh, 0xff000000u);
+		for (int y = std::max(0, c.to.y); y < std::min(wh, c.to.y + c.to.h); y++)
+			for (int x = std::max(0, c.to.x); x < std::min(ww, c.to.x + c.to.w); x++)
+				out[size_t(y) * ww + x] = px[size_t(s64(y - c.to.y) * c.h / c.to.h) * c.w + size_t(s64(x - c.to.x) * c.w / c.to.w)];
+		save_screenshot(out.data(), ww, wh);
+		return;
+	}
+	SDL_SetRenderDrawColor(m_ren, 0, 0, 0, 255);
+	SDL_RenderClear(m_ren);
+	auto draw = [&](const std::vector<u32> &from, int w, int h, const SDL_Rect &to, bool over) {
+		SDL_Texture *t = SDL_CreateTexture(m_ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, w, h);
+		if (!t) return;
+		SDL_UpdateTexture(t, nullptr, from.data(), w * 4);
+		SDL_SetTextureBlendMode(t, over ? SDL_BLENDMODE_BLEND : SDL_BLENDMODE_NONE);
+		SDL_RenderCopy(m_ren, t, nullptr, &to);
+		SDL_DestroyTexture(t);
+	};
+	draw(px, c.w, c.h, SDL_Rect{ c.to.x, c.to.y, c.to.w, c.to.h }, false);
+	draw(p.bar_cv.px, p.bar_cv.w, p.bar_cv.h, SDL_Rect{ 0, 0, p.bar_cv.w * p.bar_scale, p.bar_cv.h * p.bar_scale }, true);
+	SDL_RenderPresent(m_ren);
+}
+
+void app::photo_frame()
+{
+	photo_state &p = m_photo;
+	ui_frame_begin();
+	ui::event ev;
+	while (m_ui_in.next(ev)) {}                                    // photo_event has done what they mean
+	if (m_menu_back || m_menu_guide) { close_photo(); return; }
+	if (p.replay && p.stale)
+	{
+		if (m_play.seeking()) watch_step();
+		if (!m_play.seeking()) photo_take();
+	}
+	int ww, wh;
+	photo_window(ww, wh);
+	const unsigned now = SDL_GetTicks();
+	const double dt = std::min(0.1, (now - p.last) / 1000.0);
+	p.last = now;
+	double mx = 0, my = 0, nearer = 0;
+	if (!m_scripted)
+	{
+		const Uint8 *k = SDL_GetKeyboardState(nullptr);
+		mx += (k[SDL_SCANCODE_RIGHT] || k[SDL_SCANCODE_D]) - (k[SDL_SCANCODE_LEFT] || k[SDL_SCANCODE_A]);
+		my += (k[SDL_SCANCODE_DOWN] || k[SDL_SCANCODE_S]) - (k[SDL_SCANCODE_UP] || k[SDL_SCANCODE_W]);
+	}
+	for (SDL_GameController *c : m_pads)
+	{
+		auto stick = [&](SDL_GameControllerAxis a) { const double v = SDL_GameControllerGetAxis(c, a) / 32767.0; return std::abs(v) < 0.2 ? 0.0 : v; };
+		mx += stick(SDL_CONTROLLER_AXIS_LEFTX) + SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_DPAD_RIGHT) - SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_DPAD_LEFT);
+		my += stick(SDL_CONTROLLER_AXIS_LEFTY) + SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_DPAD_DOWN) - SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_DPAD_UP);
+		nearer += stick(SDL_CONTROLLER_AXIS_TRIGGERRIGHT) - stick(SDL_CONTROLLER_AXIS_TRIGGERLEFT);
+	}
+	// a window's height a second, whatever the zoom
+	if (mx || my) p.cam.move(std::clamp(mx, -1.0, 1.0) * dt * wh, std::clamp(my, -1.0, 1.0) * dt * wh, ww, wh);
+	if (nearer) p.cam.zoom(std::exp(std::clamp(nearer, -1.0, 1.0) * dt * 1.2), ww / 2.0, wh / 2.0, ww, wh);
+	p.cam.clamp(ww, wh);                                           // the window may have changed
+	if (m_shot) { m_shot = false; photo_present(ww, wh, true); }
+	photo_bar_draw(ww, wh);
+	photo_present(ww, wh, false);
+	SDL_Delay(8);
 }
 
 // a menu drawn over the game picture, darkened
@@ -4873,13 +5927,15 @@ void app::choose_data_folder()
 			if (write_whole_file(probe, {})) { remove(probe.c_str()); m_paths = old; m_paths.portable = true; }
 		}
 	}
-	seed_data_dir(m_paths);
+	std::vector<std::string> seeded;
+	seed_data_dir(m_paths, &seeded);
 	m_base = m_paths.data_dir;
 	install_crash_dumps(m_base);
 	// NBAJAM_CRASH_TEST=1: crash here on purpose, to check that a dump is written
 	if (const char *ct = getenv("NBAJAM_CRASH_TEST")) if (*ct == '1') *(volatile int *)nullptr = 1;
 	applog::open(m_base);
 	SDL_Log("data folder: %s%s", m_base.c_str(), m_paths.portable ? " (portable)" : "");
+	for (const auto &l : seeded) SDL_Log("%s", l.c_str());
 #ifdef __ANDROID__
 	{
 		// online needs the INTERNET permission: a socket that cannot be made shows here (R7.1)
@@ -5116,6 +6172,7 @@ int app::run()
 			case screen::mod_detail: m_screen = screen::mods; continue;
 			case screen::controls: controls_frame(); next = clock::now(); continue;
 			case screen::touch_arrange: touch_arrange_frame(); next = clock::now(); continue;
+			case screen::photo: photo_frame(); next = clock::now(); continue;
 			case screen::game: case screen::pause: break;
 		}
 		check_power_save();

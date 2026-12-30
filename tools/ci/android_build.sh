@@ -11,7 +11,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 root=$PWD; sdl=$(realpath "$1"); out=$2
-ver=$(git describe --tags --match 'v*' --always --dirty 2>/dev/null | sed -e 's/^v//' -e '/\./!s/^/dev-/' | grep . || echo dev)
+ver=$(sh tools/ci/version.sh)
 commit=$(git rev-parse --short HEAD 2>/dev/null || echo unknown)
 date=$(date -u +%Y-%m-%d)
 ndk_ver=$(sed -n 's/^Pkg.Revision *= *//p' "$ANDROID_NDK_HOME/source.properties")

@@ -19,7 +19,7 @@ by Pocket_lucho, made with Claude (Anthropic).
   draft, box-score export and more
 * Replays: every game is recorded; rewind, slow motion, play on from any moment, and export or
   import the small files
-* Save states, a pause menu, screenshots
+* Save states, a pause menu, screenshots, a photo mode that sees the whole court
 
 ## Games
 
@@ -73,15 +73,17 @@ Insert a coin and press Start: `5` then `1` on the keyboard, Back then Start on 
 | Controller | stick or d-pad | A | B | X | Start | Back |
 | Keyboard | arrow keys | Z | X | C | 1 | 5 |
 
-Useful keys: F4 look, F5 scaling, F7 shape (Original 4:3, Widescreen, Stretch), F8 sides,
+Useful keys: F4 look, F5 scaling, F7 shape (Original 4:3, Widescreen, Full court, Stretch), F8 sides,
 F11 fullscreen, F12 screenshot. Players 2 to 4, rebinding and every shortcut are in
 [Controls](docs/GUIDE.md#controls).
 
 ## Online
 
-1. Highlight a game and choose **Online game**.
-2. One player chooses **Host a game** and sends the code shown in the lobby.
-3. The others choose **Join a game** and type the code.
+1. Choose **Online game**.
+2. One player chooses **Create a lobby** and sends the code shown there.
+3. The others choose **Join a lobby** and type the code, before or during a game.
+4. Everybody picks a place in the lobby (P1 to P4, or watching). The host picks a game, or
+   lets everybody vote, and starts it; afterwards everybody is back in the lobby.
 
 Everyone needs the same ROMs, mods and program version. If players can't connect, see
 [Online](docs/GUIDE.md#online).

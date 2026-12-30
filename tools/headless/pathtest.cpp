@@ -53,6 +53,8 @@ int main()
 		auto hex = [](uint64_t h) { char b[17]; snprintf(b, sizeof b, "%016llx", (unsigned long long)h); return std::string(b); };
 		put(user / "mods" / "panel_info.lua", "shipped v1\r\n");
 		put(user / "mods" / "lib" / "jam.lua", "lib v1");
+		put(user / "mods" / "sym" / "game.lua", "symbols v1");
+		put(exe / "mods" / "sym" / "game.lua", "symbols v2");
 		put(root / "v1.lua", "shipped v1\n");          // the same text with Unix line ends: the same hash
 		put(root / "lib_v1.lua", "lib v1");
 		put(exe / "mods" / "panel_info.lua", "shipped v2");
@@ -60,12 +62,49 @@ int main()
 		put(exe / "mods" / "shipped_history.lst", "# history\npanel_info.lua " + hex(shipped_hash((root / "v1.lua").string())) +
 		                                          "\nlib/jam.lua " + hex(shipped_hash((root / "lib_v1.lua").string())) + "\n");
 		CHECK(shipped_hash((user / "mods" / "panel_info.lua").string()) == shipped_hash((root / "v1.lua").string()), "the hash leaves carriage returns out");
-		seed_data_dir(p);
+		std::vector<std::string> seeded;
+		seed_data_dir(p, &seeded);
+		for (const auto &l : seeded) printf("      log: %s\n", l.c_str());
+		CHECK(seeded.size() == 2, "each updated script is logged");
+		CHECK(get(user / "mods" / "sym" / "game.lua") == "symbols v2", "a symbol table is always the shipped one");
+		CHECK(!fs::exists(user / "mods" / "panel_info.lua.new"), "no temporary file is left behind");
 		CHECK(get(user / "mods" / "panel_info.lua") == "shipped v2", "an earlier shipped version nobody edited is updated");
 		CHECK(get(user / "mods" / "lib" / "jam.lua") == "lib v2", "the same for a library in lib/");
 		CHECK(get(user / "mods" / "quarter_length.lua") == "edited by the user", "an edited script still stays");
 		CHECK(!fs::exists(user / "mods" / "shipped_history.lst"), "the history list itself is not copied");
-		fs::remove(exe / "mods" / "panel_info.lua"); fs::remove_all(exe / "mods" / "lib"); fs::remove(exe / "mods" / "shipped_history.lst");
+		// a new version that cannot be put in place is logged and the old file stays
+		{
+			put(user / "mods" / "panel_info.lua", "shipped v1\n");
+			fs::create_directories(user / "mods" / "panel_info.lua.new" / "in the way");
+			seeded.clear();
+			seed_data_dir(p, &seeded);
+			CHECK(seeded.size() == 1 && seeded[0].find("could not be updated") != std::string::npos && get(user / "mods" / "panel_info.lua") == "shipped v1\n", "a failed update is logged and leaves the old script");
+			fs::remove_all(user / "mods" / "panel_info.lua.new");
+		}
+		// a user folder with letters outside ASCII (a Windows user name), as SDL gives it: in UTF-8
+		{
+			fs::path other = root / fs::path(u8"usu\u00e1rio \u65e5\u672c");
+			put(other / "mods" / "panel_info.lua", "shipped v1\n");
+			auto u = other.u8string();
+			seed_data_dir(resolve_paths(exe.string(), std::string(u.begin(), u.end()), nullptr));
+			CHECK(get(other / "mods" / "panel_info.lua") == "shipped v2", "updated in a folder with letters outside ASCII too");
+		}
+		// a script that is no longer shipped goes away unless it was edited, also in a portable copy
+		put(root / "v1.lua", "-- old shootaround\n");
+		put(exe / "mods" / "shipped_history.lst", "shootaround.lua " + hex(shipped_hash((root / "v1.lua").string())) + "\n");
+		put(user / "mods" / "shootaround.lua", "-- old shootaround\r\n");
+		seed_data_dir(p);
+		CHECK(!fs::exists(user / "mods" / "shootaround.lua"), "an unedited retired script is removed");
+		put(user / "mods" / "shootaround.lua", "-- my shootaround\n");
+		seed_data_dir(p);
+		CHECK(fs::exists(user / "mods" / "shootaround.lua"), "an edited retired script stays");
+		fs::remove(user / "mods" / "shootaround.lua");
+		app_paths port = p;
+		port.portable = true; port.data_dir = port.exe_dir;
+		put(exe / "mods" / "shootaround.lua", "-- old shootaround\n");
+		seed_data_dir(port);
+		CHECK(!fs::exists(exe / "mods" / "shootaround.lua"), "an unedited retired script is removed from a portable copy");
+		fs::remove(exe / "mods" / "panel_info.lua"); fs::remove_all(exe / "mods" / "lib"); fs::remove_all(exe / "mods" / "sym"); fs::remove(exe / "mods" / "shipped_history.lst");
 	}
 	fs::remove_all(user);
 

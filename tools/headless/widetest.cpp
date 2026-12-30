@@ -86,7 +86,9 @@ int main(int argc, char **argv)
 	if (argc < 4) { fprintf(stderr, "usage: widetest <base> <sym_dir> <frames> [games...]\n"); return 2; }
 	std::string base = argv[1], symdir = argv[2];
 	int frames = atoi(argv[3]);
-	int cols = getenv("WIDETEST_COLS") ? atoi(getenv("WIDETEST_COLS")) : 533;
+	// WIDETEST_COLS=full: the whole court, as wide as each game needs
+	bool const full = getenv("WIDETEST_COLS") && !strcmp(getenv("WIDETEST_COLS"), "full");
+	int cols = getenv("WIDETEST_COLS") && !full ? atoi(getenv("WIDETEST_COLS")) : 533;
 	std::vector<std::string> want(argv + 4, argv + argc);
 	game_catalog cat(base);
 	int pass = 0, fail = 0;
@@ -132,6 +134,7 @@ int main(int argc, char **argv)
 		std::unique_ptr<wide_view> view;
 		// the games wide_game_for knows: T.E. (W3.2), Hangtime and Maximum Hangtime (W4.2)
 		const wide_game *wg = wide_game_for(g.id);
+		if (wg && full) cols = wide_view::full_court_columns(*wg);
 		if (wg && ws.complete()) view = std::make_unique<wide_view>(*c, ws, cols, *wg);
 		long own_total = 0, play = 0, play_full = 0, play_same_cam = 0, same400 = 0, ref_frames = 0;
 		// the wide view at the game camera's furthest left and right (the court's ends, W5.1)
@@ -141,6 +144,9 @@ int main(int argc, char **argv)
 		int ref_page = 0, ref_done_page = 0;
 		u32 const dpage = symbol(sym, "dpage");
 		int view_bad = -1;
+		long camera_moved = 0;         // full court: frames in play whose camera was not at mid-court
+		bool const photo = getenv("WIDETEST_PHOTO") != nullptr;
+		long photos = 0, photo_wide = 0, photo_bad = 0;
 		long to_wide = 0, to_fixed = 0;
 		bool was_wide = false;
 		std::string switches;
@@ -171,6 +177,38 @@ int main(int argc, char **argv)
 			if (shot(f)) { std::fill(narrow.begin(), narrow.end(), 0); std::fill(wide.begin(), wide.end(), 0); }
 			a->set_inputs(inputs_for(f)); a->run_frame();
 			b->set_inputs(inputs_for(f)); b->run_frame();
+			// WIDETEST_PHOTO=1: machine c is photographed now and then as photo mode does it (W7.2): a
+			// look ahead with a clean view of the whole court, and back. Nothing may differ after it
+			if (photo && view && f > 1200 && f % 97 == 0)
+			{
+				std::vector<u8> now;
+				std::vector<u32> const px(c->frame(), c->frame() + size_t(c->width()) * c->height());
+				u32 const before = c->state_hash();
+				bool ok = c->save_state_to(now);
+				{
+					wide_view v(*c, ws, wide_view::full_court_columns(*wg), *wg);
+					v.set_clean(true);
+					for (int i = 0; i < 8 && v.frames() < 1; i++) c->run_frame();
+					ok = ok && v.frames() >= 1;
+					if (ok && v.is_wide()) photo_wide++;
+					if (ok && v.is_wide() && getenv("WIDETEST_PNG") && photo_wide % 5 == 1)
+					{
+						const u32 *pens = c->pens();
+						std::vector<u32> p(size_t(v.columns()) * wide_view::HEIGHT);
+						for (int y = 0; y < wide_view::HEIGHT; y++)
+							for (int x = 0; x < v.columns(); x++) p[size_t(y) * v.columns() + x] = pens[v.picture()[size_t(y) * v.pitch() + x] & 0x7fff];
+						write_png(std::string(getenv("WIDETEST_PNG")) + "/" + g.id + "_photo_" + std::to_string(f) + ".png", v.columns(), wide_view::HEIGHT, p);
+					}
+				}
+				ok = c->load_state(now) && ok;
+				c->show_frame(px);
+				std::vector<float> dropped;
+				c->take_audio(dropped);
+				view->attach();
+				ok = ok && c->state_hash() == before && std::equal(px.begin(), px.end(), c->frame());
+				photos++;
+				if (!ok) photo_bad++;
+			}
 			c->set_inputs(inputs_for(f)); c->run_frame();
 			u32 const ha = frame_hash(*a);
 			if (first_bad < 0 && ha != frame_hash(*b)) first_bad = f;
@@ -206,6 +244,7 @@ int main(int argc, char **argv)
 				}
 				if (!empty) play_full++;
 				if (view->render_centre() == view->game_centre()) play_same_cam++;
+				if (full && (!view->full_court() || view->render_centre() != 0)) camera_moved++;
 				// at 400 columns, wherever the wide camera is the game's, the view must hold exactly what the
 				// game drew in the same display pass (machine b draws the game's own commands of each pass)
 				if (cols == 400 && view->render_centre() == view->game_centre() && view->frames() == ref_frames)
@@ -265,7 +304,8 @@ int main(int argc, char **argv)
 			write_png(stem + "_right_end.png", view->columns(), wide_view::HEIGHT, hi_pic);
 			printf("     %s camera from %d (frame %d) to %d (frame %d) from mid-court\n", g.id, cam_lo, lo_frame, cam_hi, hi_frame);
 		}
-		bool ok = first_bad < 0 && pix_bad_frames == 0 && dmas > 0 && (!display || watched > 0) && view_bad < 0 && play_full == play && (cols != 400 || same400 == play_same_cam);
+		bool ok = first_bad < 0 && pix_bad_frames == 0 && dmas > 0 && (!display || watched > 0) && view_bad < 0 && play_full == play && !camera_moved && (!full || play > 0) && !photo_bad && (!photo || !view || photo_wide > 0) && (cols != 400 || same400 == play_same_cam);
+		if (photo) printf("     %s photos: %ld taken, %ld of the court, %ld did not put the game back\n", g.id, photos, photo_wide, photo_bad);
 		if (view)
 			printf("     %s switches: %ld to the wide view, %ld back to 4:3 (%s)\n", g.id, to_wide, to_fixed, switches.c_str());
 		if (view)

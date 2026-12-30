@@ -124,7 +124,7 @@ bool make_portable(const app_paths &p)
 // 64-bit FNV-1a of a file with carriage returns left out (tools/shipped_history.py); 0 if unreadable
 uint64_t shipped_hash(const std::string &path)
 {
-	std::ifstream f(path, std::ios::binary);
+	std::ifstream f(P(path), std::ios::binary);
 	if (!f) return 0;
 	uint64_t h = 0xcbf29ce484222325ull;
 	char buf[4096];
@@ -163,8 +163,39 @@ static std::string hex16(uint64_t h)
 	return b;
 }
 
-void seed_data_dir(const app_paths &p)
+// Scripts that later versions no longer ship. One that nobody edited (its hash is on the list) is
+// removed, also from a portable copy that was updated by unpacking over it; an edited one stays.
+static void remove_retired_scripts(const app_paths &p)
 {
+	static const char *const kRetired[] = { "shootaround.lua" };   // part of practice.lua
+	std::error_code ec;
+	const fs::path shipped = P(p.exe_dir) / "mods", mods = P(p.data_dir) / "mods";
+	std::set<std::string> history;
+	for (const char *n : kRetired)
+	{
+		if (!fs::is_regular_file(mods / n, ec)) continue;
+		if (history.empty()) history = shipped_history(shipped);
+		if (history.count(std::string(n) + " " + hex16(shipped_hash(S(mods / n))))) fs::remove(mods / n, ec);
+	}
+}
+
+// src in place of the file dst. Not fs::copy_file with overwrite_existing: MinGW's C++ library
+// refuses that on Windows ("File exists"). A copy beside dst takes its name once it is complete,
+// so dst is never left half written.
+static bool replace_file(const fs::path &src, const fs::path &dst, std::error_code &ec)
+{
+	fs::path tmp = dst;
+	tmp += ".new";
+	std::error_code ignore;
+	fs::remove(tmp, ignore);
+	if (fs::copy_file(src, tmp, ec)) fs::rename(tmp, dst, ec);
+	if (ec) fs::remove(tmp, ignore);
+	return !ec;
+}
+
+void seed_data_dir(const app_paths &p, std::vector<std::string> *log)
+{
+	remove_retired_scripts(p);
 	if (p.portable) return;
 	std::error_code ec;
 	fs::path from = P(p.exe_dir), to = P(p.data_dir);
@@ -176,11 +207,17 @@ void seed_data_dir(const app_paths &p)
 	// version (on mods/shipped_history.lst): a script the user edited is never overwritten
 	fs::create_directories(to / "overlays", ec);
 	const std::set<std::string> history = shipped_history(from / "mods");
+	auto replace = [&](const fs::path &src, const fs::path &dst, const std::string &rel) {
+		std::error_code e;
+		bool const ok = replace_file(src, dst, e);
+		if (log && !ok) log->push_back("mods/" + rel + " could not be updated: " + e.message());
+		return ok;
+	};
 	auto update = [&](const fs::path &src, const fs::path &dst, const std::string &rel) {
 		if (!fs::exists(dst, ec)) { fs::copy_file(src, dst, ec); return; }
 		uint64_t const have = shipped_hash(S(dst)), now = shipped_hash(S(src));
 		if (have && now && have != now && history.count(rel + " " + hex16(have)))
-			fs::copy_file(src, dst, fs::copy_options::overwrite_existing, ec);
+			if (replace(src, dst, rel) && log) log->push_back("mods/" + rel + " updated");
 	};
 	for (const char *d : { "mods", "roms", "overlays" })
 	{
@@ -204,8 +241,12 @@ void seed_data_dir(const app_paths &p)
 		{
 			if (!it->is_regular_file(ec) || S(it->path().extension()) != ".lua") continue;
 			fs::path dst = to / "mods" / d / it->path().filename();
-			if (std::string(d) == "sym") fs::copy_file(it->path(), dst, fs::copy_options::overwrite_existing, ec);
-			else update(it->path(), dst, "lib/" + S(it->path().filename()));
+			const std::string name = S(it->path().filename());
+			if (std::string(d) == "sym")
+			{
+				if (!fs::exists(dst, ec) || shipped_hash(S(dst)) != shipped_hash(S(it->path()))) replace(it->path(), dst, "sym/" + name);
+			}
+			else update(it->path(), dst, "lib/" + name);
 		}
 	}
 }

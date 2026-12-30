@@ -13,6 +13,11 @@
 // The wide view's camera follows the game's camera but stops where the arena art ends
 // (docs/WIDESCREEN.md, W2.3); the game's own camera is never touched.
 // Only frames in play (dtype > 0) are wide; on fixed screens is_wide() is false.
+//
+// Full court (full_court_columns): the whole court at once, from a camera that stands still at
+// mid-court. Hangtime's court is wider (1150 columns) than the 1024 the blitter can address, so
+// a view wider than MAX_ONE is drawn in two halves, each a picture of its own, and joined when
+// the frame is done.
 #pragma once
 #include "machine.h"
 #include <vector>
@@ -43,18 +48,30 @@ class wide_view
 {
 public:
 	static constexpr int PITCH = 1024, ROWS = 512, LEFT = 56 /* the board's pad */, HEIGHT = 254;
+	static constexpr int MAX_ONE = 1000;   // the widest view that fits one picture of the blitter's
 
-	// columns: the wide view's width, 400 to 1000 (an even number)
+	// how many columns show the whole court: as far as the arena art and the game's own view go
+	static int full_court_columns(const wide_game &g);
+
+	// columns: the wide view's width, 400 to 1000 (an even number), or up to full_court_columns().
+	// At full_court_columns() the camera stands still at mid-court.
 	wide_view(arcade_machine &m, const wide_symbols &s, int columns, const wide_game &game = *wide_game_for("nbajamte"));
 	~wide_view();                  // unhooks itself from the machine
 	wide_view(const wide_view &) = delete;
 	wide_view &operator=(const wide_view &) = delete;
 
+	// watches the machine again after something else did (each machine has one watcher)
+	void attach();
+	// photo mode: only the court, the players and the crowd. Left out are the score, names, turbo
+	// bars and messages, and the numbers and CPU signs over the players
+	void set_clean(bool on) { m_clean = on; }
+
 	int columns() const { return m_cols; }
 	// the last finished frame: 16-bit pixels (palette and colour, as the board's video RAM),
 	// columns() wide and HEIGHT high, `pitch()` pixels a row.
-	const u16 *picture() const { return &m_done[size_t(m_done_page) * PITCH + m_left]; }
-	int pitch() const { return PITCH; }
+	const u16 *picture() const { return m_tiles == 1 ? &m_done[size_t(m_done_page) * PITCH + m_left] : m_joined.data(); }
+	int pitch() const { return m_tiles == 1 ? PITCH : m_cols; }
+	bool full_court() const { return m_full; }
 	bool is_wide() const { return m_done_wide; }
 	// what to show: the wide picture once play has gone on for STEADY frames. At a tip-off the game
 	// is in play for 10 frames, then on a fixed screen for 25, then in play; showing those 10
@@ -99,7 +116,10 @@ private:
 	void frame_start();
 	void on_dma(const u16 *regs);
 	void draw_flat();
-	void blit(u16 *regs);
+	void blit(u16 *regs);            // XSTART: a column of the whole view, which may lie outside it
+	void blit_tile(const u16 *in, int tile);
+	void floor_line(const u16 *regs, u32 line_start, int bpp, int sx);
+	int game_x(u16 xstart) const;    // the column a command of the game's starts at
 	bool place_matches(const obj_shift &k, const u16 *regs) const;
 	bool draw_object(u16 *regs);     // the game's command for a list object: drawn, moved or replaced
 	void draw_skipped(size_t upto);  // 3D objects the game left out, up to list index `upto`
@@ -113,7 +133,12 @@ private:
 	int m_scr_top = 0, m_scr_bot = 253;   // the game's screen box rows this frame
 	int m_tly = 0;                 // the camera's top line this frame (Hangtime scrolls up and down)
 	int m_cols, m_left;            // the view is columns m_left .. m_left + m_cols - 1
-	std::vector<u16> m_work, m_done;
+	bool m_full = false;           // the whole court: the camera stands still
+	bool m_clean = false;          // no score, names or messages
+	int m_tiles = 1;               // 2: the halves are drawn apart, each into its own picture
+	int m_tile_w = 0, m_tile_left = 0;   // a half's width, and its first column in its picture
+	std::vector<u16> m_work, m_done;     // one picture (PITCH x ROWS) per tile
+	std::vector<u16> m_joined;           // two tiles: the finished frame, m_cols x HEIGHT
 	int m_page = 0, m_done_page = 0;
 	bool m_wide = false, m_done_wide = false, m_started = false;
 	int m_off = 0;                 // a flat world object: wide column = board column + m_off

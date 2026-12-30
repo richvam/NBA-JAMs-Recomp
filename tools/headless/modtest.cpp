@@ -25,6 +25,15 @@
 #include <iterator>
 #include <sstream>
 
+// CABINET=2: the two-player cabinet ("Four players" off). On Hangtime cabinet players 1 and 2 are
+// then the game's player slots 1 and 2 instead of 0 and 1.
+static dip_settings test_dips()
+{
+	dip_settings d;
+	d.four_players = !(getenv("CABINET") && atoi(getenv("CABINET")) == 2);
+	return d;
+}
+
 static std::vector<u8> load(const std::string &p)
 {
 	std::ifstream f(p, std::ios::binary);
@@ -134,7 +143,7 @@ int main(int argc, char **argv)
 	std::vector<u8> nvprep;
 	if (const char *np = getenv("NVPREP"))
 	{
-		m.set_dips(dip_settings{});
+		m.set_dips(test_dips());
 		m.reset();
 		for (int f = 0, n = atoi(np); f < n; f++) { m.set_inputs(cabinet_inputs{}); m.run_frame(); }
 		nvprep = m.nvram();
@@ -188,7 +197,7 @@ int main(int argc, char **argv)
 	for (size_t w = 0; w < now.size() / 2; w++)
 		if (now[w * 2] != orig[w * 2] || now[w * 2 + 1] != orig[w * 2 + 1])
 			printf("  patched %08X: %04X -> %04X\n", 0xff800000u + u32(w << 4), orig[w * 2] | orig[w * 2 + 1] << 8, now[w * 2] | now[w * 2 + 1] << 8);
-	m.set_dips(dip_settings{});
+	m.set_dips(test_dips());
 	m.reset();
 	if (!nvprep.empty()) { m.set_nvram(nvprep); m.reset(); printf("  NVRAM from a %s-frame first boot\n", getenv("NVPREP")); }
 	// optional: WATCH=<bit address> prints that long every 500 frames; PLAY=1 presses

@@ -12,13 +12,13 @@ const uint32_t kMaxRaw = 256u << 20;
 
 uint16_t pack(const cabinet_inputs::player &p)
 {
-	return uint16_t(p.up | p.down << 1 | p.left << 2 | p.right << 3 | p.shoot << 4 | p.pass << 5 | p.turbo << 6 | p.start << 7 | p.coin << 8);
+	return uint16_t(p.up | p.down << 1 | p.left << 2 | p.right << 3 | p.shoot << 4 | p.pass << 5 | p.turbo << 6 | p.start << 7 | p.coin << 8 | p.cpu << 9);
 }
 
 void unpack(unsigned v, cabinet_inputs::player &p)
 {
 	p.up = v & 1; p.down = v >> 1 & 1; p.left = v >> 2 & 1; p.right = v >> 3 & 1; p.shoot = v >> 4 & 1;
-	p.pass = v >> 5 & 1; p.turbo = v >> 6 & 1; p.start = v >> 7 & 1; p.coin = v >> 8 & 1;
+	p.pass = v >> 5 & 1; p.turbo = v >> 6 & 1; p.start = v >> 7 & 1; p.coin = v >> 8 & 1; p.cpu = v >> 9 & 1;
 }
 
 struct writer
@@ -70,6 +70,12 @@ void replay::record(const cabinet_inputs &in, bool reset, const arcade_machine &
 	add(in, reset);
 }
 
+void replay::record(const cabinet_inputs &in, bool reset, uint32_t hash_before)
+{
+	if (count() % kCheckEvery == 0) checks.push_back(hash_before);
+	add(in, reset);
+}
+
 void replay::add(const cabinet_inputs &in, bool reset)
 {
 	for (const auto &p : in.p) { uint16_t v = pack(p); frames.push_back(uint8_t(v)); frames.push_back(uint8_t(v >> 8)); }
@@ -115,12 +121,26 @@ void replay::cut(uint32_t frames_kept, size_t answers_kept)
 	frames.resize(std::min(frames.size(), size_t(frames_kept) * kFrameBytes));
 	checks.resize(std::min(checks.size(), checks_for(count())));
 	answers.resize(std::min(answers.size(), answers_kept));
+	while (!names.empty() && names.back().frame > frames_kept) names.pop_back();
+}
+
+void replay::note_name(int seat, const std::string &name)
+{
+	if (seat < 0 || seat > 3 || names.size() >= 1000 || name_at(seat, count()) == name) return;
+	names.push_back({ count(), uint8_t(seat), name.substr(0, 40) });
+}
+
+std::string replay::name_at(int seat, uint32_t frame) const
+{
+	std::string n;
+	for (const seat_name &s : names) if (s.seat == seat && s.frame <= frame) n = s.name;
+	return n;
 }
 
 std::vector<uint8_t> replay::encode() const
 {
 	writer body;
-	body.num(uint64_t(dips.free_play | dips.four_players << 1 | dips.video_clips << 2 | dips.powerup_test << 3 | dips.test_switch << 4), 1);
+	body.num(uint64_t(dips.free_play | dips.four_players << 1 | dips.video_clips << 2 | dips.powerup_test << 3 | dips.test_switch << 4 | 1 << 5), 1);   // bit 5: Hangtime ran with the four-players switch
 	body.num(uint64_t(dips.country), 1);
 	body.num(seed, 4);
 	body.bytes(nvram);
@@ -130,6 +150,11 @@ std::vector<uint8_t> replay::encode() const
 	body.num(end_hash, 4);
 	body.num(answers.size(), 4);
 	for (const mod_answer &a : answers) { body.num(a.ok, 1); body.str(a.text); }
+	if (!names.empty())
+	{
+		body.num(names.size(), 4);
+		for (const seat_name &s : names) { body.num(s.frame, 4); body.num(s.seat, 1); body.str(s.name); }
+	}
 	if (body.b.size() > kMaxRaw) return {};
 
 	writer w;
@@ -179,6 +204,8 @@ bool replay::decode(const std::vector<uint8_t> &file, replay &out, std::string &
 	const unsigned sw = unsigned(b.num(1));
 	rp.dips.free_play = sw & 1; rp.dips.four_players = sw >> 1 & 1; rp.dips.video_clips = sw >> 2 & 1;
 	rp.dips.powerup_test = sw >> 3 & 1; rp.dips.test_switch = sw >> 4 & 1;
+	// before that bit Hangtime always ran as the two-player cabinet, whatever the switch said
+	if (!(sw >> 5 & 1) && (rp.game == "nbahangt" || rp.game == "nbamht")) rp.dips.four_players = false;
 	rp.dips.country = std::min(int(b.num(1)), 2);
 	rp.seed = uint32_t(b.num(4));
 	rp.nvram = b.bytes();
@@ -190,6 +217,12 @@ bool replay::decode(const std::vector<uint8_t> &file, replay &out, std::string &
 	const size_t na = size_t(b.num(4));
 	if (!b.need(na * 5)) return false;                       // each is at least 5 bytes
 	for (size_t i = 0; i < na && b.ok; i++) { mod_answer a; a.ok = b.num(1) != 0; a.text = b.str(); rp.answers.push_back(std::move(a)); }
+	if (b.ok && b.left)
+	{
+		const size_t nn = size_t(b.num(4));
+		if (nn > 1000) return false;
+		for (size_t i = 0; i < nn && b.ok; i++) { seat_name s; s.frame = uint32_t(b.num(4)); s.seat = uint8_t(b.num(1)); s.name = b.str(); if (s.seat > 3 || s.name.size() > 40) return false; rp.names.push_back(std::move(s)); }
+	}
 	if (!b.ok || b.left || rp.frames.size() % kFrameBytes || rp.count() != rp.length || !rp.count() || rp.checks.size() != checks_for(rp.count())) return false;
 	err.clear();
 	out = std::move(rp);
@@ -295,6 +328,39 @@ bool replay_player::seek_step()
 	const bool ran = step();
 	m_seeking = ran && m_pos < m_target;
 	return ran;
+}
+
+bool replay_player::hold(std::string &why)
+{
+	m_has_held = false;
+	if (!m_mach || m_seeking) { why = "the replay is on its way to another place"; return false; }
+	mark k;
+	k.frame = m_pos;
+	k.answers = m_mods->outside().at;
+	if (!m_mach->save_state_to(k.mach)) { why = m_mach->state_error(); return false; }
+	if (!m_mods->save_state(k.scripts, why)) { if (why.empty()) why = "a Lua mod's state cannot be saved"; return false; }
+	m_held = std::move(k);
+	m_has_held = true;
+	return true;
+}
+
+bool replay_player::back_to_held(std::string &why)
+{
+	if (!m_mach || !m_has_held) { why = "there is no way back"; return false; }
+	bool mach_ok = true;
+	if (!m_mods->load_state(m_held.scripts, why, [&] { mach_ok = m_mach->load_state(m_held.mach); return mach_ok; }))
+	{
+		if (!mach_ok) why = m_mach->state_error();
+		return false;
+	}
+	mod_outside &o = m_mods->outside();      // the mods get the recorded answers again
+	o.mode = mod_outside::play;
+	o.list = m_rp.answers;
+	o.at = m_held.answers;
+	m_pos = m_held.frame;
+	m_target = m_pos;
+	m_seeking = false;
+	return true;
 }
 
 replay replay_player::up_to_here() const

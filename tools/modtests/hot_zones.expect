@@ -1,0 +1,25 @@
+# dist/NBAJamRecomp/mods/hot_zones.lua: 1.03's hot spots on Maximum Hangtime 1.3, with P1 alone
+# (practice.lua) shooting from his spot over and over (hot_zones_probe.lua). P1's and P2's spots
+# are the ones 1.03 gives the same players (read there from plyr_hotspotx/z). On 1.03 the script
+# must stay off: that game has its own.
+script dist/NBAJamRecomp/mods/hot_zones.lua
+extra ../../dist/NBAJamRecomp/mods/practice.lua
+extra hot_zones_probe.lua
+game nbamht:nbamht103 nbamht
+frames 13001
+env CABINET=2
+env PLAY=1
+env NOPICK=1
+env SHOT=13000:/dev/null
+opt mode=1
+opt shooter=0
+nolog error
+rom=nbamht103: once hot_zones: for Maximum Hangtime 1.3 only
+rom=nbamht103: nolog shoots from his spot
+rom=nbamht: once hot_zones: hot spots added
+rom=nbamht: once P1 has spot 6 at 8328, 1080
+rom=nbamht: once P2 has spot 12 at 8344, 1230
+rom=nbamht: log P1 shoots from his spot, hot
+rom=nbamht: once P1 scored from his spot (1)
+rom=nbamht: once P1 scored from his spot (2)
+rom=nbamht: once bonus holds

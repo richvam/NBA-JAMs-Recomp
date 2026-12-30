@@ -12,7 +12,7 @@ directions move, A (Enter) chooses, B (Esc) goes back, the shoulder buttons
 
 In a game, Esc, the Guide button, or Start held for one second (a quick press
 still joins the game) open the pause menu: resume, volume, screenshot, settings,
-controls, help, coins, service credit, TEST switch, reset, and "Quit to the
+photo mode, controls, help, coins, service credit, TEST switch, reset, and "Quit to the
 game list".
 
 "News" in the menu tells you when a newer version is published (it only tells
@@ -85,11 +85,13 @@ CONTROLS
   F4   picture: Sharp -> Smooth -> Scanlines -> CRT -> Curved CRT
   F5   scaling: Fit -> Smooth -> Integer
   F6   scanline strength
-  F7   shape: Original 4:3 -> Widescreen -> Stretch
+  F7   shape: Original 4:3 -> Widescreen -> Full court -> Stretch
   F8   around the 4:3 picture on a wide screen: black -> blurred picture -> overlays
   F10  frame times: frame rate, frame time and a graph (Settings, Video too)
   F11  fullscreen (or Alt+Enter; on a Mac also Ctrl+Cmd+F or Cmd+Return)
   F12  screenshot (PNG in the screenshots\ folder; Print Screen works too)
+  Photo mode is in the pause menu (offline) and in a replay's menu: move and zoom
+       over the whole court, hide the score, step frame by frame, save a picture
   P    pause without the menu        - / +  volume
   9    service button (credit)
 
@@ -101,7 +103,7 @@ REPLAYS
   watches it needs the same ROMs and the same Lua mods. It also holds the game's
   saved memory from when it started (high scores and initials).
   Watching: Space pause, Left / Right 5 seconds (Shift: 30), Up / Down speed,
-  , and . one frame, T take over and play on from there, Esc menu, H hides the
+  , and . one frame, T take over (try it yourself), Esc menu, H hides the
   controls, I the players' inputs at the sides (S shoot, P pass, T turbo),
   B shows those as Xbox or PlayStation buttons. The bar at the bottom shows
   all of these and can be clicked. Under Replays, Also show adds mods that only
@@ -122,6 +124,10 @@ VIDEO (shaders)
                  the program tells you when they are large
   Shape (F7):
     Original 4:3 as the arcade monitor showed it
+    Full court   all five games: during play you see the whole court at once,
+                 both baskets, with a camera that stands still. True shape
+                 (bars above and below) or stretched to the full height:
+                 Settings, Video, Full court height.
     Widescreen   all five games: during play you see more of the court, as
                  wide as your window, nothing stretched: 16:9, 21:9 and wider
                  up to 1000 game columns (2.5 times the 400 of the arcade; a

@@ -1,0 +1,40 @@
+# the first time online: hosting and joining ask for a nickname, once (needs ROMs and an empty ini)
+wait 5000
+expect menu
+tap down 5
+tap a
+expect online
+tap a
+wait 300
+log asked; Back goes to the Online screen, nothing is hosted
+expect typing
+shot
+tap b
+wait 300
+expect online
+shot
+tap a
+wait 300
+log an empty nickname is not taken: asked again
+expect typing
+tap rb
+wait 300
+expect typing
+shot
+tap a 2
+tap rb
+wait 800
+log a nickname typed: hosting
+expect lobby
+shot
+tap b
+wait 300
+expect online
+tap a
+wait 800
+log the second time it is not asked for
+expect lobby
+tap b
+wait 300
+expect online
+quit

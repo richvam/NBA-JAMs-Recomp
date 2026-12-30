@@ -126,6 +126,7 @@ void wunit_machine::set_dips(const dip_settings &d)
 	u16 v = 0x7f7d;
 	if (d.test_switch) v &= ~0x0001;
 	if (d.powerup_test) v |= 0x0002;
+	if (d.four_players) v |= 0x0080;               // off: the two-player cabinet
 	v &= ~0x0c00;
 	v |= (d.country == 1) ? 0x0800 : (d.country == 2) ? 0x0400 : 0x0c00;
 	if (d.free_play) v = (v & ~0x7000) | 0x8000;

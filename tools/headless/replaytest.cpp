@@ -75,6 +75,9 @@ static void file_tests()
 		if (f % replay::kCheckEvery == 0) a.checks.push_back(f);
 		a.add(in, f == 1234);
 	}
+	const size_t plain = a.encode().size();
+	{ replay e = a; e.note_name(1, ""); check(e.names.empty() && e.encode() == a.encode(), "a replay without names is the file it always was"); }
+	a.names = { { 0, 0, "Rich" }, { 0, 2, "KingKong" }, { 900, 2, "" }, { 1200, 2, "Dana" } };
 	const std::vector<uint8_t> file = a.encode();
 	replay b;
 	std::string err;
@@ -82,6 +85,8 @@ static void file_tests()
 	check(b.build == a.build && b.game == a.game && b.mods == a.mods && b.started_at == a.started_at && b.players == 2 && b.online && b.fingerprint == a.fingerprint &&
 	      b.seed == 77 && b.end_hash == 5 && b.nvram == a.nvram && b.checks == a.checks && b.length == n, "its header, NVRAM, seed and hashes are the same");
 	check(!b.dips.free_play && b.dips.country == 2 && !b.dips.video_clips && b.dips.four_players, "its cabinet switches are the same");
+	check(plain < file.size() && b.names.size() == 4 && b.name_at(0, 5) == "Rich" && b.name_at(2, 899) == "KingKong" && b.name_at(2, 1000).empty() && b.name_at(2, 1200) == "Dana" && b.name_at(1, 9999).empty(),
+	      "the players' names are kept, with when each took a seat or left it");
 	check(b.answers.size() == 2 && b.answers[0].ok && b.answers[0].text == a.answers[0].text && !b.answers[1].ok, "the mods' answers are the same");
 	bool same = b.count() == n, resets = true;
 	for (uint32_t f = 0; f < n && same; f++)
@@ -271,6 +276,35 @@ static void rom_tests(const std::string &base, const game_info &g, int frames)
 	go(0, "back to the start");
 	go(n * 3 / 4 + 11, "forward");
 	run_to_end("after all that, on to the end as recorded");
+
+	// taken over for a while: other inputs, then back to the very same moment, twice, and on as recorded
+	{
+		go(n / 3 + 5, "to where it is tried");
+		std::string w;
+		const uint32_t at = p.pos(), before = s.m->state_hash();
+		check(p.hold(w), "the moment is kept " + w);
+		uint32_t other[2] = {};
+		for (int k = 0; k < 2; k++)
+		{
+			s.mods->outside().list.resize(s.mods->outside().at);
+			s.mods->outside().mode = mod_outside::record;
+			for (uint32_t f = 0; f < 700; f++)
+			{
+				bool reset;
+				cabinet_inputs in = rp.at(at + f, reset);
+				in.p[0] = {};
+				in.p[0].right = f % 50 < 30; in.p[0].turbo = true; in.p[0].shoot = f % 40 < 4;
+				s.mods->apply_presses(in);
+				s.mods->take_inputs(in);
+				s.m->set_inputs(in); s.m->run_frame(); s.mods->frame();
+				a.clear(); s.m->take_audio(a);
+			}
+			other[k] = s.m->state_hash();
+			check(p.back_to_held(w) && p.pos() == at && s.m->state_hash() == before, "back at the same moment " + w);
+		}
+		check(other[0] == other[1] && other[0] != ref[at + 700], "the same try twice ends the same, and not as recorded");
+		run_to_end("and the replay goes on to its end as recorded");
+	}
 
 	// taken over in the middle: the recording goes on with other inputs, and plays again
 	go(n / 2, "to where it is taken over");

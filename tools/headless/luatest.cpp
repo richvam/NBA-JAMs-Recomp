@@ -652,6 +652,51 @@ end
 		CHECK(pmm.draws().empty(), "draw: the list is emptied before each on_frame (a script draws every frame)");
 		CHECK(pmm.panel_rows().empty(), "panel: the rows are emptied before each on_frame too");
 		CHECK(!pmm.panel_box_now().on, "panel_box: emptied before each on_frame too");
+		// nba.image: a 4 x 2 picture, header at word 0x100, palette at word 0x200, pixels at byte 64
+		{
+			fs::path id = fs::temp_directory_path() / "nbajam_luatest_image";
+			fs::remove_all(id);
+			fs::create_directories(id);
+			write_file(id / "im.lua", R"(
+mod = { name = "IM" }
+local at = nba.ROM_BASE + 0x1000
+function on_frame()
+  assert(nba.image(1, 2, at) == true, "own size")
+  assert(nba.image(10, 2, at, 2, 1) == true, "smaller")
+  assert(nba.image(10, 2, at + 0x100) == false, "no picture there")
+  assert(not pcall(nba.image, 1, 2, at, 5), "a width alone")
+  assert(not pcall(nba.image, 1, 2, at, 401, 5), "too wide")
+end
+)");
+			tunit_roms r;
+			r.program.assign(0x100000, 0);
+			auto w16 = [&](size_t word, unsigned v) { r.program[word * 2] = u8(v); r.program[word * 2 + 1] = u8(v >> 8); };
+			const u32 sag = 0x2000000u + 64 * 8, pal = 0xff800000u + 0x2000u;
+			const unsigned head[9] = { 4, 2, 0, 0, sag & 0xffff, sag >> 16, 0, pal & 0xffff, pal >> 16 };
+			for (size_t i = 0; i < 9; i++) w16(0x100 + i, head[i]);
+			w16(0x200, 3); w16(0x201, 0); w16(0x202, 31 << 10); w16(0x203, 31);      // nothing, red, blue
+			r.gfx.assign(0xc00000, 0);
+			const u8 px[8] = { 1, 1, 2, 0, 1, 1, 2, 0 };
+			std::copy(px, px + 8, r.gfx.begin() + 64);
+			r.snd_u3.assign(0x20000, 0xff); r.snd_u12.assign(0x80000, 0xff); r.snd_u13.assign(0x80000, 0xff);
+			tunit_machine im(std::move(r), tunit_protection::nbajamte);
+			mod_manager imm;
+			imm.scan(id.string(), "");
+			for (auto &s : imm.mods()) s.enabled = true;
+			CHECK(find(imm, "im.lua")->only_shows, "image: a script that only draws pictures can be shown over a replay");
+			imm.start("nbajamte", im);
+			imm.frame();
+			bool err = false;
+			for (auto &x : imm.take_log()) err = err || x.find("error") != std::string::npos;
+			CHECK(!err && imm.draws().size() == 2, "image: true for a picture, false where there is none, and a wrong size is an error");
+			canvas ic(20, 8);
+			draw_mod_overlay(ic, imm.draws());
+			auto p = [&](int x, int y) { return ic.px[size_t(y) * 20 + size_t(x)]; };
+			CHECK(p(1, 2) == 0xffff0000u && p(3, 3) == 0xff0000ffu && p(4, 2) == 0xff000000u, "image: the pixels in their colours, colour 0 see-through");
+			CHECK(p(10, 2) == 0xffff0000u && p(11, 2) == 0xff00007fu, "image: smaller, each pixel is the mean of what it covers");
+			imm.stop();
+			fs::remove_all(id);
+		}
 		// online: only presses for this computer's player, into its own input
 		pmm.stop();
 		pmm.start("nbajamte", *pm);
@@ -811,6 +856,117 @@ end
 		// online games and replays need every start to be the same, also without sound ROMs
 		auto a = silent_wunit_state(0x00), b = silent_wunit_state(0x5a);
 		CHECK(!a.empty() && a == b, "Wolf-unit without sound ROMs: every start is the same");
+	}
+	// ---- scripts that are on by default, and the log without what scripts report ----
+	{
+		fs::path od = dir / "ondef";
+		fs::create_directories(od);
+		std::string oini = (od / "mods.ini").string();
+		write_file(od / "no_select_timer.lua", "mod = { name = 'Timer' }\n");
+		write_file(od / "other.lua", "mod = { name = 'Other' }\nfunction on_load() nba.log('hello') end\nfunction on_frame() error('broken') end\n");
+		auto on = [&](const char *file) { mod_manager om; om.scan(od.string(), oini); for (auto &s : om.mods()) if (s.file == file) return s.enabled; return false; };
+		CHECK(on("no_select_timer.lua") && !on("other.lua"), "on by default: without a mods.ini only the scripts on the list");
+		write_file(od / "mods.ini", "[no_select_timer.lua]\nenabled=0\ngames=all\n[other.lua]\nenabled=0\ngames=all\n");
+		CHECK(on("no_select_timer.lua") && !on("other.lua"), "on by default: a mods.ini from before switches it on once");
+		{ mod_manager om; om.scan(od.string(), oini); for (auto &s : om.mods()) s.enabled = s.file == "other.lua"; om.save(); }
+		CHECK(!on("no_select_timer.lua") && on("other.lua"), "on by default: switched off by the player, it stays off");
+		tunit_roms r;
+		r.program.assign(0x100000, 0); r.gfx.assign(0xc00000, 0);
+		r.snd_u3.assign(0x20000, 0xff); r.snd_u12.assign(0x80000, 0xff); r.snd_u13.assign(0x80000, 0xff);
+		tunit_machine om_m(std::move(r), tunit_protection::nbajamte);
+		mod_manager om;
+		om.scan(od.string(), oini);
+		om.start("nbajamte", om_m);
+		auto quiet = om.take_log(true);
+		om.frame();
+		auto err = om.take_log(true);
+		CHECK(quiet.empty() && err.size() == 1 && err[0].find("broken") != std::string::npos, "log: errors only leaves out what a script reports, not that it stopped");
+	}
+	// ---- rollback (N9.2): the scripts' whole state saved every frame and put back ----
+	{
+		fs::path rd = dir / "rb" / "mods";
+		fs::create_directories(rd);
+		// what lua_state.ipp cannot save: functions made during the game; and what
+		// must not happen twice: files, messages, presses, an error that a wrong guess caused
+		write_file(rd / "busy.lua", R"(
+mod = { name = "Busy" }
+local made, list, sum = {}, {}, 0
+function on_frame(n)
+  local i = nba.input(1)
+  if i.shoot then local k = n; made[#made + 1] = function(x) sum = sum + k; return x + k end end
+  for _, f in ipairs(made) do sum = f(sum) % 1000003 end
+  sum = sum + math.random(100)
+  list[#list + 1] = ("%d:%s"):format(n, i.shoot and "s" or "-")
+  if #list > 300 then list = {} end
+  if n % 40 == 0 then nba.save("rb.csv", n .. "," .. sum .. "\n", { append = true, header = "n,sum\n" }); nba.log("at", n, sum) end
+  if i.pass then nba.press(2, "turbo", 5) end
+  if i.turbo and n > 100 then nba.hold(1, 3) end
+  nba.write16(0x01000000, sum & 0xffff)
+  nba.write16(0x01000010, #table.concat(list) & 0xffff)
+end
+)");
+		write_file(rd / "fragile.lua", "mod = { name = 'Fragile' }\nlocal c = 0\nfunction on_frame(n) c = c + 1; if nba.input(3).start then error('stop at ' .. n) end; nba.write16(0x01000020, c & 0xffff) end\n");
+		write_file(rd / "once.lua", "mod = { name = 'Once' }\nfunction on_load() nba.log('loaded') end\n");
+		auto truth = [](u32 f) { cabinet_inputs in{}; const u32 h = (f / 5) * 2654435761u; in.p[0].shoot = (h >> 28) == 3; in.p[0].pass = (h >> 24 & 15) == 5; in.p[0].turbo = (h >> 20 & 7) == 1; in.p[2].start = f == 700; return in; };
+		struct outcome { std::string file; std::vector<std::string> log; u32 ram = 0, buttons = 0; int active = 0; size_t bytes = 0; };
+		auto play = [&](bool rollback) {
+			outcome o;
+			auto m = make_machine(0, nullptr, 0);
+			mod_manager mm;
+			mm.scan(rd.string(), "");
+			mm.set_save_dir((dir / "rb" / (rollback ? "again" : "straight")).string());
+			for (auto &s : mm.mods()) s.enabled = true;
+			mm.set_netplay(true);
+			mm.set_rollback(rollback);
+			mm.start("nbajamte", *m);
+			auto one = [&](cabinet_inputs in) {
+				mm.apply_presses(in);
+				u32 b = in.p[1].turbo;
+				mm.take_inputs(in);
+				b |= in.p[0].turbo << 1 | in.p[0].shoot << 2;
+				mm.frame();
+				return b;
+			};
+			std::vector<u8> ring[9];
+			u32 bits[9] = {};
+			for (u32 f = 0; f < 900; f++)
+			{
+				if (rollback)
+				{
+					mm.rb_save(ring[f % 9]);
+					o.bytes = std::max(o.bytes, ring[f % 9].size());
+					cabinet_inputs wrong = truth(f);
+					wrong.p[0].shoot = !wrong.p[0].shoot; wrong.p[0].pass = f % 3 == 0; wrong.p[2].start = f % 50 == 7;   // a guess that even stops a script
+					one(wrong);
+					// corrected at once or up to 8 frames late
+					const u32 depth = f % 9;
+					if (depth != 8 && f != 899) continue;
+					const u32 from = f - depth;
+					if (!mm.rb_load(ring[from % 9])) { o.log.push_back("LOAD FAILED"); return o; }
+					for (u32 g = from; g <= f; g++) { mm.rb_save(ring[g % 9]); bits[g % 9] = one(truth(g)); o.buttons = o.buttons * 31 + bits[g % 9]; }
+					mm.rb_confirm(f + 1);
+				}
+				else o.buttons = o.buttons * 31 + one(truth(f));
+			}
+			o.active = mm.active_count();
+			o.log = mm.take_log();
+			o.ram = m->peek16(0x01000000) | u32(m->peek16(0x01000010)) << 16;
+			o.ram ^= u32(m->peek16(0x01000020)) << 8;
+			std::ifstream f(fs::path(mm.save_dir()) / "rb.csv", std::ios::binary);
+			std::stringstream b; b << f.rdbuf(); o.file = b.str();
+			return o;
+		};
+		const outcome a = play(false), b = play(true);
+		CHECK(a.ram == b.ram && a.buttons == b.buttons && a.ram, "rollback: after every frame was run again with other buttons, the scripts end as if it never happened (functions made in the game too)");
+		CHECK(a.file == b.file && a.file.size() > 100, "rollback: nba.save writes each final frame's file once, and nothing that was only guessed");
+		CHECK(a.log == b.log && a.log.size() > 20, "rollback: messages come once, in order, for final frames only");
+		CHECK(a.active == 2 && b.active == 2, "rollback: a script stopped by an error in a wrong guess runs on; stopped in a final frame, it stays stopped");
+		printf("      (state of the scripts: up to %d KB a frame)\n", int(b.bytes / 1024));
+		mod_manager other;
+		other.scan(rd.string(), "");
+		for (auto &s : other.mods()) s.enabled = s.file == "busy.lua";
+		std::string err, d = other.net_description("nbajamte");
+		CHECK(other.net_apply("nbajamte", mod_manager::rollback_description(d), err) && other.net_description("nbajamte") == d && mod_manager::rollback_description("").empty(), "rollback: the line for older versions is no script");
 	}
 	fs::remove_all(dir);
 	printf("\n%d checks, %d failed\n", g_run, g_fail);
