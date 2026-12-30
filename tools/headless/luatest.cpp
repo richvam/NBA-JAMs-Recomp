@@ -629,6 +629,51 @@ end
 		CHECK(pmm.draws().empty(), "draw: the list is emptied before each on_frame (a script draws every frame)");
 		CHECK(pmm.panel_rows().empty(), "panel: the rows are emptied before each on_frame too");
 		CHECK(!pmm.panel_box_now().on, "panel_box: emptied before each on_frame too");
+		// nba.image: a 4 x 2 picture, header at word 0x100, palette at word 0x200, pixels at byte 64
+		{
+			fs::path id = fs::temp_directory_path() / "nbajam_luatest_image";
+			fs::remove_all(id);
+			fs::create_directories(id);
+			write_file(id / "im.lua", R"(
+mod = { name = "IM" }
+local at = nba.ROM_BASE + 0x1000
+function on_frame()
+  assert(nba.image(1, 2, at) == true, "own size")
+  assert(nba.image(10, 2, at, 2, 1) == true, "smaller")
+  assert(nba.image(10, 2, at + 0x100) == false, "no picture there")
+  assert(not pcall(nba.image, 1, 2, at, 5), "a width alone")
+  assert(not pcall(nba.image, 1, 2, at, 401, 5), "too wide")
+end
+)");
+			tunit_roms r;
+			r.program.assign(0x100000, 0);
+			auto w16 = [&](size_t word, unsigned v) { r.program[word * 2] = u8(v); r.program[word * 2 + 1] = u8(v >> 8); };
+			const u32 sag = 0x2000000u + 64 * 8, pal = 0xff800000u + 0x2000u;
+			const unsigned head[9] = { 4, 2, 0, 0, sag & 0xffff, sag >> 16, 0, pal & 0xffff, pal >> 16 };
+			for (size_t i = 0; i < 9; i++) w16(0x100 + i, head[i]);
+			w16(0x200, 3); w16(0x201, 0); w16(0x202, 31 << 10); w16(0x203, 31);      // nothing, red, blue
+			r.gfx.assign(0xc00000, 0);
+			const u8 px[8] = { 1, 1, 2, 0, 1, 1, 2, 0 };
+			std::copy(px, px + 8, r.gfx.begin() + 64);
+			r.snd_u3.assign(0x20000, 0xff); r.snd_u12.assign(0x80000, 0xff); r.snd_u13.assign(0x80000, 0xff);
+			tunit_machine im(std::move(r), tunit_protection::nbajamte);
+			mod_manager imm;
+			imm.scan(id.string(), "");
+			for (auto &s : imm.mods()) s.enabled = true;
+			CHECK(find(imm, "im.lua")->only_shows, "image: a script that only draws pictures can be shown over a replay");
+			imm.start("nbajamte", im);
+			imm.frame();
+			bool err = false;
+			for (auto &x : imm.take_log()) err = err || x.find("error") != std::string::npos;
+			CHECK(!err && imm.draws().size() == 2, "image: true for a picture, false where there is none, and a wrong size is an error");
+			canvas ic(20, 8);
+			draw_mod_overlay(ic, imm.draws());
+			auto p = [&](int x, int y) { return ic.px[size_t(y) * 20 + size_t(x)]; };
+			CHECK(p(1, 2) == 0xffff0000u && p(3, 3) == 0xff0000ffu && p(4, 2) == 0xff000000u, "image: the pixels in their colours, colour 0 see-through");
+			CHECK(p(10, 2) == 0xffff0000u && p(11, 2) == 0xff00007fu, "image: smaller, each pixel is the mean of what it covers");
+			imm.stop();
+			fs::remove_all(id);
+		}
 		// online: only presses for this computer's player, into its own input
 		pmm.stop();
 		pmm.start("nbajamte", *pm);

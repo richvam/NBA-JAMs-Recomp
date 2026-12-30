@@ -67,8 +67,12 @@ art_set read(const roms &r);
 // pictures with a palette each. Empty unless every one checks out and decodes.
 std::vector<picture> read_logos(const roms &r, uint32_t table_offset, int count);
 
-// One picture by the address of its header, for the tests. Empty if it does not check out.
+// One picture by the address of its header (nba.image, and the tests). Empty if it does not check out.
 picture read_picture(const roms &r, uint32_t header_address);
+picture read_picture(const std::vector<uint8_t> &program, const std::vector<uint8_t> &gfx, bool wolf, uint32_t header_address);
+
+// The picture at another size, each pixel the mean of what it covers; alpha is then 0 to 255
+picture resized(const picture &p, int w, int h);
 
 // Program ROM addresses are bit addresses from here, as the games' own pointers are.
 constexpr uint32_t kProgramBase = 0xff800000u;
