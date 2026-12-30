@@ -214,6 +214,7 @@ Sections, in this order: **Added**, **Changed**, **Fixed**, **Online**, **Known 
 - The README files describe the menus and the pause menu first; the F-keys are shortcuts.
 
 ### Fixed
+- Maximum Hangtime 1.3 from a pre-built program.bin and gfx.bin, without the sound ROMs (no nbahangt.zip in roms/), did not start the same way every time: the sound board ran leftover memory as its program. An online game could go out of sync and a replay could stop matching. Now every start is the same. With the sound ROMs nothing changes.
 - Windows (installed copies): an update now really replaces the included Lua mods you did not edit, and the game symbol tables. Until now the old files stayed, without a message. What was updated, or could not be, is in the log file. Also when the Windows user name has letters such as é or ñ.
 - Fantasy draft (T.E. and SE): when you picked your team quickly the match started behind the draft, and the drafted players did not play. The game now waits on team select until the draft is over. When both sides play as the same team, each has its own drafted players.
 - Alley-oop mod (NBA JAM, T.E., SE): after a lob the player who jumped for it could no longer be steered, so he ran off into the stands or stood still until the next pass to him. He is steered again as soon as he lands, and no lob starts during an inbound or for a player who is falling or being shoved.
