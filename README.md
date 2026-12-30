@@ -19,7 +19,7 @@ by Pocket_lucho, made with Claude (Anthropic).
   draft, box-score export and more
 * Replays: every game is recorded; rewind, slow motion, play on from any moment, and export or
   import the small files
-* Save states, a pause menu, screenshots
+* Save states, a pause menu, screenshots, a photo mode that sees the whole court
 
 ## Games
 

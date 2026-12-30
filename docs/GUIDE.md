@@ -261,6 +261,26 @@ Press F7 until it says "Full court" (or choose it in Settings, Video, Shape). Du
 
 The whole court is 1020 game columns wide in NBA JAM, T.E. and SE and 1148 in the two Hangtime games, against 400 on the arcade screen. In its true shape it fills the width of a 16:9 screen and a little over half its height, so the players are small. "Full court height" in Settings, Video (`full_court_height` in the ini) chooses between **True shape** and **Stretched**, which uses the whole height of the window but makes everybody look tall and thin. With F8 on "blurred picture" the bars are filled. The arrows that point to a player off the screen are left out, since nobody is.
 
+### Photo mode
+
+**Photo mode** in the pause menu of an offline game, and in the menu of a replay (Esc, Start), stops the moment and lets you look at any point of the court, also where the game's camera is not. The picture stays flat, as the game draws it: you slide it and go nearer or further. For a moment from an online game, open its replay.
+
+| | Keyboard and mouse | Controller | Touch |
+|---|---|---|---|
+| Move | arrows, W A S D, drag | left stick, d-pad | drag |
+| Nearer, further | + and -, wheel | right and left trigger | two fingers, bar |
+| A frame on, or back | . and , | RB, LB | bar |
+| Hide the score and names | N | Y | bar |
+| Look (the F4 looks, for the photo only) | L | X | bar |
+| Save | Space, F12 | A | bar |
+| Back to the game's own camera | R | press the right stick | bar |
+| Hide the bar | H | Back | bar |
+| Leave | Esc | B | bar |
+
+The photo is saved in `screenshots`, as large as the window, without the bar. Hiding the score takes out the names, turbo bars, messages and the numbers over the players; the scoreboard on the table is part of the arena and stays.
+
+In a game, stepping looks ahead at what would happen with nothing new pressed, up to 600 frames; you cannot step back past the moment you paused. When you leave, the game goes on from exactly that moment. In a replay, stepping moves the replay, both ways. Lua mods' drawings are not in the picture, and their effects do not act while a game looks ahead. On fixed screens (team select, halftime) there is only the game's own screen.
+
 ### Frame rate
 
 The arcade boards run at about 54.7 frames a second, a little slower than most screens. Settings, Video, "Frame rate" (`frame_rate=` in the ini) chooses how that is shown:

@@ -339,6 +339,14 @@ Asked for by the owner on 2026-12-30.
   the view, no empty column, the camera does not move); 70 of 70 pictures at 1000 columns are
   the same bytes as before the change. The far Hangtime hoop that W5.1 below 1000 columns could
   not show is drawn: it was outside the view, not removed by the game.
+* **W7.2:** `screen::photo` in main.cpp, its camera in `src/app/photo_cam.h`. The picture comes from
+  a look ahead: the machine's state is kept, a wide view of the whole court watches the next few
+  frames, and the state goes back. "Clean" leaves out what is fixed to the screen, commands of no
+  object (messages) and the signs over the players (the 3D objects that are not scaled and have no
+  collision). Offline steps are a look ahead too, with a state every 15 frames for going back;
+  in a replay a step seeks. Checks: `WIDETEST_PHOTO=1 widetest` on all five games (same frame
+  hashes, picture and sound as a machine that was never photographed), `viewtest --rects` (the
+  camera), `uitest` (the bar on every device).
 
 ## Phase W6: release
 

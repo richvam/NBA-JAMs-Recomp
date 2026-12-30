@@ -12,6 +12,7 @@ Sections, in this order: **Added**, **Changed**, **Fixed**, **Online**, **Known 
 ## Unreleased
 
 ### Added
+- Photo mode, in the pause menu of an offline game and in a replay's menu: the moment stands still while you slide and zoom to any point of the court, also outside the game's camera. Hide the score and names, step frame by frame, choose a look, and save the picture as large as your window. The game goes on from exactly where it was.
 - Full court: a fourth picture shape (F7, or Settings, Video, Shape) that shows the whole court at once during play, both baskets included, with a camera that stands still. All five games. It keeps its true shape, so a 16:9 screen has bars above and below; Settings, Video, "Full court height" stretches it to the full height instead. Online, each player can use it without the others.
 - Fantasy draft (T.E. and SE), "Whole league drafts": the other teams draft too, two players each, and the computer's team you meet plays with the pair it drafted, also through a ladder. Off by default.
 - For Lua mods: nba.image draws a picture from the running game's own ROMs (a player's face, a team logo, a name) on the overlay, at its own size or another.

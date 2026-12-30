@@ -292,7 +292,7 @@ struct watch_state
 	std::vector<replays_state::row::view> views;               // mods that can be shown over it
 };
 
-enum watch_id { wt_resume = 1, wt_pos, wt_speed, wt_restart, wt_take_over, wt_export, wt_volume, wt_inputs, wt_style, wt_shot, wt_quit, wt_names, wt_view0 = 50 };
+enum watch_id { wt_resume = 1, wt_pos, wt_speed, wt_restart, wt_take_over, wt_export, wt_volume, wt_inputs, wt_style, wt_shot, wt_quit, wt_names, wt_photo, wt_view0 = 50 };
 
 const std::vector<std::string> &watch_speeds();
 std::string clock_text(int seconds);                       // 1:05, 1:02:05
@@ -343,6 +343,18 @@ std::vector<bar_spot> draw_watch_bar(canvas &cv, const watch_bar &b, device d);
 int watch_bar_gap(device d, int width, bool paused);       // pixels between two controls
 int watch_bar_h(bool controls);                            // rows it takes from the bottom
 
+// The bar of photo mode (W7.2), at the bottom of the window: what it shows is drawn on a clear
+// canvas, and a press on a spot does what is there.
+struct photo_bar
+{
+	std::string moment;                  // "This moment", "+12 frames", or a replay's time
+	std::string look;                    // the look's name
+};
+enum photo_bar_id { pb_none, pb_zoom_out, pb_zoom_in, pb_step_back, pb_step_forward, pb_score, pb_look, pb_save, pb_reset, pb_hide, pb_back };
+constexpr int kPhotoBarH = 30;
+std::vector<bar_spot> draw_photo_bar(canvas &cv, const photo_bar &b, device d);
+int photo_bar_gap(device d, int width);                    // pixels between two controls
+
 // What the players press, down the sides of the picture: the newest at the top, each row with
 // how many frames it was held. A player is on the side his team is on; two on one side share it.
 struct input_row { int frames = 0, x = 0, y = 0; bool shoot = false, pass = false, turbo = false; };
@@ -376,7 +388,7 @@ struct pause_state
 };
 
 enum pause_id { ps_resume = 1, ps_volume, ps_shot, ps_video, ps_controls, ps_mods, ps_help, ps_quit, ps_coin0 = 20, ps_service = 30, ps_test, ps_reset,
-                ps_slot = 40, ps_state_save, ps_state_load, ps_lobby = 50, ps_leave, ps_names, ps_seat0 = 60, ps_person0 = 70 };
+                ps_slot = 40, ps_state_save, ps_state_load, ps_lobby = 50, ps_leave, ps_names, ps_photo, ps_seat0 = 60, ps_person0 = 70 };
 
 screen make_pause(const pause_state &st);
 void update_pause(screen &s, const pause_state &st);
