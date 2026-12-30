@@ -5463,13 +5463,15 @@ void app::choose_data_folder()
 			if (write_whole_file(probe, {})) { remove(probe.c_str()); m_paths = old; m_paths.portable = true; }
 		}
 	}
-	seed_data_dir(m_paths);
+	std::vector<std::string> seeded;
+	seed_data_dir(m_paths, &seeded);
 	m_base = m_paths.data_dir;
 	install_crash_dumps(m_base);
 	// NBAJAM_CRASH_TEST=1: crash here on purpose, to check that a dump is written
 	if (const char *ct = getenv("NBAJAM_CRASH_TEST")) if (*ct == '1') *(volatile int *)nullptr = 1;
 	applog::open(m_base);
 	SDL_Log("data folder: %s%s", m_base.c_str(), m_paths.portable ? " (portable)" : "");
+	for (const auto &l : seeded) SDL_Log("%s", l.c_str());
 #ifdef __ANDROID__
 	{
 		// online needs the INTERNET permission: a socket that cannot be made shows here (R7.1)

@@ -37,6 +37,8 @@ case $target in
     make -j"$j" BUILD=build/win CXX=x86_64-w64-mingw32-g++ CC=x86_64-w64-mingw32-gcc build/win/libcore.a
     make WIN_OUT=build/win-out SDL2W="$sdl" win
     cp build/win-out/NBAJamRecomp.exe "$exe_out"
+    # the data folder test, run on Windows by the installer job
+    x86_64-w64-mingw32-g++ -std=c++20 -O2 -static -Isrc/app tools/headless/pathtest.cpp src/app/paths.cpp -o build/win-out/pathtest.exe
     ;;
   *) echo "usage: $0 <linux|win|mac> <sdl_dir> <exe_out>" >&2; exit 2 ;;
 esac
