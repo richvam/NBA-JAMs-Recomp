@@ -1301,6 +1301,7 @@ int main(int argc, char **argv)
 			pause_state w = po;
 			w.watching = true; w.open_seats = 0b1010; w.people = h.people;
 			screen wp = make_pause(w);
+			CHECK(hp.find(ps_names) && !make_pause(pause_state()).find(ps_names), "Pause menu online: the players' names are switched there");
 			CHECK(hp.find(ps_lobby) && hp.find(ps_person0 + 2) && hp.find(ps_person0 + 4) && !hp.find(ps_person0) && !hp.find(ps_seat0 + 1) && !wp.find(ps_person0 + 2) && !wp.find(ps_lobby) &&
 			      wp.find(ps_seat0 + 1) && wp.find(ps_seat0 + 3) && !wp.find(ps_seat0), "Pause menu online: the host ends the game or removes somebody; who watches can take an open seat");
 			canvas c1(screen::kW, screen::kH), c2(screen::kW, screen::kH);
@@ -1552,11 +1553,29 @@ int main(int argc, char **argv)
 		CHECK(s.find(st_perf_hud) && b.perf_hud, "Settings: the frame time display switch round-trips");
 		CHECK(!settings_state().mod_messages, "Settings: mod messages are hidden by default");
 		a.mod_messages = true;
+		CHECK(settings_state().player_names == 2, "Settings: names are by each player by default");
+		a.player_names = 1;
 		show_settings(s, a);
 		read_settings(s, b);
+		CHECK(s.find(st_names) && b.player_names == 1, "Settings: Player names round-trips");
 		CHECK(s.find(st_mod_messages) && b.mod_messages, "Settings: the mod messages switch round-trips");
 		{
 			online_state ns;
+			// a short name stands still; a long one stands, goes by whole within its place, and is back where it was
+			auto drawn = [&](const std::string &n, unsigned ms, names_at at = names_at::seats) { canvas c(400, 254); draw_names(c, { { 1, n, false }, { 0, "KINGKONGFRESH00", false }, { 2, "MICHAELJORDAN", false }, { 3, "WWWWWWWWWWWWWWWW", false } }, at, theme(), ms); return c.px; };
+			auto one = [&](const std::string &n, unsigned ms) { canvas c(400, 254); draw_names(c, { { 1, n, false } }, names_at::seats, theme(), ms); return c; };
+			CHECK(one("RICH", 0).px == one("RICH", 5000).px && one("KINGKONGFRESH00", 0).px == one("KINGKONGFRESH00", 1900).px && one("KINGKONGFRESH00", 0).px != one("KINGKONGFRESH00", 3000).px, "Names: a short name stands still, a long one starts to scroll after two seconds");
+			const unsigned once = 2000 + unsigned(text_w("KINGKONGFRESH00", face::list) + 18) * 50;
+			CHECK(one("KINGKONGFRESH00", 0).px == one("KINGKONGFRESH00", once).px, "Names: a long name comes back to where it started");
+			bool inside = true, last = false;
+			for (unsigned ms = 0; ms < once; ms += 50)
+			{
+				canvas c = one("KINGKONGFRESH00", ms), d = one("KINGKONGFRESH0X", ms);
+				last = last || c.px != d.px;
+				for (int y = 0; y < c.h; y++) for (int x = 0; x < c.w; x++) if ((x < 126 - 37 || x > 126 + 37) && c.px[size_t(y) * c.w + x] != 0xff000000) inside = false;
+			}
+			CHECK(inside && last, "Names: a long name stays within its player's place, and its last letter comes by");
+			CHECK(drawn("RICH", 0, names_at::top) != drawn("RICH", 4000, names_at::top), "Names: at the top centre long names scroll too");
 			ns.nickname = "Rich";
 			screen nn = make_online(ns);
 			const item *ni = nn.find(on_name);

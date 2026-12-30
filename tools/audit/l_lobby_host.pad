@@ -16,7 +16,7 @@ shot
 tap guide
 wait 500
 expect pause
-tap down 3
+tap down 4
 tap a
 wait 300
 tap left
@@ -36,7 +36,7 @@ expect game
 shot
 tap guide
 wait 500
-tap down 4
+tap down 5
 tap a
 wait 300
 tap left

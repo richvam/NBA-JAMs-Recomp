@@ -194,6 +194,9 @@ screen make_settings(const settings_state &st)
 		header("VERSION"),
 		picker(st_mht_version, "Maximum Hangtime", { "1.3", "1.03" }, st.mht_version),
 		label("When both are in roms/. 1.03 (MAME"), label("nbamht.zip) has hot spots built in; 1.3"), label("is built from the source zip."),
+		header("ONLINE"),
+		picker(st_names, "Player names", names_choices(), st.player_names),
+		label("Over online games and their replays."),
 		header("LUA MODS"),
 		toggle(st_mod_messages, "Show mod messages", st.mod_messages),
 		label("At the bottom of the game, such as a"), label("scored alley-oop. Errors always show."),
@@ -250,7 +253,7 @@ void show_settings(screen &s, const settings_state &st)
 	auto tog = [&](int id, bool v) { if (item *i = s.find(id)) i->on = v; };
 	auto sli = [&](int id, float v) { if (item *i = s.find(id)) i->value = std::clamp(v, i->min, i->max); };
 	if (item *i = s.find(st_sides)) i->choices = st.side_names;
-	pick(st_shape, st.shape); pick(st_max_wide, st.max_wide); pick(st_scaling, st.scaling); pick(st_shader, st.shader); pick(st_sides, st.sides); pick(st_country, st.country); pick(st_quick_pad, st.quick_pad); pick(st_pause, st.pause_buttons); pick(st_frame_rate, st.frame_rate); pick(st_mht_version, st.mht_version);
+	pick(st_shape, st.shape); pick(st_max_wide, st.max_wide); pick(st_scaling, st.scaling); pick(st_shader, st.shader); pick(st_sides, st.sides); pick(st_country, st.country); pick(st_quick_pad, st.quick_pad); pick(st_pause, st.pause_buttons); pick(st_frame_rate, st.frame_rate); pick(st_mht_version, st.mht_version); pick(st_names, st.player_names);
 	tog(st_fullscreen, st.fullscreen); tog(st_tv, st.tv_margins); tog(st_frame_log, st.frame_log); tog(st_perf_hud, st.perf_hud); tog(st_mod_messages, st.mod_messages); tog(st_free_play, st.free_play); tog(st_players, st.four_players); tog(st_clips, st.video_clips); tog(st_news, st.news); tog(st_save_states, st.save_states);
 	sli(st_scanlines, st.scanlines); sli(st_volume, st.volume); sli(st_menu_volume, st.menu_volume);
 	tog(st_menu_music, st.menu_music); tog(st_menu_sounds, st.menu_sounds);
@@ -264,7 +267,7 @@ void read_settings(const screen &s, settings_state &st)
 	auto pick = [&](int id, int &v) { if (const item *i = m.find(id)) v = i->choice; };
 	auto tog = [&](int id, bool &v) { if (const item *i = m.find(id)) v = i->on; };
 	auto sli = [&](int id, float &v) { if (const item *i = m.find(id)) v = std::round(i->value * 10.0f) / 10.0f; };
-	pick(st_shape, st.shape); pick(st_max_wide, st.max_wide); pick(st_scaling, st.scaling); pick(st_shader, st.shader); pick(st_sides, st.sides); pick(st_country, st.country); pick(st_quick_pad, st.quick_pad); pick(st_pause, st.pause_buttons); pick(st_frame_rate, st.frame_rate); pick(st_mht_version, st.mht_version);
+	pick(st_shape, st.shape); pick(st_max_wide, st.max_wide); pick(st_scaling, st.scaling); pick(st_shader, st.shader); pick(st_sides, st.sides); pick(st_country, st.country); pick(st_quick_pad, st.quick_pad); pick(st_pause, st.pause_buttons); pick(st_frame_rate, st.frame_rate); pick(st_mht_version, st.mht_version); pick(st_names, st.player_names);
 	tog(st_fullscreen, st.fullscreen); tog(st_tv, st.tv_margins); tog(st_frame_log, st.frame_log); tog(st_perf_hud, st.perf_hud); tog(st_mod_messages, st.mod_messages); tog(st_free_play, st.free_play); tog(st_players, st.four_players); tog(st_clips, st.video_clips); tog(st_news, st.news); tog(st_save_states, st.save_states);
 	sli(st_scanlines, st.scanlines); sli(st_volume, st.volume); sli(st_menu_volume, st.menu_volume);
 	tog(st_menu_music, st.menu_music); tog(st_menu_sounds, st.menu_sounds);
@@ -966,6 +969,7 @@ screen make_watch(const watch_state &st)
 	            button(wt_export, "Export this replay"), slider(wt_volume, "Volume", st.volume, 0, 1, 0.1f), toggle(wt_inputs, "Show the inputs", st.inputs),
 	            picker(wt_style, "Shown as", { "Letters", "Xbox", "PlayStation" }, st.style), button(wt_shot, "Screenshot"),
 	            header(""), button(wt_quit, "Back to the replays") };
+	if (st.names >= 0) p.items.insert(p.items.begin() + 10, picker(wt_names, "Player names", names_choices(), st.names));
 	panel help;
 	help.title = "While watching";
 	help.r = { 0.58f, 0.0f, 0.42f, 1.0f };
@@ -999,6 +1003,7 @@ void update_watch(screen &s, const watch_state &st)
 	if (item *i = s.find(wt_volume)) i->value = st.volume;
 	if (item *i = s.find(wt_inputs)) i->on = st.inputs;
 	if (item *i = s.find(wt_style)) i->choice = st.style;
+	if (item *i = s.find(wt_names)) i->choice = std::max(st.names, 0);
 	for (size_t k = 0; k < st.views.size(); k++) if (item *i = s.find(int(wt_view0 + k))) i->on = st.views[k].on;
 }
 
@@ -1357,6 +1362,117 @@ void draw_inputs(canvas &cv, const std::vector<input_list> &players, button_styl
 	}
 }
 
+// ---------------------------------------------------------------- the players' names
+const std::vector<std::string> &names_choices()
+{
+	static const std::vector<std::string> v = { "Off", "Top centre", "By each player" };
+	return v;
+}
+
+// In the lettering of the game: Hangtime's own 9 pixel letters on a panel like its clock's; NBA
+// JAM has none that small, so its names are in the project's letters in the yellow of its name
+// plates, with nothing behind them, as there. A name too long for its place stands for two
+// seconds, goes round once to the left and stands again.
+void draw_names(canvas &cv, const std::vector<name_tag> &who, names_at where, const theme &t, unsigned now_ms)
+{
+	if (where == names_at::off || who.empty()) return;
+	const rom_art::font *own = t.list_font.get();
+	const int h = own ? own->cap_h : text_h(face::list);
+	auto width = [&](const std::string &s) { return own ? text_w(s, *own) : text_w(s, face::list); };
+	auto put_on = [&](canvas &to, int x, int y, const std::string &s, bool me, bool quiet)
+	{
+		if (own) draw_text(to, x, y, s, *own, me ? 0xffffffff : quiet ? 0xffff7060 : 0xffffff48);
+		else draw_text(to, x, y, s, face::list, quiet ? ink_of(0xffffffff) : me ? ink{ 0xffffffc0, 0xffffc820, 0xff000000 } : ink{ 0xffffe040, 0xffe88800, 0xff000000 });
+	};
+	auto put = [&](int x, int y, const std::string &s, bool me, bool quiet) { put_on(cv, x, y, s, me, quiet); };
+	// a name in at most `room` pixels: whole, or the part of it that is passing by
+	auto put_name = [&](int x, int y, int room, const std::string &s, bool me)
+	{
+		const int w = width(s);
+		if (w <= room) { put(x, y, s, me, false); return; }
+		const int round = w + 18, hold = 2000, per_px = 50;              // 20 pixels a second
+		const int on = std::max(0, (int(now_ms % unsigned(hold + round * per_px)) - hold) / per_px);
+		// drawn on a copy of the picture as wide as the room, which cuts it at both ends
+		canvas part(room + 2, h + 6);
+		auto copy = [&](bool back)
+		{
+			for (int j = 0; j < part.h; j++) for (int i = 0; i < part.w; i++)
+			{
+				const int cx = x - 1 + i, cy = y - 2 + j;
+				if (cx < 0 || cy < 0 || cx >= cv.w || cy >= cv.h) continue;
+				uint32_t &a = cv.px[size_t(cy) * cv.w + cx], &b = part.px[size_t(j) * part.w + i];
+				if (back) a = b; else b = a;
+			}
+		};
+		copy(false);
+		put_on(part, 1 - on, 2, s, me, false);
+		put_on(part, 1 - on + round, 2, s, me, false);
+		copy(true);
+	};
+	auto plate = [&](int x, int y, int w)
+	{
+		if (!own) return;
+		cv.blend(x - 5, y - 3, w + 10, h + 6, t.panel, 200);
+		cv.fill(x - 5, y - 3, w + 10, 1, t.panel_edge);
+		cv.fill(x - 5, y + h + 2, w + 10, 1, t.panel_edge);
+	};
+	if (where == names_at::seats)
+	{
+		// the game gives each player a quarter of its 400 columns; the wide view moves the plates
+		// apart (wide_view::hud_shift)
+		static const int at[4] = { 46, 126, 273, 351 }, strip[4] = { 50, 150, 250, 350 };
+		for (const name_tag &n : who)
+		{
+			if (n.seat < 0 || n.seat > 3) continue;
+			const int w = std::min(width(n.name), own ? 66 : 72);           // a plate is wider than its name
+			const int cx = at[n.seat] + (cv.w - 400) / 2 + (strip[n.seat] - 200) * (cv.w - 400) / 400, x = std::clamp(cx - w / 2, 6, std::max(6, cv.w - 6 - w));
+			plate(x, own ? 34 : 33, w);
+			put_name(x, own ? 34 : 33, w, n.name, n.me);
+		}
+		return;
+	}
+	// one line: the longest names get less room, together, until all fit
+	std::vector<const name_tag *> team[2];
+	for (const name_tag &n : who) if (n.seat >= 0 && n.seat < 4) team[n.seat / 2].push_back(&n);
+	const int gap = width("A") * 2 / 3, amp = width("&") + 2 * gap;
+	const rom_art::font *big = own ? own : t.title_font && t.title_font->cap_h <= 13 && t.title_font->has('V') && t.title_font->has('S') ? t.title_font.get() : nullptr;
+	const std::string vs = "VS";
+	const int vw = big ? text_w(vs, *big) : width(vs);
+	const bool both = !team[0].empty() && !team[1].empty();
+	int room = std::min(cv.w, 400) - 24 - (both ? vw + 4 * gap : 0), n = 0;
+	for (auto &tm : team) { n += int(tm.size()); if (tm.size() > 1) room -= amp; }
+	if (!n) return;
+	int most = room, total = 0;
+	for (;; most--)
+	{
+		total = 0;
+		for (auto &tm : team) for (auto *g : tm) total += std::min(most, width(g->name));
+		if (total <= room || most < 20) break;
+	}
+	for (auto &tm : team) if (tm.size() > 1) total += amp;
+	if (both) total += vw + 4 * gap;
+	int x = (cv.w - total) / 2;
+	const int y = own ? 40 : 36;
+	plate(x, y, total);
+	for (int k = 0; k < 2; k++)
+	{
+		for (size_t i = 0; i < team[k].size(); i++)
+		{
+			if (i) { put(x + gap, y, "&", false, true); x += amp; }
+			const int w = std::min(most, width(team[k][i]->name));
+			put_name(x, y, w, team[k][i]->name, team[k][i]->me);
+			x += w;
+		}
+		if (!k && both)
+		{
+			x += 2 * gap;
+			if (big && big != own) draw_text(cv, x, y - (big->cap_h - h) / 2, vs, *big);
+			else put(x, y, vs, false, true);
+			x += vw + 2 * gap;
+		}
+	}
+}
+
 // ---------------------------------------------------------------- pause menu (U5)
 screen make_pause(const pause_state &st)
 {
@@ -1370,6 +1486,7 @@ screen make_pause(const pause_state &st)
 	game.items = { button(ps_resume, "Resume"), slider(ps_volume, "Volume", st.volume, 0, 1, 0.1f), button(ps_shot, "Screenshot"),
 	               header("SETTINGS"), button(ps_video, "Video and sound"), button(ps_controls, "Controls"), button(ps_help, "Help: the controls"),
 	               header(""), button(ps_quit, st.online ? "Leave the lobby" : "Quit to the game list") };
+	if (st.online) game.items.insert(game.items.begin() + 3, picker(ps_names, "Player names", names_choices(), st.names));
 	if (st.online && st.can_kick) game.items.insert(game.items.end() - 1, button(ps_lobby, "Back to the lobby"));
 	panel coins;
 	coins.title = "Insert a coin";
@@ -1421,6 +1538,7 @@ void update_pause(screen &s, const pause_state &st)
 	if (item *i = s.find(ps_service)) i->value_text = st.service ? "+" + std::to_string(st.service) : "";
 	if (item *i = s.find(ps_test)) i->on = st.test;
 	if (item *i = s.find(ps_volume)) i->value = st.volume;
+	if (item *i = s.find(ps_names)) i->choice = st.names;
 	const bool states = st.states && !st.online && s.find(ps_slot);
 	if (states)
 	{

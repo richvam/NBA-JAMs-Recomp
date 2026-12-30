@@ -75,6 +75,9 @@ static void file_tests()
 		if (f % replay::kCheckEvery == 0) a.checks.push_back(f);
 		a.add(in, f == 1234);
 	}
+	const size_t plain = a.encode().size();
+	{ replay e = a; e.note_name(1, ""); check(e.names.empty() && e.encode() == a.encode(), "a replay without names is the file it always was"); }
+	a.names = { { 0, 0, "Rich" }, { 0, 2, "KingKong" }, { 900, 2, "" }, { 1200, 2, "Dana" } };
 	const std::vector<uint8_t> file = a.encode();
 	replay b;
 	std::string err;
@@ -82,6 +85,8 @@ static void file_tests()
 	check(b.build == a.build && b.game == a.game && b.mods == a.mods && b.started_at == a.started_at && b.players == 2 && b.online && b.fingerprint == a.fingerprint &&
 	      b.seed == 77 && b.end_hash == 5 && b.nvram == a.nvram && b.checks == a.checks && b.length == n, "its header, NVRAM, seed and hashes are the same");
 	check(!b.dips.free_play && b.dips.country == 2 && !b.dips.video_clips && b.dips.four_players, "its cabinet switches are the same");
+	check(plain < file.size() && b.names.size() == 4 && b.name_at(0, 5) == "Rich" && b.name_at(2, 899) == "KingKong" && b.name_at(2, 1000).empty() && b.name_at(2, 1200) == "Dana" && b.name_at(1, 9999).empty(),
+	      "the players' names are kept, with when each took a seat or left it");
 	check(b.answers.size() == 2 && b.answers[0].ok && b.answers[0].text == a.answers[0].text && !b.answers[1].ok, "the mods' answers are the same");
 	bool same = b.count() == n, resets = true;
 	for (uint32_t f = 0; f < n && same; f++)

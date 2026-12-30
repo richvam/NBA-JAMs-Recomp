@@ -71,6 +71,7 @@ struct settings_state
 	bool tv_margins = false;              // the menus kept inside the safe area of a TV (U7.2)
 	bool frame_log = false;               // frame_times.log in the data folder (W5.3, R7.6)
 	bool perf_hud = false;                // frame rate and frame times drawn over the game (F10)
+	int player_names = 2;                 // a names_at
 	bool mod_messages = false;            // what Lua mods report, at the bottom of the game
 	int frame_rate = 0;                  // 0 original, 1 match the display, 2 smooth (blended)
 	float volume = 0.8f;
@@ -89,7 +90,7 @@ struct settings_state
 	std::string dual_status;             // what the activity found, e.g. "Second screen: 1240 x 1080, in use"
 };
 
-enum settings_id { st_shape = 1, st_scaling, st_shader, st_scanlines, st_sides, st_fullscreen, st_volume, st_free_play, st_players, st_country, st_clips, st_news, st_pause, st_menu_music, st_menu_sounds, st_menu_volume, st_tv, st_save_states, st_quick_pad, st_max_wide, st_touch, st_touch_size, st_touch_opacity, st_touch_arrange, st_touch_reset, st_frame_log, st_perf_hud, st_dual_screen, st_frame_rate, st_mht_version, st_mod_messages };
+enum settings_id { st_shape = 1, st_scaling, st_shader, st_scanlines, st_sides, st_fullscreen, st_volume, st_free_play, st_players, st_country, st_clips, st_news, st_pause, st_menu_music, st_menu_sounds, st_menu_volume, st_tv, st_save_states, st_quick_pad, st_max_wide, st_touch, st_touch_size, st_touch_opacity, st_touch_arrange, st_touch_reset, st_frame_log, st_perf_hud, st_dual_screen, st_frame_rate, st_mht_version, st_mod_messages, st_names };
 
 // The controller buttons held for half a second to open the pause menu (U5.1). There is no
 // "none": Esc and the Guide button always open it as well, so it can never be unbound.
@@ -270,9 +271,18 @@ int replays_index(const screen &s, int last);              // the replay the pag
 void update_replays(screen &s, const replays_state &st, int sel);
 
 // The menu over a replay being watched
+// The players' names over the game, online and in replays of it. top: one line in the middle,
+// "A & B VS C & D", under the score; seats: each under that player's own plate
+enum class names_at { off, top, seats };
+const std::vector<std::string> &names_choices();
+struct name_tag { int seat = 0; std::string name; bool me = false; };   // seat: 0 to 3 as the game shows them, 0 and 1 the left team
+// a name too long for its place scrolls; now_ms moves it
+void draw_names(canvas &cv, const std::vector<name_tag> &who, names_at where, const theme &t, unsigned now_ms);
+
 struct watch_state
 {
 	std::string game;
+	int names = 2;                       // a names_at; -1: the replay has none
 	int pos = 0, length = 0;             // seconds
 	int speed = 2;                       // index into watch_speeds()
 	float volume = 0.8f;
@@ -281,7 +291,7 @@ struct watch_state
 	std::vector<replays_state::row::view> views;               // mods that can be shown over it
 };
 
-enum watch_id { wt_resume = 1, wt_pos, wt_speed, wt_restart, wt_take_over, wt_export, wt_volume, wt_inputs, wt_style, wt_shot, wt_quit, wt_view0 = 50 };
+enum watch_id { wt_resume = 1, wt_pos, wt_speed, wt_restart, wt_take_over, wt_export, wt_volume, wt_inputs, wt_style, wt_shot, wt_quit, wt_names, wt_view0 = 50 };
 
 const std::vector<std::string> &watch_speeds();
 std::string clock_text(int seconds);                       // 1:05, 1:02:05
@@ -355,6 +365,7 @@ struct pause_state
 	struct person { int place = 0; std::string name, status; bool me = false; };
 	std::vector<person> people;
 	bool can_kick = false, watching = false;
+	int names = 2;                       // a names_at
 	int open_seats = 0;                  // a bit each
 	// save states (roadmap N1.4): shown only when they are on in the settings and the game
 	// is offline; slots[n] says what is in slot n ("" when it is empty)

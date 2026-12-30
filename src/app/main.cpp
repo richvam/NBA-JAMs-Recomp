@@ -241,6 +241,7 @@ static std::string joined_names(const std::vector<std::string> &v)
 	return s;
 }
 
+static const char *const kNamesIds[3] = { "off", "top", "seats" };
 static const char *const kButtonStyleIds[ui::kButtonStyles] = { "letters", "xbox", "playstation" };
 
 struct config
@@ -266,6 +267,7 @@ struct config
 	int replay_buttons = 0;       // replay_buttons=letters, xbox or playstation: how those are drawn (ui::button_style)
 	std::vector<std::string> replay_views;   // replay_views=a.lua,b.lua: Lua mods shown over a replay that was recorded without them
 	bool perf_hud = false;        // perf_hud=1: frame rate and frame times over the game (F10)
+	int player_names = 2;         // player_names=off, top or seats (ui::names_at): names over online games and their replays
 	bool mod_messages = false;    // mod_messages=1: what Lua mods log is shown over the game (script errors always are)
 	bool frame_log = false;       // frame_time_log=1: one line per 120 game frames in frame_times.log (W5.3)
 	int max_wide = 0;             // the widest true widescreen view (W5.2): 0 as wide as the window, 1 16:9, 2 21:9
@@ -326,7 +328,7 @@ static void save_config(const std::string &path, config &c)
 	f << "# NBA JAM Recomp - configuration\n[general]\n# news=1 asks github.com once at start for the latest release (only to tell you; nothing is downloaded)\nnews=" << c.news << "\n# pause_button: held on a controller for the pause menu (Esc and Guide always work): start (one second; a quick press still goes to the game), start+back or l3+r3 (half a second)\npause_button=" << (c.pause_buttons == 2 ? "l3+r3" : c.pause_buttons == 1 ? "start+back" : "start") << "\n# quick_save_pad: controller shortcut for save and load while playing offline: off, back+l3r3 (hold Back, click the left stick to save, the right stick to load) or back+rstick (hold Back, push the right stick left to save, right to load)\nquick_save_pad=" << (c.quick_pad == 2 ? "back+rstick" : c.quick_pad == 1 ? "back+l3r3" : "off") << "\n# save_states=1 adds Save and Load (three slots per game) to the pause menu of an offline game\nsave_states=" << c.save_states << "\n# mht_version: the Maximum Hangtime to play when both are in roms/: 1.3 (built from the source zip) or 1.03 (MAME nbamht.zip, which has the hot spots)\nmht_version=" << (c.mht_version == 1 ? "1.03" : "1.3") << "\n# the menus play the highlighted game's own music and sounds, from its ROMs\nmenu_music=" << c.menu_music << "\nmenu_sounds=" << c.menu_sounds << "\nmenu_volume=" << c.menu_volume << "\n\n[video]\n# scale: size of the window in multiples of 400x300; 0 = chosen from the screen size\nscale=" << c.scale << "\nfullscreen=" << c.fullscreen << "\n# tv_margins=1 keeps the menus 5% in from each edge, for TVs that cut the edges off\ntv_margins=" << c.tv_margins
 	  << "\n# shader: 0 sharp, 1 smooth, 2 scanlines, 3 CRT, 4 curved CRT\nshader=" << c.shader
 	  << "\n# view: original (4:3), widescreen (more of the court in play; all five games) or stretch (fills the window, distorted).\nview=" << view_shape_id(c.shape)
-	  << "\n# scaling: integer (whole multiples of the game's lines), fit (fills the height, crisp pixels), smooth (fills the height, filtered)\nscaling=" << view_scaling_id(c.scaling) << "\n# frame_time_log=1 writes how long each 120 game frames took to draw to frame_times.log in the data folder\nframe_time_log=" << c.frame_log << "\n# frame_rate: original (the game's own rate, about 54.7 frames a second), display (one game frame each screen refresh, with vsync: on a 60 Hz screen the game runs about 10% faster), smooth (with vsync, at the screen's rate, neighbouring game frames blended; same game speed). Online games always use original\nframe_rate=" << (c.frame_rate == 1 ? "display" : c.frame_rate == 2 ? "smooth" : "original") << "\n# perf_hud=1 shows the frame rate and frame times over the game (F10 switches it)\nperf_hud=" << c.perf_hud << "\n# mod_messages=1 shows what Lua mods report (an alley-oop scored...) at the bottom of the game; the log file has it either way, and script errors always show\nmod_messages=" << c.mod_messages << "\n# replay_inputs=1 shows what each player pressed at the sides while a replay plays (I switches it)\nreplay_inputs=" << c.replay_inputs << "\n# replay_buttons: letters (S shoot, P pass, T turbo), xbox or playstation (the buttons they are on in each player's control profile)\nreplay_buttons=" << kButtonStyleIds[c.replay_buttons] << "\n# takeover_time: how long you play when you take over a replay, in seconds: 15, 30, 60 or 0 (no limit)\ntakeover_time=" << ui::takeover_limits()[size_t(c.take_limit)] << "\n# takeover_countdown: the count before it starts, in seconds: 0, 3, 5 or 10\ntakeover_countdown=" << ui::takeover_counts()[size_t(c.take_count)] << "\n# replay_views: Lua mods that only show something (hitboxes.lua...), shown over every replay of a game they are for\nreplay_views=" << joined_names(c.replay_views) << "\n# max_view_width: the widest the Widescreen view gets: widest (as wide as the window, up to 1000 columns), 16:9 or 21:9; a wider window gets sides\nmax_view_width=" << (c.max_wide == 1 ? "16:9" : c.max_wide == 2 ? "21:9" : "widest") << "\n# side_fill: around a 4:3 picture on a wider screen: black, blur (the picture, blurred and dimmed), overlay (an image from overlays/ in the data folder)\nside_fill=" << (c.side_fill == 1 ? "blur" : c.side_fill == 2 ? "overlay" : "black") << "\noverlay=" << c.overlay << "\n# overlay_opacity: 0.1 to 1, for overlays with a transparent opening\noverlay_opacity=" << c.overlay_opacity << "\nscanline_strength=" << c.scan_strength
+	  << "\n# scaling: integer (whole multiples of the game's lines), fit (fills the height, crisp pixels), smooth (fills the height, filtered)\nscaling=" << view_scaling_id(c.scaling) << "\n# frame_time_log=1 writes how long each 120 game frames took to draw to frame_times.log in the data folder\nframe_time_log=" << c.frame_log << "\n# frame_rate: original (the game's own rate, about 54.7 frames a second), display (one game frame each screen refresh, with vsync: on a 60 Hz screen the game runs about 10% faster), smooth (with vsync, at the screen's rate, neighbouring game frames blended; same game speed). Online games always use original\nframe_rate=" << (c.frame_rate == 1 ? "display" : c.frame_rate == 2 ? "smooth" : "original") << "\n# perf_hud=1 shows the frame rate and frame times over the game (F10 switches it)\nperf_hud=" << c.perf_hud << "\n# mod_messages=1 shows what Lua mods report (an alley-oop scored...) at the bottom of the game; the log file has it either way, and script errors always show\nmod_messages=" << c.mod_messages << "\n# player_names: the players' names over online games and their replays: off, top (in the middle under the score) or seats (under each player's plate)\nplayer_names=" << kNamesIds[c.player_names] << "\n# replay_inputs=1 shows what each player pressed at the sides while a replay plays (I switches it)\nreplay_inputs=" << c.replay_inputs << "\n# replay_buttons: letters (S shoot, P pass, T turbo), xbox or playstation (the buttons they are on in each player's control profile)\nreplay_buttons=" << kButtonStyleIds[c.replay_buttons] << "\n# takeover_time: how long you play when you take over a replay, in seconds: 15, 30, 60 or 0 (no limit)\ntakeover_time=" << ui::takeover_limits()[size_t(c.take_limit)] << "\n# takeover_countdown: the count before it starts, in seconds: 0, 3, 5 or 10\ntakeover_countdown=" << ui::takeover_counts()[size_t(c.take_count)] << "\n# replay_views: Lua mods that only show something (hitboxes.lua...), shown over every replay of a game they are for\nreplay_views=" << joined_names(c.replay_views) << "\n# max_view_width: the widest the Widescreen view gets: widest (as wide as the window, up to 1000 columns), 16:9 or 21:9; a wider window gets sides\nmax_view_width=" << (c.max_wide == 1 ? "16:9" : c.max_wide == 2 ? "21:9" : "widest") << "\n# side_fill: around a 4:3 picture on a wider screen: black, blur (the picture, blurred and dimmed), overlay (an image from overlays/ in the data folder)\nside_fill=" << (c.side_fill == 1 ? "blur" : c.side_fill == 2 ? "overlay" : "black") << "\noverlay=" << c.overlay << "\n# overlay_opacity: 0.1 to 1, for overlays with a transparent opening\noverlay_opacity=" << c.overlay_opacity << "\nscanline_strength=" << c.scan_strength
 	  << "\n# opengl=0 uses the basic SDL renderer (no shaders)\nopengl=" << c.use_opengl
 	  << "\n\n[touch]\n# touch_controls: auto (on a touch screen while no controller is connected), on or off\ntouch_controls=" << (c.touch_mode == 1 ? "on" : c.touch_mode == 2 ? "off" : "auto")
 	  << "\n\n[screens]\n# dual_screen (Android with two screens): auto (the game on the larger screen), this (the screen the app opens on), other, off (one screen only)\ndual_screen=" << (c.dual_screen == 1 ? "this" : c.dual_screen == 2 ? "other" : c.dual_screen == 3 ? "off" : "auto")
@@ -383,6 +385,7 @@ static void load_config(const std::string &path, config &c)
 		else if (k == "frame_time_log") c.frame_log = atoi(v.c_str()) != 0;
 		else if (k == "perf_hud") c.perf_hud = atoi(v.c_str()) != 0;
 		else if (k == "mod_messages") c.mod_messages = atoi(v.c_str()) != 0;
+		else if (k == "player_names") { for (int i = 0; i < 3; i++) if (v == kNamesIds[i]) c.player_names = i; }
 		else if (k == "replay_inputs") c.replay_inputs = atoi(v.c_str()) != 0;
 		else if (k == "takeover_time") { for (size_t i = 0; i < ui::takeover_limits().size(); i++) if (atoi(v.c_str()) == ui::takeover_limits()[i]) c.take_limit = int(i); }
 		else if (k == "takeover_countdown") { for (size_t i = 0; i < ui::takeover_counts().size(); i++) if (atoi(v.c_str()) == ui::takeover_counts()[i]) c.take_count = int(i); }
@@ -586,6 +589,9 @@ private:
 	void net_give_state();
 	void net_pause(ui::pause_state &st);
 	int m_kick_place = -1;
+	void draw_player_names(canvas &cv);
+	ui::theme m_names_theme;             // of the running game (m_theme is the menus')
+	int m_names_game = -1;
 	cabinet_inputs net_seat_input(cabinet_inputs in);
 	int m_lobby_pick = -1;               // host: the place of who is being moved
 	bool m_lobby_voting = false, m_to_lobby = false;   // m_to_lobby: stop_game() keeps the online session
@@ -2348,8 +2354,37 @@ void app::stop_game(bool keep_resume)
 	SDL_SetWindowTitle(m_win, "NBA JAM Recomp");
 }
 
+// Who plays, over an online game or a replay of one
+void app::draw_player_names(canvas &cv)
+{
+	if (!m_cfg.player_names || m_cur_game < 0 || (!m_net_game && !m_play.active())) return;
+	const auto &sy = m_mods.symbols();
+	const auto kit = sy.find("TWOPLAYERS");
+	// set up as a two-player cabinet, controllers 1 and 2 have the seats 2 and 3: one a team
+	const bool two = kit != sy.end() && m_mach->peek16(kit->second) != 0;
+	std::vector<ui::name_tag> who;
+	for (int s = 0; s < (two ? 2 : 4); s++)
+	{
+		ui::name_tag t;
+		if (m_net_game) { if (m_net.gone(s)) continue; t.name = m_net.name_of(s); t.me = s == m_net.local_slot(); }
+		else t.name = m_play.recording().name_at(s, m_play.pos());
+		if (t.name.empty()) continue;
+		t.seat = two ? s + 1 : s;
+		who.push_back(std::move(t));
+	}
+	if (who.empty()) return;
+	if (m_names_game != m_cur_game)
+	{
+		const std::string id = game_list()[size_t(m_cur_game)].id;
+		m_names_theme = ui::make_theme(ui::load_theme_spec(ui::theme_id_for_game(id), m_base), art_of(id));
+		m_names_game = m_cur_game;
+	}
+	ui::draw_names(cv, who, ui::names_at(m_cfg.player_names), m_names_theme, SDL_GetTicks());
+}
+
 void app::draw_overlay(canvas &cv)
 {
+	draw_player_names(cv);
 	if (watching()) { draw_watch_inputs(cv); draw_watch(cv); }
 	if (taking()) draw_take(cv);
 	if (m_show_help && watching())
@@ -2393,9 +2428,12 @@ void app::draw_overlay(canvas &cv)
 	}
 	if (m_net_game)
 	{
-		std::string tag = (m_net.seated() ? "NET P" + std::to_string(m_net.local_slot() + 1) : std::string("WATCHING")) + (m_cfg.net_name.empty() ? "" : " " + m_cfg.net_name) + " " + std::to_string(m_net.ping_ms()) + "ms";
-		cv.blend(cv.w - cv.text_w(tag) - 6, 0, cv.text_w(tag) + 6, 10, 0xff000000, 140);
-		cv.text(cv.w - cv.text_w(tag) - 3, 1, tag, 0xff80ff80, 1, false);
+		std::string tag = (m_net.seated() ? "NET P" + std::to_string(m_net.local_slot() + 1) : std::string("WATCHING")) + (m_cfg.net_name.empty() || m_cfg.player_names ? "" : " " + m_cfg.net_name) + " " + std::to_string(m_net.ping_ms()) + "ms";
+		// at the bottom: the top right corner is player 4's name
+		const bool under = !m_message.empty() && SDL_GetTicks() < m_message_until;
+		const int ty = cv.h - 10 - (under ? 14 : 0);
+		cv.blend(cv.w - cv.text_w(tag) - 6, ty, cv.text_w(tag) + 6, 10, 0xff000000, 140);
+		cv.text(cv.w - cv.text_w(tag) - 3, ty + 1, tag, 0xff80ff80, 1, false);
 		if (m_net.desynced())
 		{
 			cv.blend(0, 12, cv.w, 12, 0xff800000, 200);
@@ -2725,6 +2763,7 @@ ui::settings_state app::settings_now()
 	st.frame_log = m_cfg.frame_log;
 	st.perf_hud = m_cfg.perf_hud;
 	st.mod_messages = m_cfg.mod_messages;
+	st.player_names = m_cfg.player_names;
 	st.frame_rate = m_cfg.frame_rate;
 	st.volume = m_cfg.volume;
 	st.free_play = m_cfg.dips.free_play; st.four_players = m_cfg.dips.four_players; st.video_clips = m_cfg.dips.video_clips; st.country = m_cfg.dips.country;
@@ -2768,6 +2807,7 @@ void app::apply_settings(const ui::settings_state &want)
 	m_cfg.frame_log = want.frame_log;
 	m_cfg.perf_hud = want.perf_hud;
 	m_cfg.mod_messages = want.mod_messages;
+	m_cfg.player_names = std::clamp(want.player_names, 0, 2);
 	m_cfg.frame_rate = std::clamp(want.frame_rate, 0, 2);
 	m_cfg.touch_mode = std::clamp(want.touch_mode, 0, 2);
 	m_cfg.dual_screen = std::clamp(want.dual_screen, 0, 3);
@@ -3618,8 +3658,8 @@ void app::net_lobby_frame()
 	if (host)
 	{
 		m_net.set_lobby_mods(game >= 0 ? net_mod_names(game_list()[size_t(game)].id) : "");
-		if (game >= 0) m_sel = game;
 	}
+	if (game >= 0) m_sel = game;            // the look of the menus follows the next game
 	if (m_lobby_pick >= 0 && (!host || !m_net.place(m_lobby_pick).on)) m_lobby_pick = -1;
 	const bool voting = m_net.vote_on();
 	if (m_lobby_voting && !voting && game >= 0) message(std::string("The vote: ") + game_list()[size_t(game)].title, 5000);
@@ -3934,6 +3974,8 @@ bool app::step_game(bool menu_open)
 		m_mods.frame();
 		ran = true;
 	}
+	if (ran && m_net_game && m_rec_on)
+		for (int s = 0; s < netplay::SEATS; s++) m_rec.note_name(s, m_net.gone(s) ? "" : m_net.name_of(s));
 	for (const auto &l : m_mods.take_log(!m_cfg.mod_messages)) if (!m_play.seeking()) message(l, 4000);
 	if (ran)
 	{
@@ -4781,6 +4823,7 @@ ui::watch_state app::watch_now()
 	st.speed = m_watch_speed;
 	st.volume = m_cfg.volume;
 	st.inputs = m_cfg.replay_inputs;
+	st.names = m_play.recording().names.empty() ? -1 : m_cfg.player_names;
 	st.style = m_cfg.replay_buttons;
 	st.views = watch_views(m_play.recording().game, m_play.recording().mods);
 	return st;
@@ -4801,6 +4844,7 @@ bool app::watch_menu_frame()
 		if (r.what == ui::result::changed && it)
 		{
 			if (r.id == ui::wt_volume) m_cfg.volume = std::clamp(std::round(it->value * 10.0f) / 10.0f, 0.0f, 1.0f);
+			if (r.id == ui::wt_names) { m_cfg.player_names = std::clamp(it->choice, 0, 2); save_config(m_cfgpath, m_cfg); }
 			if (r.id == ui::wt_inputs) { m_cfg.replay_inputs = it->on; save_config(m_cfgpath, m_cfg); }
 			if (r.id == ui::wt_style) { m_cfg.replay_buttons = std::clamp(it->choice, 0, ui::kButtonStyles - 1); save_config(m_cfgpath, m_cfg); }
 			if (r.id >= ui::wt_view0)
@@ -5156,6 +5200,7 @@ bool app::pause_shortcut()
 void app::net_pause(ui::pause_state &st)
 {
 	if (!m_net_game) return;
+	st.names = m_cfg.player_names;
 	st.can_kick = m_net.role() == netplay::mode::host;
 	st.watching = !m_net.seated();
 	const auto links = m_net.links();
@@ -5237,6 +5282,7 @@ bool app::pause_frame()
 		if (r.what == ui::result::yes && r.id == ui::ps_person0) { m_net.kick(m_kick_place); continue; }
 		if (r.what == ui::result::changed && it)
 		{
+			if (r.id == ui::ps_names) { m_cfg.player_names = std::clamp(it->choice, 0, 2); save_config(m_cfgpath, m_cfg); }
 			if (r.id == ui::ps_volume) m_cfg.volume = std::clamp(std::round(it->value * 10.0f) / 10.0f, 0.0f, 1.0f);
 			if (r.id == ui::ps_test && !m_net_game) { m_test = it->on; message(m_test ? "TEST switch: ON (service menu)" : "TEST switch: OFF", 2000); }
 			if (r.id == ui::ps_slot) m_state_slot = std::clamp(it->choice, 0, 2);
