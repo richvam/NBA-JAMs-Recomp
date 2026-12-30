@@ -434,6 +434,12 @@ jobs:
           path: dist-out/*
           if-no-files-found: error
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: test-windows-x64
+          path: build/win-out/pathtest.exe
+          if-no-files-found: error
+
   windows-installer:
     name: Windows installer (Inno Setup; silent install and uninstall)
     needs: windows
@@ -445,6 +451,17 @@ jobs:
         with:
           name: windows-x64
           path: pkg
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: test-windows-x64
+          path: tests
+
+      - name: Data folder test, on Windows
+        shell: pwsh
+        run: |
+          tests\pathtest.exe
+          if ($LASTEXITCODE -ne 0) { throw "pathtest failed" }
 
       - name: Build the installer
         shell: pwsh

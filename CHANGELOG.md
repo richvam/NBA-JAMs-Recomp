@@ -209,6 +209,7 @@ Sections, in this order: **Added**, **Changed**, **Fixed**, **Online**, **Known 
 - The README files describe the menus and the pause menu first; the F-keys are shortcuts.
 
 ### Fixed
+- Windows (installed copies): an update now really replaces the included Lua mods you did not edit, and the game symbol tables. Until now the old files stayed, without a message. What was updated, or could not be, is in the log file. Also when the Windows user name has letters such as é or ñ.
 - Alley-oop mod (NBA JAM, T.E., SE): after a lob the player who jumped for it could no longer be steered, so he ran off into the stands or stood still until the next pass to him. He is steered again as soon as he lands, and no lob starts during an inbound or for a player who is falling or being shoved.
 - What Lua mods draw (Hitboxes, on-screen numbers) was too far left in the widescreen view.
 - With "Quarter length" or "No select timer" on, other Lua mods could say "not available on this game", and widescreen could be missing: the game was no longer recognised once its program was patched.
