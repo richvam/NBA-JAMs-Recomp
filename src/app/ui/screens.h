@@ -73,6 +73,8 @@ struct settings_state
 	bool frame_log = false;               // frame_times.log in the data folder (W5.3, R7.6)
 	bool perf_hud = false;                // frame rate and frame times drawn over the game (F10)
 	int player_names = 2;                 // a names_at
+	int chat = 0;                         // online chat over the game from: 0 everybody, 1 the players only, 2 no chat at all (N6)
+	bool chat_filter = true;              // rude words as ****
 	bool mod_messages = false;            // what Lua mods report, at the bottom of the game
 	int frame_rate = 0;                  // 0 original, 1 match the display, 2 smooth (blended)
 	float volume = 0.8f;
@@ -91,7 +93,7 @@ struct settings_state
 	std::string dual_status;             // what the activity found, e.g. "Second screen: 1240 x 1080, in use"
 };
 
-enum settings_id { st_shape = 1, st_scaling, st_shader, st_scanlines, st_sides, st_fullscreen, st_volume, st_free_play, st_players, st_country, st_clips, st_news, st_pause, st_menu_music, st_menu_sounds, st_menu_volume, st_tv, st_save_states, st_quick_pad, st_max_wide, st_touch, st_touch_size, st_touch_opacity, st_touch_arrange, st_touch_reset, st_frame_log, st_perf_hud, st_dual_screen, st_frame_rate, st_mht_version, st_mod_messages, st_names, st_full_height };
+enum settings_id { st_shape = 1, st_scaling, st_shader, st_scanlines, st_sides, st_fullscreen, st_volume, st_free_play, st_players, st_country, st_clips, st_news, st_pause, st_menu_music, st_menu_sounds, st_menu_volume, st_tv, st_save_states, st_quick_pad, st_max_wide, st_touch, st_touch_size, st_touch_opacity, st_touch_arrange, st_touch_reset, st_frame_log, st_perf_hud, st_dual_screen, st_frame_rate, st_mht_version, st_mod_messages, st_names, st_full_height, st_chat, st_chat_filter };
 
 // The controller buttons held for half a second to open the pause menu (U5.1). There is no
 // "none": Esc and the Guide button always open it as well, so it can never be unbound.
@@ -210,10 +212,14 @@ struct lobby_state
 	std::string connection;
 	struct link { std::string name, status; };
 	std::vector<link> links;
+	// N6: what was said, the oldest first; typing: a line is being typed on a keyboard, typed: it so far
+	std::vector<std::string> chat;
+	bool chat_on = true, typing = false;
+	std::string typed;
 	int people() const { int n = 0; for (auto &p : place) n += p.on; return n; }
 };
 
-enum lobby_id { lb_start = 1, lb_delay, lb_leave, lb_invite, lb_copy, lb_rollback, lb_game, lb_vote, lb_count, lb_kick, lb_put, lb_backup, lb_place0 = 20, lb_vote0 = 40 };
+enum lobby_id { lb_start = 1, lb_delay, lb_leave, lb_invite, lb_copy, lb_rollback, lb_game, lb_vote, lb_count, lb_kick, lb_put, lb_backup, lb_say, lb_place0 = 20, lb_vote0 = 40 };
 
 screen make_lobby(const lobby_state &st);
 void update_lobby(screen &s, const lobby_state &st);
@@ -379,6 +385,7 @@ struct pause_state
 	std::vector<person> people;
 	bool can_kick = false, watching = false;
 	int names = 2;                       // a names_at
+	bool chat = true;                    // online chat is on (N6)
 	int open_seats = 0;                  // a bit each
 	// save states (roadmap N1.4): shown only when they are on in the settings and the game
 	// is offline; slots[n] says what is in slot n ("" when it is empty)
@@ -388,7 +395,7 @@ struct pause_state
 };
 
 enum pause_id { ps_resume = 1, ps_volume, ps_shot, ps_video, ps_controls, ps_mods, ps_help, ps_quit, ps_coin0 = 20, ps_service = 30, ps_test, ps_reset,
-                ps_slot = 40, ps_state_save, ps_state_load, ps_lobby = 50, ps_leave, ps_names, ps_photo, ps_seat0 = 60, ps_person0 = 70 };
+                ps_slot = 40, ps_state_save, ps_state_load, ps_lobby = 50, ps_leave, ps_names, ps_photo, ps_say, ps_seat0 = 60, ps_person0 = 70 };
 
 screen make_pause(const pause_state &st);
 void update_pause(screen &s, const pause_state &st);

@@ -1,5 +1,6 @@
 // netplay.cpp - see netplay.h
 #include "netplay.h"
+#include "chat.h"
 #include <random>
 #include "nat.h"
 
@@ -560,6 +561,127 @@ void netplay::update_people()
 }
 
 // ---------------------------------------------------------------------------
+// chat (roadmap N6.1)
+//   'T' header confirmed count messages...
+// player to host: a message is its number (the player's own count) and the text;
+// host to player: its number in the lobby, the sender's place and name, and the text.
+// ---------------------------------------------------------------------------
+bool netplay::chat_allow(double &may, u32 &t, u32 now)
+{
+	if (t) may = std::min(double(CHAT_BURST), may + (now - t) / 1000.0);
+	t = now ? now : 1;
+	if (may < 1.0) return false;
+	may -= 1.0;
+	return true;
+}
+
+bool netplay::say(const std::string &text)
+{
+	const std::string s = chat::clean(text);
+	const u32 now = net_now_ms();
+	if (s.empty() || m_mode == mode::off || m_slot < 0) return false;
+	if (m_mode == mode::host)
+	{
+		if (!chat_allow(m_chat_may, m_chat_may_t, now)) return false;
+		chat_add(m_slot, s, now);
+		return true;
+	}
+	if (int(m_chat_out.size()) >= CHAT_QUEUE) return false;
+	chat_line c;
+	c.n = ++m_chat_id; c.text = s; c.t = now;
+	m_chat_out.push_back(c);
+	if (!m_peers.empty() && !m_host_left) chat_send(m_peers[0], now);
+	return true;
+}
+
+void netplay::chat_add(int place, const std::string &text, u32 now)
+{
+	chat_line c;
+	c.n = ++m_chat_n; c.place = place; c.name = name_of(place); c.text = text; c.t = now;
+	m_chat_log.push_back(c);
+	if (m_chat_log.size() > CHAT_KEEP) m_chat_log.erase(m_chat_log.begin());
+	m_chat_in.push_back({ place, place == m_slot, c.name, text });
+	for (auto &p : m_peers) chat_send(p, now);
+}
+
+// what the other side has not confirmed, the oldest first (at most eight a packet)
+void netplay::chat_send(peer &p, u32 now)
+{
+	const bool h = m_mode == mode::host;
+	wbuf w;
+	w.u8_('T'); w.u8_(MAGIC); w.u32_(now); w.u32_(p.echo ? p.echo + (now - p.echo_at) : 0);
+	w.u32_(h ? p.chat_got : m_chat_n);
+	const size_t at = w.b.size();
+	w.u8_(0);
+	for (auto &c : h ? m_chat_log : m_chat_out)
+	{
+		if (h && c.n <= p.chat_has) continue;
+		if (w.b[at] >= 8) break;
+		w.u32_(c.n);
+		if (h) { w.u8_(u8(c.place)); w.str(c.name); }
+		w.str(c.text);
+		w.b[at]++;
+	}
+	p.chat_t = now;
+	send_raw(p.addr, w.b);
+}
+
+void netplay::chat_packet(peer &p, const u8 *body, int len, u32 now)
+{
+	rbuf r{ body, len };
+	const bool h = m_mode == mode::host;
+	const u32 has = r.u32_();
+	const int count = r.u8_();
+	if (!r.ok) return;
+	if (h) { if (has > p.chat_has && has <= m_chat_n) p.chat_has = has; }
+	else while (!m_chat_out.empty() && m_chat_out.front().n <= has) m_chat_out.erase(m_chat_out.begin());
+	for (int i = 0; i < count && i < 8; i++)
+	{
+		const u32 n = r.u32_();
+		const int place = h ? p.slot : r.u8_();
+		const std::string name = h ? std::string() : clean_name(r.str());
+		const std::string text = chat::clean(r.str());
+		if (!r.ok) return;
+		if (n <= (h ? p.chat_got : m_chat_n)) continue;             // it came before
+		if (h)
+		{
+			if (!chat_allow(p.chat_may, p.chat_may_t, now)) break;  // too fast: not confirmed, so it is sent again later
+			p.chat_got = n;
+			if (!text.empty()) chat_add(p.slot, text, now);
+		}
+		else
+		{
+			m_chat_n = n;
+			if (!text.empty() && place < PLACES) m_chat_in.push_back({ place, place == m_slot, name, text });
+		}
+	}
+	if (count && p.chat_t != now) chat_send(p, now);                                   // confirm
+}
+
+void netplay::tick_chat(u32 now)
+{
+	if (m_mode == mode::off || m_host_left) return;
+	if (m_mode == mode::host)
+	{
+		const u32 oldest = m_chat_log.empty() ? m_chat_n : m_chat_log.front().n - 1;
+		for (auto &p : m_peers)
+		{
+			if (p.chat_has < oldest) p.chat_has = oldest;           // so far behind that those are gone
+			if (p.chat_has < m_chat_n && now - p.chat_t >= 200) chat_send(p, now);
+		}
+		return;
+	}
+	if (m_chat_out.empty() || m_peers.empty()) return;
+	if (now - m_chat_out.front().t > 20000)
+	{
+		m_chat_out.clear();
+		m_notices.push_back("Your message did not get through");
+		return;
+	}
+	if (now - m_peers[0].chat_t >= 200) chat_send(m_peers[0], now);
+}
+
+// ---------------------------------------------------------------------------
 // the lobby: places, votes, removing somebody
 // ---------------------------------------------------------------------------
 void netplay::want_place(int place)
@@ -896,6 +1018,9 @@ void netplay::host_gone(bool bye, u32 now)
 
 void netplay::become_host(u32 now)
 {
+	// the chat goes on from here with numbers past any the old host gave out
+	m_chat_n += 1000;
+	m_chat_log.clear();
 	std::vector<peer> rest;
 	for (auto &q : m_roster)
 	{
@@ -903,6 +1028,7 @@ void netplay::become_host(u32 now)
 		peer p;
 		p.addr = q.second; p.slot = q.first; p.last_seen = now; p.ready = p.start_acked = true; p.stage = peer::at::playing; p.seat_ack = m_seat_seq;
 		p.acked_merged = m_frame > u32(MAX_HIST) ? m_frame - u32(MAX_HIST) : 0;   // until it says; nobody is further behind
+		p.chat_has = m_chat_n;
 		p.name = m_people[q.first].name; p.platform = m_people[q.first].platform; p.games = m_people[q.first].games;
 		rest.push_back(p);
 	}
@@ -927,6 +1053,8 @@ void netplay::become_host(u32 now)
 	try_merge();
 	settle();
 	update_people();
+	for (auto &c : m_chat_out) chat_add(m_slot, c.text, now);     // what we said that the old host did not confirm
+	m_chat_out.clear();
 }
 
 void netplay::log(const std::string &line) const
@@ -949,6 +1077,7 @@ void netplay::reset_state()
 	m_seen_as = {}; m_host_links.clear(); m_report_t = 0; m_jitter = m_last_rtt = 0;
 	for (auto &q : m_people) q = {};
 	m_notices.clear(); m_joined = false; m_host_slot = 0;
+	m_chat_in.clear(); m_chat_log.clear(); m_chat_out.clear(); m_chat_n = m_chat_id = 0; m_chat_may = CHAT_BURST; m_chat_may_t = 0;
 	m_target = {}; m_target6 = {}; m_relay = {}; m_relay_on = false; m_routes.clear(); m_flows.clear(); m_relayed = 0; m_also_public = 0; m_lan_t = 0; m_lan_found = false;
 }
 
@@ -1450,6 +1579,7 @@ void netplay::poll()
 	if (m_phase == phase::running && !m_merged.count(m_frame)) { if (!m_stall_since) m_stall_since = now; }
 	else m_stall_since = 0;
 	if (m_mode == mode::host) tick_host(now); else tick_client(now);
+	tick_chat(now);
 }
 
 void netplay::handle(const net_addr &from, const u8 *p, int n)
@@ -1522,6 +1652,7 @@ void netplay::handle(const net_addr &from, const u8 *p, int n)
 				peer np;
 				np.addr = from;
 				np.slot = free_place(m_phase == phase::lobby ? 0 : SEATS);   // during a game: watch first
+				np.chat_has = m_chat_n;                                      // the chat from now on
 				m_peers.push_back(np);
 				m_people_t = 0;
 				pp = &m_peers.back();
@@ -1547,6 +1678,7 @@ void netplay::handle(const net_addr &from, const u8 *p, int n)
 		pp->echo = tsend;
 		pp->echo_at = now;
 		if (techo) sample(pp->ping, pp->jitter, pp->last_rtt, int(now - techo));
+		if (type == 'T') { chat_packet(*pp, p + r.i, n - r.i, now); return; }
 		if (type == 'o')
 		{
 			// what the player sees as our address (N2.4)
@@ -1748,6 +1880,7 @@ void netplay::handle(const net_addr &from, const u8 *p, int n)
 	if (techo) sample(m_ping, m_jitter, m_last_rtt, int(now - techo));
 	switch (type)
 	{
+		case 'T': chat_packet(*pp, p + r.i, n - r.i, now); return;
 		case 'M':
 		{
 			// the host: where the other players are, to send them our inputs directly (N2.5)

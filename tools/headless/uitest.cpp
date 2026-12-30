@@ -13,6 +13,7 @@
 #include "ui/gallery.h"
 #include "ui/themes.h"
 #include "ui/screens.h"
+#include "chat_draw.h"
 #include "ui/keyboard.h"
 #include <algorithm>
 #include <cmath>
@@ -1058,6 +1059,63 @@ int main(int argc, char **argv)
 			write_png(out, "lobby_report_host.png", c1);
 			write_png(out, "lobby_report_player.png", c2);
 		}
+		// N6: the chat
+		{
+			CHECK(text_of(lb, 0, 3).find("Nobody has said") != std::string::npos && lb.find(lb_say) && !lb.find(lb_say)->disabled, "Lobby: a chat panel with a line to type in");
+			ls.chat = { "* Dana joined the lobby", "Dana: hello, are we playing T.E.?", "Rich: yes" };
+			update_lobby(lb, ls);
+			const int before = lb.tabs[0].panels[3].scroll;
+			for (int k = 0; k < 12; k++) ls.chat.push_back("KingKong: line " + std::to_string(k));
+			update_lobby(lb, ls);
+			const panel &tk = lb.tabs[0].panels[3];
+			const bool last = tk.scroll + lb.rows_visible(3) == int(tk.items.size()) && tk.items.back().label.find("11") != std::string::npos;
+			lb.tabs[0].panels[3].scroll = 1;
+			ls.chat.push_back("Dana: one more");
+			update_lobby(lb, ls);
+			CHECK(last && before >= 0 && lb.tabs[0].panels[3].scroll == 1, "Lobby chat: the newest line is in sight, and somebody who reads further up is left there");
+			lb.tabs[0].panels[3].scroll = 999;
+			ls.typing = true; ls.typed = "a line that is longer than the panel is wide, so its end shows";
+			update_lobby(lb, ls);
+			const std::string ln = lb.find(lb_say)->label;
+			CHECK(ln.substr(0, 2) == "> " && ln.substr(ln.size() - 6) == "shows_" && text_w(ln, face::list) <= int(lb.panel_rect(4).w), "Lobby chat: while typing the end of the line shows");
+			canvas c3(screen::kW, screen::kH);
+			lb.draw(c3, th, device::keyboard, 0);
+			write_png(out, "lobby_chat.png", c3);
+			ls.typing = false;
+			walk(lb, "Lobby (chat)");
+			ls.chat_on = false;
+			update_lobby(lb, ls);
+			CHECK(lb.find(lb_say)->disabled, "Lobby chat: switched off, there is nothing to type in");
+
+			// over the game
+			const int W = 1280, H = 720;
+			std::vector<uint8_t> px(size_t(W) * H * 4, 0);
+			const chat::box b{ 160, 0, 960, 720 };
+			std::vector<chat::line> said = { { "System", chat::kSystem, "Press 'T' to chat..." }, { "Dana", chat::kColors[0], "a long message that does not fit on one line of the picture and goes on under the name, as it does in Fightcade" }, { "Rich", chat::kColors[1], "gg" } };
+			const int rows = chat::draw(px, W, H, b, said);
+			int x0 = W, x1 = 0, y0 = H;
+			bool name = false, white = false;
+			for (int y = 0; y < H; y++)
+				for (int x = 0; x < W; x++)
+				{
+					const uint8_t *d = &px[(size_t(y) * W + x) * 4];
+					if (!d[3]) continue;
+					x0 = std::min(x0, x); x1 = std::max(x1, x); y0 = std::min(y0, y);
+					const uint32_t c = uint32_t(d[0]) << 16 | uint32_t(d[1]) << 8 | d[2];
+					name = name || c == chat::kColors[1]; white = white || c == 0xffffff;
+				}
+			CHECK(rows >= 4 && rows <= 6 && x0 >= 158 && x1 < 160 + 960 / 2 + 40 && y0 > H / 2 && name && white, "chat over the game: at the bottom left of the picture, names in their colour, text in white, at most half as wide");
+			std::vector<chat::line> many(30, chat::line{ "Dana", chat::kColors[0], "again" });
+			CHECK(chat::draw(px, W, H, b, many) == 8 && chat::draw(px, W, H, b, {}) == 0 && chat::draw(px, W, H, { 0, 0, 10, 10 }, many) == 0, "chat over the game: eight lines at most; nothing for nothing, or in a tiny window");
+
+			keyboard ck;
+			ck.open(layout::chat, "Say to everybody", "", 100);
+			canvas c4(screen::kW, screen::kH);
+			lb.draw(c4, th, device::xbox, 0);
+			ck.draw(c4, th, device::xbox, 0);
+			write_png(out, "keyboard_chat.png", c4);
+			CHECK(ck.type('h') && ck.type('i') && ck.type(' ') && ck.type('(') && ck.type('\'') && !ck.type('\n') && ck.text == "hi ('" && ck.lower(), "keyboard: a message takes every printable character and starts with small letters");
+		}
 
 		// About and help
 		about_state as;
@@ -1306,6 +1364,9 @@ int main(int argc, char **argv)
 			w.watching = true; w.open_seats = 0b1010; w.people = h.people;
 			screen wp = make_pause(w);
 			CHECK(!hp.find(ps_photo) && make_pause(pause_state()).find(ps_photo), "Pause menu: photo mode offline only");
+			pause_state q = po;
+			q.chat = false;
+			CHECK(hp.find(ps_say) && !make_pause(q).find(ps_say) && !make_pause(pause_state()).find(ps_say), "Pause menu online: something to say, unless the chat is off");
 			CHECK(hp.find(ps_names) && !make_pause(pause_state()).find(ps_names), "Pause menu online: the players' names are switched there");
 			CHECK(hp.find(ps_lobby) && hp.find(ps_person0 + 2) && hp.find(ps_person0 + 4) && !hp.find(ps_person0) && !hp.find(ps_seat0 + 1) && !wp.find(ps_person0 + 2) && !wp.find(ps_lobby) &&
 			      wp.find(ps_seat0 + 1) && wp.find(ps_seat0 + 3) && !wp.find(ps_seat0), "Pause menu online: the host ends the game or removes somebody; who watches can take an open seat");

@@ -200,6 +200,9 @@ ONLINE PLAY
     address when the other side's router lets it in. On Android, switching
     to another app leaves the online game.
   * The pause menu opens online too; the game goes on for everybody.
+  * Chat: press T (or /) in the lobby or during a game, type, Enter sends.
+    With a controller: "Say something" in the lobby or the pause menu.
+    Settings, Game: from everybody, only players, or off; word filter.
   * If "DESYNC" appears, leave (pause menu, "Leave the online game") and host
     the game again.
 
@@ -255,6 +258,9 @@ HOW IT IS MADE
     project (tools/gspasm) and Midway's original LOAD2.EXE run under emu2.
     See docs/BUILDING.md in the source code.
 
+  * The letters of the online chat are DejaVu Sans Bold; its licence is at the
+    end of this file.
+
 NBA JAM, NBA Hangtime and Midway are trademarks of their owners. Non-profit
 fan project, not affiliated with them.
 
@@ -268,3 +274,50 @@ Mac: ~/Library/Application Support/NBAJamRecomp; on Android always
 Android/data/io.github.richvam.NBA_JAMs_Recomp/files), so it can be
 installed somewhere it cannot write. If it then finds an older setup next to the
 program it offers to move it. The About screen shows the folder in use.
+
+LICENCE OF THE CHAT LETTERS (DEJAVU SANS BOLD)
+----------------------------------------------
+Copyright (c) 2003 by Bitstream, Inc. All Rights Reserved. Bitstream Vera is
+a trademark of Bitstream, Inc. DejaVu changes are in public domain.
+
+License: bitstream-vera
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of the fonts accompanying this license ("Fonts") and associated
+documentation files (the "Font Software"), to reproduce and distribute the
+Font Software, including without limitation the rights to use, copy, merge,
+publish, distribute, and/or sell copies of the Font Software, and to permit
+persons to whom the Font Software is furnished to do so, subject to the
+following conditions:
+
+The above copyright and trademark notices and this permission notice shall
+be included in all copies of one or more of the Font Software typefaces.
+
+The Font Software may be modified, altered, or added to, and in particular
+the designs of glyphs or characters in the Fonts may be modified and
+additional glyphs or characters may be added to the Fonts, only if the fonts
+are renamed to names not containing either the words "Bitstream" or the word
+"Vera".
+
+This License becomes null and void to the extent applicable to Fonts or Font
+Software that has been modified and is distributed under the "Bitstream
+Vera" names.
+
+The Font Software may be sold as part of a larger software package but no
+copy of one or more of the Font Software typefaces may be sold by itself.
+
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF COPYRIGHT, PATENT,
+TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL BITSTREAM OR THE GNOME
+FOUNDATION BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, INCLUDING
+ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL DAMAGES,
+WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF
+THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM OTHER DEALINGS IN THE
+FONT SOFTWARE.
+
+Except as contained in this notice, the names of Gnome, the Gnome
+Foundation, and Bitstream Inc., shall not be used in advertising or
+otherwise to promote the sale, use or other dealings in this Font Software
+without prior written authorization from the Gnome Foundation or Bitstream
+Inc., respectively. For further information, contact: fonts at gnome dot
+org.

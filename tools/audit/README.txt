@@ -31,6 +31,8 @@ src/app/pad_script.h.
   l_lobby_host.pad, l_lobby_join.pad, l_lobby_noroms.pad   at the same time, with a nickname
                  and last_host=127.0.0.1 in each ini: two games from one lobby; the third
                  has only nbajam.zip, so it waits out the first game and plays the second
+  m_chat_host.pad, m_chat_join.pad   at the same time, set up as the lobby scripts: chat (N6) in
+                 the lobby, over the game while the controller plays, and from the pause menu
 
 run_audit.sh runs one under Xvfb (Linux build); run c_host and c_join (and the three l_lobby scripts) at the same time,
 each with its own data folder. The scripts that need ROMs use NBA JAM, T.E. and Maximum

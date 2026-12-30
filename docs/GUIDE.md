@@ -411,6 +411,16 @@ Good to know:
   lobby (choose the person) or in the pause menu; they cannot come back to that lobby.
 * The first time you host or join, you choose a nickname (up to 16 characters): it is what the
   others see. It is kept; change it with **Nickname** on the Online screen.
+* **Chat:** everybody in the lobby, playing or watching, reads what the others say.
+  * During a game press **T** (or **/**), type, and **Enter** sends it; **Esc** drops it. While you
+    type, the keyboard does not play; a controller does. The lines show at the bottom left for a
+    few seconds, and the last ones come back while you type.
+  * In the lobby **T** opens the line under the chat; it stays open until **Esc**.
+  * With a controller or a touch screen choose **Say something**, in the lobby or the pause menu.
+  * If you play with the T key, use **/**.
+  * **Settings, Game**: chat from everybody, only from players, or off, and a word filter.
+  * Messages go through the host's computer, not through a server, and are not kept: not in
+    replays, and not in the log file.
 * Everybody plays with their own player 1 keys or first controller.
 * Everybody needs the same ROMs and the same version of the program; you are told if they differ.
 * Over the internet no router settings are needed in most homes. When hosting, the program

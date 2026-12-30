@@ -18,6 +18,7 @@ bool keyboard::takes(char c) const
 	switch (m_layout)
 	{
 	case layout::number: return digit;
+	case layout::chat: return c >= 32 && c < 127;
 	case layout::address: return digit || letter || c == '.' || c == '-' || c == ':';
 	default: return digit || letter || c == ' ' || c == '.' || c == '-' || c == '_';
 	}
@@ -28,7 +29,7 @@ void keyboard::open(layout l, const std::string &title, const std::string &start
 	m_layout = l;
 	m_title = title;
 	m_max = max_len;
-	m_lower = false;
+	m_lower = l == layout::chat;
 	text.clear();
 	for (char c : start) if (takes(c) && text.size() < m_max) text += c;
 	m_open = true;
@@ -45,6 +46,10 @@ void keyboard::build()
 	case layout::text:
 		chars = { "ABCDEFGHIJ", "KLMNOPQRST", "UVWXYZ.-_ ", "1234567890" };
 		special = { { m_lower ? "CAPITALS" : "SMALL", k_shift, {} }, { "DELETE", k_del, {} }, { "OK", k_ok, {} } };
+		break;
+	case layout::chat:
+		chars = { "ABCDEFGHIJ", "KLMNOPQRST", "UVWXYZ.,?!", "1234567890" };
+		special = { { m_lower ? "CAPITALS" : "SMALL", k_shift, {} }, { "SPACE", ' ', {} }, { "DELETE", k_del, {} }, { "OK", k_ok, {} } };
 		break;
 	case layout::number:
 		chars = { "123", "456", "789", "0" };

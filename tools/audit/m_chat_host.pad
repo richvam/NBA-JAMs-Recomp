@@ -1,0 +1,64 @@
+# the chat (N6), the host: a line in the lobby, then T over the game while the controller plays
+wait 5000
+tap down 5
+tap a
+tap a
+wait 1200
+expect lobby
+wait 6000
+key t
+key h
+key i
+key space
+key t
+key h
+key e
+key r
+key e
+key return
+wait 200
+key escape
+wait 2500
+log SHOT1
+wait 700
+tap a
+wait 9000
+expect game
+hold back 200
+tap start
+wait 1500
+key t
+key g
+key g
+key space
+key 5
+key x
+wait 900
+log SHOT2
+wait 700
+expect game
+key return
+wait 2500
+log SHOT3
+wait 700
+tap guide
+wait 500
+expect pause
+tap down
+tap a
+wait 400
+expect typing
+tap a 2
+tap rb
+wait 1200
+expect game
+log SHOT4
+wait 700
+key t
+key escape
+wait 300
+expect game
+wait 11000
+log SHOT5
+wait 700
+quit
