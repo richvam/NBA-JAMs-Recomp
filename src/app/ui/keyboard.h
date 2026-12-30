@@ -22,6 +22,7 @@ enum class layout
 {
 	text,       // letters, digits, space and . - _ ; a shift key for lower case
 	number,     // digits only (a port)
+	chat,       // a message: everything printable; small letters first, a space bar
 	address,    // digits and a dot (an IPv4 address); a physical keyboard can also type a name
 };
 

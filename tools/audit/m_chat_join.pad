@@ -1,0 +1,34 @@
+# the chat (N6), a player with last_host=127.0.0.1 in the ini
+wait 6500
+tap down 5
+tap a
+tap down
+tap a
+wait 1500
+expect lobby
+wait 1000
+key /
+key h
+key e
+key y
+key return
+key escape
+wait 800
+tap right
+tap down 6
+tap a
+wait 500
+log SHOT2
+wait 9500
+expect game
+wait 2500
+key t
+key n
+key i
+key c
+key e
+key return
+wait 1500
+log SHOT1
+wait 14000
+quit

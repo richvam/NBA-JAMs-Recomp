@@ -128,6 +128,17 @@ public:
 	int vote_seconds() const { return m_vote_left; }
 	void end_round();                                          // host: the game is over, everybody back to the lobby
 
+	// --- chat (roadmap N6.1) ---
+	// In the lobby and during a game, for everybody in the lobby. Messages go to the host, which
+	// puts them in one order and passes them on with the name it knows the sender by. They have
+	// packets of their own ('T'), sent again until confirmed, so they arrive once, in order and
+	// whole, and nothing about them can hold up or change the game. The host takes CHAT_BURST
+	// messages at once from one person, then one a second; the rest wait at the sender.
+	static constexpr int CHAT_BURST = 5, CHAT_QUEUE = 5;
+	struct chat_msg { int place = 0; bool me = false; std::string name, text; };
+	bool say(const std::string &text);             // false: not sent (nothing in it, or too many still on the way)
+	std::vector<chat_msg> take_chat() { auto v = std::move(m_chat_in); m_chat_in.clear(); return v; }   // new ones, one's own too
+
 	// --- joining a game that runs ---
 	// host: somebody waits for the game as it stands: give_state() with a save state from before
 	// frame `f`, which every player has confirmed; refuse_state() when there is none
@@ -305,6 +316,11 @@ private:
 		int ping = 0, jitter = 0, last_rtt = 0;
 		u8 platform = 0;         // R8.1: as it said in its hello
 		std::string name;        // its nickname, from its hello
+		u32 chat_got = 0;        // chat: its newest message taken
+		u32 chat_has = 0;        //       the newest of the lobby's messages it has confirmed
+		u32 chat_t = 0;          //       when it was last sent any
+		double chat_may = CHAT_BURST;   // how many more it may say now
+		u32 chat_may_t = 0;
 	};
 	person m_people[PLACES];
 	std::string m_nick;
@@ -353,6 +369,19 @@ private:
 	// one before and this frame nothing is pressed. gen: how often it was taken during the game
 	struct taken_t { u32 from = 0, old_end = 0; u8 gen = 0; } m_taken[4];
 	std::vector<std::string> m_notices;
+	std::vector<chat_msg> m_chat_in;
+	struct chat_line { u32 n = 0; int place = 0; std::string name, text; u32 t = 0; };
+	std::vector<chat_line> m_chat_log;              // host: what everybody is to get, the newest CHAT_KEEP
+	std::vector<chat_line> m_chat_out;              // player: said and not confirmed yet
+	static constexpr size_t CHAT_KEEP = 64;
+	u32 m_chat_n = 0, m_chat_id = 0;                // the newest message of the lobby (host: given out, player: received); our own count
+	double m_chat_may = CHAT_BURST;                 // host: for its own messages
+	u32 m_chat_may_t = 0;
+	static bool chat_allow(double &may, u32 &t, u32 now);
+	void chat_add(int place, const std::string &text, u32 now);   // host
+	void chat_send(peer &p, u32 now);
+	void chat_packet(peer &p, const u8 *body, int len, u32 now);
+	void tick_chat(u32 now);
 	bool m_joined = false;
 	int m_host_slot = 0;
 	bool m_host_left = false, m_host_bye = false;   // player: the host is gone; it said so

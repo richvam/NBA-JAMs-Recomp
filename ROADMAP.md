@@ -1092,6 +1092,17 @@ while watching. N5.1 to N5.3 are not started.
 | N6.3 | Sonnet | **In-game chat:** an overlay that does not cover the play area in widescreen, opened with a button; a wheel of quick phrases (in both languages, translated on the receiving side) for controller players, plus free text. Separate switch to hide spectator chat while playing. | Screenshots at 4:3 and 16:9; quick phrase arrives in the receiver's language |
 | N6.4 | Sonnet | **Controls for the reader:** mute a player, hide all chat, word filter on by default, links never clickable. | Settings honoured in a scripted room |
 
+**Status:** N6.1, the lobby's part of N6.2, and most of N6.3 and N6.4 are done, on the lobby that
+stays (`netplay`, packet `'T'`; `src/app/chat.h`, `chat_draw.h`). Everybody in the lobby, playing
+or watching, is in one chat. Messages go to the host, which orders and passes them on; both ways
+they are sent again until confirmed, apart from the inputs, and the host takes five at once from
+one person, then one a second. In the lobby there is a chat panel; in a game T opens a line at
+the bottom left and the chat shows there as in Fightcade, sharp, over the picture. With a
+controller: **Say something** in the lobby and the pause menu, on the on-screen keyboard. In
+Settings, Game: from everybody, only players, or off, and the word filter. When the host leaves,
+the chat goes on through the new one. Not done: the wheel of quick phrases, muting one person (the
+host can remove somebody), letters outside ASCII.
+
 ## Phase N7: names and moderation
 
 Nickname only, as decided. This phase makes that workable and states its limits.

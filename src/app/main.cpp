@@ -3,6 +3,8 @@
 #include "version.h"
 #include "paths.h"
 #include "news.h"
+#include "chat.h"
+#include "chat_draw.h"
 #include "overlay.h"
 #include "games.h"
 #include "ui/canvas.h"
@@ -279,6 +281,8 @@ struct config
 	bool full_tall = false;                       // Full court stretched to the height of the window
 	bool use_opengl = true;
 	float volume = 0.8f;
+	int chat = 0;                 // N6: online chat over the game from 0 everybody, 1 the players only; 2 off
+	bool chat_filter = true;      // rude words as ****
 	bool news = true;             // ask the Releases feed for the latest version at start (R2.3)
 	bool save_states = true;      // N1.4: Save and Load in the pause menu and on F9, offline only
 	int mht_version = 0;          // Maximum Hangtime when both are in roms/: 0 = 1.3, 1 = 1.03
@@ -318,6 +322,7 @@ static std::string trim(std::string s)
 
 static const char *kNames[9] = { "up", "down", "left", "right", "shoot", "pass", "turbo", "start", "coin" };
 
+static const char *const kChatIds[3] = { "all", "players", "off" };
 static SDL_Scancode *key_slot(key_map &k, int i)
 {
 	SDL_Scancode *s[9] = { &k.up, &k.down, &k.left, &k.right, &k.shoot, &k.pass, &k.turbo, &k.start, &k.coin };
@@ -331,7 +336,7 @@ static void save_config(const std::string &path, config &c)
 	  << "\n# shader: 0 sharp, 1 smooth, 2 scanlines, 3 CRT, 4 curved CRT\nshader=" << c.shader
 	  << "\n# view: original (4:3), widescreen (more of the court in play; all five games) fullcourt (the whole court in play) or stretch (fills the window, distorted).\nview=" << view_shape_id(c.shape)
 	  << "\n# full_court_height: true (its own shape, bars above and below) or stretched (as high as the window; the players look tall)\nfull_court_height=" << (c.full_tall ? "stretched" : "true")
-	  << "\n# scaling: integer (whole multiples of the game's lines), fit (fills the height, crisp pixels), smooth (fills the height, filtered)\nscaling=" << view_scaling_id(c.scaling) << "\n# frame_time_log=1 writes how long each 120 game frames took to draw to frame_times.log in the data folder\nframe_time_log=" << c.frame_log << "\n# frame_rate: original (the game's own rate, about 54.7 frames a second), display (one game frame each screen refresh, with vsync: on a 60 Hz screen the game runs about 10% faster), smooth (with vsync, at the screen's rate, neighbouring game frames blended; same game speed). Online games always use original\nframe_rate=" << (c.frame_rate == 1 ? "display" : c.frame_rate == 2 ? "smooth" : "original") << "\n# perf_hud=1 shows the frame rate and frame times over the game (F10 switches it)\nperf_hud=" << c.perf_hud << "\n# mod_messages=1 shows what Lua mods report (an alley-oop scored...) at the bottom of the game; the log file has it either way, and script errors always show\nmod_messages=" << c.mod_messages << "\n# player_names: the players' names over online games and their replays: off, top (in the middle under the score) or seats (under each player's plate)\nplayer_names=" << kNamesIds[c.player_names] << "\n# replay_inputs=1 shows what each player pressed at the sides while a replay plays (I switches it)\nreplay_inputs=" << c.replay_inputs << "\n# replay_buttons: letters (S shoot, P pass, T turbo), xbox or playstation (the buttons they are on in each player's control profile)\nreplay_buttons=" << kButtonStyleIds[c.replay_buttons] << "\n# takeover_time: how long you play when you take over a replay, in seconds: 15, 30, 60 or 0 (no limit)\ntakeover_time=" << ui::takeover_limits()[size_t(c.take_limit)] << "\n# takeover_countdown: the count before it starts, in seconds: 0, 3, 5 or 10\ntakeover_countdown=" << ui::takeover_counts()[size_t(c.take_count)] << "\n# replay_views: Lua mods that only show something (hitboxes.lua...), shown over every replay of a game they are for\nreplay_views=" << joined_names(c.replay_views) << "\n# max_view_width: the widest the Widescreen view gets: widest (as wide as the window, up to 1000 columns), 16:9 or 21:9; a wider window gets sides\nmax_view_width=" << (c.max_wide == 1 ? "16:9" : c.max_wide == 2 ? "21:9" : "widest") << "\n# side_fill: around a 4:3 picture on a wider screen: black, blur (the picture, blurred and dimmed), overlay (an image from overlays/ in the data folder)\nside_fill=" << (c.side_fill == 1 ? "blur" : c.side_fill == 2 ? "overlay" : "black") << "\noverlay=" << c.overlay << "\n# overlay_opacity: 0.1 to 1, for overlays with a transparent opening\noverlay_opacity=" << c.overlay_opacity << "\nscanline_strength=" << c.scan_strength
+	  << "\n# scaling: integer (whole multiples of the game's lines), fit (fills the height, crisp pixels), smooth (fills the height, filtered)\nscaling=" << view_scaling_id(c.scaling) << "\n# frame_time_log=1 writes how long each 120 game frames took to draw to frame_times.log in the data folder\nframe_time_log=" << c.frame_log << "\n# frame_rate: original (the game's own rate, about 54.7 frames a second), display (one game frame each screen refresh, with vsync: on a 60 Hz screen the game runs about 10% faster), smooth (with vsync, at the screen's rate, neighbouring game frames blended; same game speed). Online games always use original\nframe_rate=" << (c.frame_rate == 1 ? "display" : c.frame_rate == 2 ? "smooth" : "original") << "\n# perf_hud=1 shows the frame rate and frame times over the game (F10 switches it)\nperf_hud=" << c.perf_hud << "\n# mod_messages=1 shows what Lua mods report (an alley-oop scored...) at the bottom of the game; the log file has it either way, and script errors always show\nmod_messages=" << c.mod_messages << "\n# player_names: the players' names over online games and their replays: off, top (in the middle under the score) or seats (under each player's plate)\nplayer_names=" << kNamesIds[c.player_names] << "\n# chat: online chat over the game, all (from everybody), players (only from the players) or off; chat_filter=1 shows rude words as ****\nchat=" << kChatIds[c.chat] << "\nchat_filter=" << c.chat_filter << "\n# replay_inputs=1 shows what each player pressed at the sides while a replay plays (I switches it)\nreplay_inputs=" << c.replay_inputs << "\n# replay_buttons: letters (S shoot, P pass, T turbo), xbox or playstation (the buttons they are on in each player's control profile)\nreplay_buttons=" << kButtonStyleIds[c.replay_buttons] << "\n# takeover_time: how long you play when you take over a replay, in seconds: 15, 30, 60 or 0 (no limit)\ntakeover_time=" << ui::takeover_limits()[size_t(c.take_limit)] << "\n# takeover_countdown: the count before it starts, in seconds: 0, 3, 5 or 10\ntakeover_countdown=" << ui::takeover_counts()[size_t(c.take_count)] << "\n# replay_views: Lua mods that only show something (hitboxes.lua...), shown over every replay of a game they are for\nreplay_views=" << joined_names(c.replay_views) << "\n# max_view_width: the widest the Widescreen view gets: widest (as wide as the window, up to 1000 columns), 16:9 or 21:9; a wider window gets sides\nmax_view_width=" << (c.max_wide == 1 ? "16:9" : c.max_wide == 2 ? "21:9" : "widest") << "\n# side_fill: around a 4:3 picture on a wider screen: black, blur (the picture, blurred and dimmed), overlay (an image from overlays/ in the data folder)\nside_fill=" << (c.side_fill == 1 ? "blur" : c.side_fill == 2 ? "overlay" : "black") << "\noverlay=" << c.overlay << "\n# overlay_opacity: 0.1 to 1, for overlays with a transparent opening\noverlay_opacity=" << c.overlay_opacity << "\nscanline_strength=" << c.scan_strength
 	  << "\n# opengl=0 uses the basic SDL renderer (no shaders)\nopengl=" << c.use_opengl
 	  << "\n\n[touch]\n# touch_controls: auto (on a touch screen while no controller is connected), on or off\ntouch_controls=" << (c.touch_mode == 1 ? "on" : c.touch_mode == 2 ? "off" : "auto")
 	  << "\n\n[screens]\n# dual_screen (Android with two screens): auto (the game on the larger screen), this (the screen the app opens on), other, off (one screen only)\ndual_screen=" << (c.dual_screen == 1 ? "this" : c.dual_screen == 2 ? "other" : c.dual_screen == 3 ? "off" : "auto")
@@ -388,6 +393,8 @@ static void load_config(const std::string &path, config &c)
 		else if (k == "frame_time_log") c.frame_log = atoi(v.c_str()) != 0;
 		else if (k == "perf_hud") c.perf_hud = atoi(v.c_str()) != 0;
 		else if (k == "mod_messages") c.mod_messages = atoi(v.c_str()) != 0;
+		else if (k == "chat") { for (int i = 0; i < 3; i++) if (v == kChatIds[i]) c.chat = i; }
+		else if (k == "chat_filter") c.chat_filter = atoi(v.c_str()) != 0;
 		else if (k == "player_names") { for (int i = 0; i < 3; i++) if (v == kNamesIds[i]) c.player_names = i; }
 		else if (k == "replay_inputs") c.replay_inputs = atoi(v.c_str()) != 0;
 		else if (k == "takeover_time") { for (size_t i = 0; i < ui::takeover_limits().size(); i++) if (atoi(v.c_str()) == ui::takeover_limits()[i]) c.take_limit = int(i); }
@@ -528,7 +535,8 @@ private:
 	bool panel_event(const SDL_Event &e);     // true: the event was the panel window's
 	std::string m_hud_key;                 // what the touch layer last drawn showed
 	bool touch_shown() const;
-	void update_hud(bool show);
+	void update_hud(bool touch);
+	void draw_chat_plain(int ww, int wh, const view_rect &at);
 	void touch_arrange_frame();
 
 	void open_window();
@@ -905,6 +913,30 @@ private:
 	bool m_editing = false;            // text is being typed: on the on-screen keyboard or a physical one (U4.1)
 	ui::keyboard m_kbd;
 	std::string &m_edit = m_kbd.text;
+	// N6: the chat. What was said since the lobby was entered, and the program's own lines
+	struct chat_entry { std::string name, text; u32 color = 0; bool system = false, player = false; unsigned until = 0; };
+	std::vector<chat_entry> m_chat;
+	std::vector<std::string> m_chat_names;    // whoever has spoken, for the colours
+	bool m_chat_typing = false;               // a line is being typed on the keyboard, in the lobby or over the game
+	bool m_chat_kbd = false;                  // or on the on-screen keyboard
+	bool m_chat_quiet = false;                // the keys go to the game again once all are let go
+	char m_chat_first = 0;                    // the key that opened it, whose own letter is not typed
+	unsigned m_chat_t = 0;
+	screen m_chat_where = screen::menu;
+	std::string m_chat_text, m_chat_key;
+	std::vector<u8> m_chat_px;
+	SDL_Texture *m_chat_tex = nullptr;        // without OpenGL
+	void chat_poll();
+	void chat_system(const std::string &text);
+	void chat_open(char key);
+	void chat_close();
+	void chat_kbd_close();
+	bool chat_opens(const SDL_KeyboardEvent &k) const;
+	void chat_type(const SDL_KeyboardEvent &k);
+	void chat_say(const std::string &text);
+	std::string chat_shown(const std::string &s) const { return m_cfg.chat_filter ? chat::masked(s) : s; }
+	std::vector<chat::line> chat_lines(unsigned now) const;
+	std::string chat_hint() const;
 	void kbd_open(ui::layout l, const std::string &title, const std::string &start, size_t max_len);
 	int kbd_step();                    // 0 still typing, 1 OK, 2 cancelled
 	bool m_net_game = false;           // current game runs under netplay
@@ -1508,7 +1540,29 @@ void app::present(const u32 *pixels, int w, int h, bool game)
 			SDL_RenderDrawLine(m_ren, dst.x, yy, dst.x + dst.w, yy);
 		}
 	}
+	if (game && m_net_game && m_screen == screen::game) draw_chat_plain(ww, wh, vr);
 	SDL_RenderPresent(m_ren);
+}
+
+// the chat without OpenGL: a texture of the window's size over the picture
+void app::draw_chat_plain(int ww, int wh, const view_rect &at)
+{
+	const std::vector<chat::line> said = chat_lines(SDL_GetTicks());
+	if (said.empty()) return;
+	std::string key = std::to_string(ww) + "x" + std::to_string(wh) + "," + std::to_string(at.x) + "," + std::to_string(at.w) + "," + std::to_string(at.h);
+	for (auto &l : said) key += "\n" + l.name + "\t" + l.text + char('A' + int(l.alpha * 12));
+	if (!m_chat_tex || key != m_chat_key)
+	{
+		if (m_chat_tex) SDL_DestroyTexture(m_chat_tex);
+		m_chat_key = key;
+		m_chat_px.assign(size_t(ww) * size_t(wh) * 4, 0);
+		chat::draw(m_chat_px, ww, wh, { at.x, at.y, at.w, at.h - at.h * 15 / 254 }, said);
+		m_chat_tex = SDL_CreateTexture(m_ren, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, ww, wh);
+		if (!m_chat_tex) return;
+		SDL_UpdateTexture(m_chat_tex, nullptr, m_chat_px.data(), ww * 4);
+		SDL_SetTextureBlendMode(m_chat_tex, SDL_BLENDMODE_BLEND);
+	}
+	SDL_RenderCopy(m_ren, m_chat_tex, nullptr, nullptr);
 }
 
 #ifdef __ANDROID__
@@ -1543,6 +1597,8 @@ void app::poll_events()
 	// each screen change goes to the log (the Android tests follow the menus by it)
 	static screen logged = screen(-1);
 	if (m_screen != logged) { logged = m_screen; SDL_Log("screen: %s", screen_name()); }
+	if (m_chat_typing && m_screen != m_chat_where) chat_close();       // the game started or ended meanwhile
+	if (m_chat_kbd && m_screen != screen::net_lobby && m_screen != screen::pause) chat_kbd_close();
 	panel_tick();
 	SDL_Event e;
 	while (SDL_PollEvent(&e))
@@ -1553,7 +1609,7 @@ void app::poll_events()
 		// are always passed on, so nothing stays "held" after a screen change
 		// not while a button is being bound; while text is typed, keys type and only the
 		// controller, mouse and touch drive the on-screen keyboard
-		const bool toolkit = m_screen != screen::game && m_capture < 0 && !(m_editing && (e.type == SDL_KEYDOWN || e.type == SDL_TEXTINPUT));
+		const bool toolkit = m_screen != screen::game && m_capture < 0 && !((m_editing || m_chat_typing) && (e.type == SDL_KEYDOWN || e.type == SDL_TEXTINPUT));
 		if (toolkit || e.type == SDL_KEYUP || e.type == SDL_CONTROLLERBUTTONUP || e.type == SDL_MOUSEBUTTONUP || e.type == SDL_FINGERUP)
 		{
 			ui::raw_event raw;
@@ -1716,6 +1772,16 @@ void app::poll_events()
 					m_cfg.fullscreen = (SDL_GetWindowFlags(m_win) & SDL_WINDOW_FULLSCREEN_DESKTOP) == SDL_WINDOW_FULLSCREEN_DESKTOP;
 				break;
 			case SDL_TEXTINPUT:
+				if (m_chat_typing)
+				{
+					const char *c = e.text.text;
+					// some systems send the letter of the key that opened the line after it
+					const bool own = m_chat_first && !c[1] && std::tolower((unsigned char)c[0]) == m_chat_first && SDL_GetTicks() - m_chat_t < 60;
+					m_chat_first = 0;
+					if (own) break;
+					for (; *c; c++) if (*c >= 32 && *c < 127 && m_chat_text.size() < chat::MAX_LEN) m_chat_text += *c;
+					break;
+				}
 				if (m_editing)
 					for (const char *c = e.text.text; *c; c++) m_kbd.type(*c);       // the keyboard's layout says which characters it takes
 				break;
@@ -1727,6 +1793,7 @@ void app::poll_events()
 				// Command+V pastes; Command+Q quits through SDL's own app menu
 				bool cmd = (e.key.keysym.mod & KMOD_GUI) != 0;
 				bool fs_key = k == SDLK_F11 || (k == SDLK_RETURN && (alt || cmd)) || (k == SDLK_f && cmd && (e.key.keysym.mod & KMOD_CTRL));
+				if (m_chat_typing) { chat_type(e.key); break; }
 				if (m_editing)
 				{
 					if (k == SDLK_F12 || k == SDLK_PRINTSCREEN) m_shot = true;     // a screenshot works while typing too
@@ -1738,6 +1805,7 @@ void app::poll_events()
 					break;
 				}
 				if (!fs_key && watching() && m_screen == screen::game && watch_key(k, e.key.keysym.mod)) break;
+				if (chat_opens(e.key)) { chat_open(k == SDLK_SLASH ? '/' : 't'); break; }
 				if (k == SDLK_UP) m_menu_up = true;
 				if (k == SDLK_DOWN) m_menu_down = true;
 				if (k == SDLK_LEFT) m_menu_left = true;
@@ -2115,6 +2183,10 @@ cabinet_inputs app::gather_inputs()
 {
 	cabinet_inputs in{};
 	const Uint8 *ks = SDL_GetKeyboardState(nullptr);
+	// while a chat line is typed the keyboard types, and a controller still plays
+	static const Uint8 none[SDL_NUM_SCANCODES] = {};
+	if (m_chat_quiet && !m_chat_typing) { m_chat_quiet = false; for (int i = 0; i < SDL_NUM_SCANCODES; i++) if (ks[i]) m_chat_quiet = true; }
+	if (m_chat_typing || m_chat_quiet) ks = none;
 	for (int p = 0; p < 4; p++)
 	{
 		const key_map &k = m_cfg.keys[p];
@@ -2166,23 +2238,39 @@ bool app::touch_shown() const
 	return SDL_GetNumTouchDevices() > 0 && m_pads.empty();
 }
 
-void app::update_hud(bool show)
+void app::update_hud(bool touch)
 {
+	// the chat over the game is on the same layer (N6)
+	const std::vector<chat::line> said = m_net_game && m_screen == screen::game ? chat_lines(SDL_GetTicks()) : std::vector<chat::line>();
+	const bool show = touch || !said.empty();
 	m_gl.show_hud(show);
-	if (!show) { m_touch.clear(); return; }   // fingers held when the controls go away are let go
+	if (!touch) m_touch.clear();                 // fingers held when the controls go away are let go
+	if (!show) return;
 	int ww, wh;
 	m_gl.drawable_size(ww, wh);
+	std::string words;
+	for (auto &l : said) words += "\n" + l.name + "\t" + l.text + char('A' + int(l.alpha * 12));
+	const view_rect at = said.empty() ? view_rect() : view_for(ww, wh, m_pic_w, m_pic_h, true);
+	if (!said.empty()) words += "@" + std::to_string(at.x) + "," + std::to_string(at.y) + "," + std::to_string(at.w) + "," + std::to_string(at.h) + (m_message_until > SDL_GetTicks() ? "m" : "");
 	// drawn at most 1600 wide (it is stretched to the window, and soft edges hide that)
 	int w = std::min(ww, 1600), h = std::max(1, wh * w / std::max(1, ww));
 	cabinet_inputs::player p{};
 	m_touch.apply(p);
 	std::string key = m_touch.layout.save() + (m_touch.arranging ? "A" : "") + std::to_string(w) + "x" + std::to_string(h) +
 	                  char('0' + p.up) + char('0' + p.down) + char('0' + p.left) + char('0' + p.right) + char('0' + p.shoot) + char('0' + p.pass) +
-	                  char('0' + p.turbo) + char('0' + p.start) + char('0' + p.coin);
+	                  char('0' + p.turbo) + char('0' + p.start) + char('0' + p.coin) + (touch ? 'T' : '-') + words;
 	if (key == m_hud_key) return;
 	m_hud_key = key;
 	std::vector<uint8_t> rgba;
-	m_touch.render(rgba, w, h);
+	if (touch) m_touch.render(rgba, w, h);
+	else rgba.assign(size_t(w) * size_t(h) * 4, 0);
+	if (!said.empty())
+	{
+		const float f = float(w) / float(std::max(1, ww));
+		chat::box b{ int(float(at.x) * f), int(float(at.y) * f), int(float(at.w) * f), int(float(at.h) * f) };
+		if (m_message_until > SDL_GetTicks()) b.h -= b.h * 15 / 254;       // above the program's message
+		chat::draw(rgba, w, h, b, said);
+	}
 	m_gl.set_hud(rgba.data(), w, h);
 }
 
@@ -2467,6 +2555,7 @@ void app::draw_overlay(canvas &cv)
 		line("F10  frame times (FPS)", 0xffa0e0ff);
 		line("F11  fullscreen            - / +  volume", 0xffa0e0ff);
 		line("F12  screenshot            9  service credit", 0xffa0e0ff);
+		if (m_net_game && m_cfg.chat != 2) line("T, / chat: Enter sends, Esc closes", 0xffa0e0ff);
 		y += 3;
 		line(std::string("Video: ") + shader_name(m_cfg.shader) + ", " + view_scaling_name(m_cfg.scaling) + ", " + view_shape_name(m_cfg.shape), 0xffb0b0b0);
 		line("Pads: Controls menu. Keys: nbajam_recomp.ini", 0xffb0b0b0);
@@ -2810,6 +2899,8 @@ ui::settings_state app::settings_now()
 	st.perf_hud = m_cfg.perf_hud;
 	st.mod_messages = m_cfg.mod_messages;
 	st.player_names = m_cfg.player_names;
+	st.chat = m_cfg.chat;
+	st.chat_filter = m_cfg.chat_filter;
 	st.frame_rate = m_cfg.frame_rate;
 	st.volume = m_cfg.volume;
 	st.free_play = m_cfg.dips.free_play; st.four_players = m_cfg.dips.four_players; st.video_clips = m_cfg.dips.video_clips; st.country = m_cfg.dips.country;
@@ -2855,6 +2946,8 @@ void app::apply_settings(const ui::settings_state &want)
 	m_cfg.perf_hud = want.perf_hud;
 	m_cfg.mod_messages = want.mod_messages;
 	m_cfg.player_names = std::clamp(want.player_names, 0, 2);
+	m_cfg.chat = std::clamp(want.chat, 0, 2);
+	m_cfg.chat_filter = want.chat_filter;
 	m_cfg.frame_rate = std::clamp(want.frame_rate, 0, 2);
 	m_cfg.touch_mode = std::clamp(want.touch_mode, 0, 2);
 	m_cfg.dual_screen = std::clamp(want.dual_screen, 0, 3);
@@ -3387,6 +3480,7 @@ void app::controls_frame()
 // Online (U3.5): host or join, the host's address, the port and the input delay.
 void app::net_menu_frame()
 {
+	if (!m_net.active() && !m_chat.empty()) { m_chat.clear(); m_chat_names.clear(); }      // another lobby, another chat
 	ui_frame_begin();
 	const unsigned now = SDL_GetTicks();
 	const game_info &g = game_list()[size_t(m_sel)];
@@ -3655,6 +3749,10 @@ ui::lobby_state app::lobby_now()
 			if (m_net.place(k).on && !(m_net.place(k).games >> g & 1)) missing += (missing.empty() ? "" : ", ") + st.place[k].name;
 		st.games.push_back({ games[g].title, missing });
 	}
+	for (const chat_entry &c : m_chat) st.chat.push_back(c.system ? "* " + c.text : c.name + ": " + chat_shown(c.text));
+	st.chat_on = m_cfg.chat != 2;
+	st.typing = m_chat_typing;
+	st.typed = m_chat_text;
 	st.vote = m_net.vote_on();
 	st.vote_left = m_net.vote_seconds();
 	if (st.vote)
@@ -3686,13 +3784,139 @@ u32 app::games_here() const
 	return mask;
 }
 
+// ---------------------------------------------------------------- chat (N6)
+// T (or /) opens a line at the bottom left of an online game, or in the lobby; Enter sends it,
+// Esc drops it. With a controller: Say something, in the lobby and in the pause menu.
+static constexpr unsigned kChatShown = 9000, kChatFade = 700;
+
+std::string app::chat_hint() const
+{
+	bool t = true;
+	for (const key_map &k : m_cfg.keys)
+		for (SDL_Scancode s : { k.up, k.down, k.left, k.right, k.shoot, k.pass, k.turbo, k.start, k.coin }) t = t && s != SDL_SCANCODE_T;
+#ifdef __ANDROID__
+	return "The menu has the chat";
+#else
+	return t ? "Press 'T' to chat..." : "Press '/' to chat...";
+#endif
+}
+
+bool app::chat_opens(const SDL_KeyboardEvent &k) const
+{
+	if (m_cfg.chat == 2 || !m_net.active() || k.repeat || (k.keysym.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI))) return false;
+	if (k.keysym.sym != SDLK_t && k.keysym.sym != SDLK_SLASH) return false;
+	if (m_screen == screen::game ? !m_net_game : m_screen != screen::net_lobby || m_net.local_slot() < 0) return false;
+	// a key that plays keeps playing
+	if (m_screen == screen::game)
+		for (const key_map &m : m_cfg.keys)
+			for (SDL_Scancode s : { m.up, m.down, m.left, m.right, m.shoot, m.pass, m.turbo, m.start, m.coin }) if (s == k.keysym.scancode) return false;
+	return true;
+}
+
+void app::chat_open(char key)
+{
+	m_chat_typing = true;
+	m_chat_where = m_screen;
+	m_chat_first = key;
+	m_chat_t = SDL_GetTicks();
+	m_chat_text.clear();
+	SDL_StartTextInput();
+}
+
+void app::chat_close()
+{
+	m_chat_typing = false;
+	m_chat_quiet = true;
+	m_chat_text.clear();
+	SDL_StopTextInput();
+}
+
+void app::chat_kbd_close()
+{
+	m_chat_kbd = m_editing = false;
+	m_kbd.close();
+	SDL_StopTextInput();
+}
+
+void app::chat_type(const SDL_KeyboardEvent &k)
+{
+	const SDL_Keycode s = k.keysym.sym;
+	if (s == SDLK_F12 || s == SDLK_PRINTSCREEN) m_shot = true;
+	else if (s == SDLK_BACKSPACE) { if (!m_chat_text.empty()) m_chat_text.pop_back(); }
+	else if (s == SDLK_v && (k.keysym.mod & (KMOD_CTRL | KMOD_GUI)))
+	{
+		if (char *t = SDL_GetClipboardText()) { m_chat_text = (m_chat_text + t).substr(0, chat::MAX_LEN); for (char &c : m_chat_text) if (c < 32 || c > 126) c = ' '; SDL_free(t); }
+	}
+	else if (s == SDLK_ESCAPE || s == SDLK_AC_BACK) chat_close();
+	else if (s == SDLK_RETURN || s == SDLK_KP_ENTER || s == SDLK_SELECT)
+	{
+		const bool any = !chat::clean(m_chat_text).empty();
+		chat_say(m_chat_text);
+		// in the lobby the line stays open for the next one; Enter on an empty line ends it
+		if (any && m_screen == screen::net_lobby) m_chat_text.clear();
+		else chat_close();
+	}
+	else if (k.windowID == 0xFFFFFFFFu && s >= 32 && s < 127 && m_chat_text.size() < chat::MAX_LEN) m_chat_text += char(s);   // a pad script's `key`
+}
+
+void app::chat_say(const std::string &text)
+{
+	if (chat::clean(text).empty()) return;
+	if (!m_net.say(text)) chat_system("Too fast: that was not sent");
+}
+
+void app::chat_system(const std::string &text)
+{
+	if (m_cfg.chat == 2) return;
+	chat_entry c;
+	c.name = "System"; c.text = text; c.color = chat::kSystem; c.system = true; c.until = SDL_GetTicks() + kChatShown;
+	m_chat.push_back(c);
+	if (m_chat.size() > 100) m_chat.erase(m_chat.begin());
+}
+
+void app::chat_poll()
+{
+	for (const netplay::chat_msg &m : m_net.take_chat())
+	{
+		if (m_cfg.chat == 2) continue;
+		size_t n = 0;
+		while (n < m_chat_names.size() && m_chat_names[n] != m.name) n++;
+		if (n == m_chat_names.size()) m_chat_names.push_back(m.name);
+		chat_entry c;
+		c.name = m.name; c.text = m.text; c.color = chat::kColors[n % size_t(chat::kColorCount)];
+		c.player = m.place < netplay::SEATS;
+		c.until = SDL_GetTicks() + kChatShown + unsigned(m.text.size()) * 40;
+		m_chat.push_back(c);
+		if (m_chat.size() > 100) m_chat.erase(m_chat.begin());
+		SDL_Log("chat: a message, %d characters", int(m.text.size()));      // what was said is not for the log file
+	}
+}
+
+// what is over the game now: new lines for a while, and while typing the last few
+std::vector<chat::line> app::chat_lines(unsigned now) const
+{
+	std::vector<chat::line> v;
+	if (m_cfg.chat == 2) return v;
+	for (size_t i = m_chat.size() > 8 ? m_chat.size() - 8 : 0; i < m_chat.size(); i++)
+	{
+		const chat_entry &c = m_chat[i];
+		if (m_cfg.chat == 1 && !c.system && !c.player) continue;
+		const int left = int(c.until - now);
+		if (left <= 0 && !(m_chat_typing && !c.system)) continue;
+		v.push_back({ c.name, c.color, chat_shown(c.text), m_chat_typing || left >= int(kChatFade) ? 1.0f : float(left) / float(kChatFade) });
+	}
+	if (m_chat_typing) v.push_back({ "Say", 0xffffff, m_chat_text + (now / 500 % 2 ? " " : "_") });
+	return v;
+}
+
 // The lobby stays from one game to the next: people choose places (the first four are the
 // players), the host moves or removes them and picks the game, or lets everybody vote.
 void app::net_lobby_frame()
 {
 	m_net.set_games(games_here());
 	m_net.poll();
-	for (const std::string &l : m_net.take_notices()) message(l, 4000);
+	for (const std::string &l : m_net.take_notices()) { message(l, 4000); chat_system(l); }
+	chat_poll();
 	if (!m_net.active())
 	{
 		message("Network: " + m_net.error(), 6000);
@@ -3713,6 +3937,16 @@ void app::net_lobby_frame()
 	m_lobby_voting = voting;
 	if (m_lobby_scr.tabs.empty()) m_lobby_scr = ui::make_lobby(lobby_now());
 	bool start = false;
+	if (m_chat_kbd && !host && m_net.start_received()) chat_kbd_close();      // the others are not kept waiting
+	if (m_editing && m_chat_kbd)
+	{
+		const int r = kbd_step();
+		if (r) m_chat_kbd = false;
+		if (r == 1) chat_say(m_edit);
+		ui::update_lobby(m_lobby_scr, lobby_now());
+		ui_show(m_lobby_scr);
+		return;
+	}
 	if (m_editing)
 	{
 		// a player's code, to let them in
@@ -3753,6 +3987,15 @@ void app::net_lobby_frame()
 			continue;
 		}
 		if (r.what != ui::result::activated) continue;
+		if (r.id == ui::lb_say)
+		{
+			// a controller or a finger types on the on-screen keyboard
+			const ui::device d = m_ui_in.last_device();
+			if (d == ui::device::keyboard || d == ui::device::mouse) { chat_open(0); continue; }
+			m_chat_kbd = true;
+			kbd_open(ui::layout::chat, "Say to everybody", "", chat::MAX_LEN);
+			break;
+		}
 		if (r.id == ui::lb_invite) { kbd_open(ui::layout::text, "The player's code", "", 48); break; }
 		if (r.id == ui::lb_copy)
 		{
@@ -3804,6 +4047,7 @@ void app::net_lobby_frame()
 		if (m_cfg.net_rollback) mods = mod_manager::rollback_description(mods);
 		m_net.host_start(g.id, m_mods.net_fingerprint(m_mach->fingerprint()), m_cfg.dips, m_mach->nvram(), m_cfg.net_delay, mods, code);
 		message("Online game: " + std::to_string(m_net.here()) + " players", 3000);
+		chat_system(chat_hint());
 		SDL_Log("online: game started, %d players, %d in the lobby, delay %d, %s, connection %s", m_net.here(), m_net.players(), m_cfg.net_delay, netplay::netcode_name(code), netplay::conn_name(m_net.connection(false)));
 		return;
 	}
@@ -3861,6 +4105,7 @@ void app::net_load()
 		return;
 	}
 	m_net.client_ready(true, "");
+	chat_system(chat_hint());
 	if (!m_net.seated()) message("Watching. Start: take an open seat", 6000);
 }
 
@@ -3984,7 +4229,8 @@ bool app::step_game(bool menu_open)
 	if (m_net_game)
 	{
 		m_net.poll();
-		for (const std::string &l : m_net.take_notices()) message(l, 5000);
+		for (const std::string &l : m_net.take_notices()) { if (m_cfg.chat == 2) message(l, 5000); else chat_system(l); }
+		chat_poll();
 		if (!m_net.active()) { stop_game(); return false; }
 		// the host has ended the game (or this computer fell so far behind that it gets it anew)
 		if (m_net.stage() == netplay::phase::lobby || m_net.reload()) { m_to_lobby = true; stop_game(); return false; }
@@ -5250,6 +5496,7 @@ void app::net_pause(ui::pause_state &st)
 {
 	if (!m_net_game) return;
 	st.names = m_cfg.player_names;
+	st.chat = m_cfg.chat != 2;
 	st.can_kick = m_net.role() == netplay::mode::host;
 	st.watching = !m_net.seated();
 	const auto links = m_net.links();
@@ -5319,6 +5566,15 @@ bool app::pause_frame()
 		net_pause(st);
 		return st;
 	};
+	if (m_editing && m_chat_kbd)
+	{
+		const int r = kbd_step();
+		if (r) m_chat_kbd = false;
+		if (r == 1 && m_net_game) { chat_say(m_edit); resume_game(); return ran; }
+		ui::update_pause(m_pause_scr, state());
+		show_over_game(m_pause_scr);
+		return ran;
+	}
 	if (m_menu_guide || pause_shortcut()) { resume_game(); return ran; }
 	ui::event ev;
 	while (ui_next(ev))
@@ -5340,6 +5596,14 @@ bool app::pause_frame()
 		switch (r.id)
 		{
 		case ui::ps_resume: resume_game(); return ran;
+		case ui::ps_say:
+			if (!m_net_game) break;
+			if (m_ui_in.last_device() == ui::device::keyboard || m_ui_in.last_device() == ui::device::mouse) { resume_game(); chat_open(0); return ran; }
+			m_chat_kbd = true;
+			kbd_open(ui::layout::chat, "Say to everybody", "", chat::MAX_LEN);
+			ui::update_pause(m_pause_scr, state());
+			show_over_game(m_pause_scr);
+			return ran;
 		case ui::ps_shot:
 		{
 			int w = m_mach->width(), h = m_mach->height();

@@ -254,6 +254,7 @@ Sections, in this order: **Added**, **Changed**, **Fixed**, **Online**, **Known 
 - With a controller in use, moving or resizing the window under a still mouse pointer no longer takes the focus away from the controller.
 
 ### Online
+- Chat, in the lobby and during a game, for everybody there, players and watchers. In a game press T (or /), type, and Enter sends it; the lines show at the bottom left of the picture for a few seconds, each name in its own colour, with who joined or left among them. The controller keeps playing while you type. With a controller, choose "Say something" in the lobby or the pause menu. Settings, Game: from everybody, only players, or off, and a word filter (on). Messages go only through the host of the game, to no server. Everybody needs this version to read them.
 - A lobby that stays: create it first, send the code, then pick games one after the other; after each game everybody is back in the lobby. Everybody chooses which player to be (P1 to P4, or watching), the host can move people, and places can change between games. The host picks the game or lets everybody vote. Everybody needs this version.
 - Join at any time with the code, also while a game is running: you watch, and Start takes any seat nobody plays, as at a cabinet. Up to 8 people in a lobby: four play, the others watch.
 - The host can remove somebody, in the lobby or in the pause menu.

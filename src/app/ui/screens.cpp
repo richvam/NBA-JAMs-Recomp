@@ -198,6 +198,9 @@ screen make_settings(const settings_state &st)
 		header("ONLINE"),
 		picker(st_names, "Player names", names_choices(), st.player_names),
 		label("Over online games and their replays."),
+		picker(st_chat, "Chat", { "From everybody", "Only players", "Off" }, st.chat),
+		toggle(st_chat_filter, "Chat word filter", st.chat_filter),
+		label("T opens the chat in an online game."),
 		header("LUA MODS"),
 		toggle(st_mod_messages, "Show mod messages", st.mod_messages),
 		label("At the bottom of the game, such as a"), label("scored alley-oop. Errors always show."),
@@ -254,8 +257,8 @@ void show_settings(screen &s, const settings_state &st)
 	auto tog = [&](int id, bool v) { if (item *i = s.find(id)) i->on = v; };
 	auto sli = [&](int id, float v) { if (item *i = s.find(id)) i->value = std::clamp(v, i->min, i->max); };
 	if (item *i = s.find(st_sides)) i->choices = st.side_names;
-	pick(st_shape, st.shape); pick(st_max_wide, st.max_wide); pick(st_full_height, st.full_height); pick(st_scaling, st.scaling); pick(st_shader, st.shader); pick(st_sides, st.sides); pick(st_country, st.country); pick(st_quick_pad, st.quick_pad); pick(st_pause, st.pause_buttons); pick(st_frame_rate, st.frame_rate); pick(st_mht_version, st.mht_version); pick(st_names, st.player_names);
-	tog(st_fullscreen, st.fullscreen); tog(st_tv, st.tv_margins); tog(st_frame_log, st.frame_log); tog(st_perf_hud, st.perf_hud); tog(st_mod_messages, st.mod_messages); tog(st_free_play, st.free_play); tog(st_players, st.four_players); tog(st_clips, st.video_clips); tog(st_news, st.news); tog(st_save_states, st.save_states);
+	pick(st_shape, st.shape); pick(st_max_wide, st.max_wide); pick(st_full_height, st.full_height); pick(st_scaling, st.scaling); pick(st_shader, st.shader); pick(st_sides, st.sides); pick(st_country, st.country); pick(st_chat, st.chat); pick(st_quick_pad, st.quick_pad); pick(st_pause, st.pause_buttons); pick(st_frame_rate, st.frame_rate); pick(st_mht_version, st.mht_version); pick(st_names, st.player_names);
+	tog(st_fullscreen, st.fullscreen); tog(st_tv, st.tv_margins); tog(st_frame_log, st.frame_log); tog(st_perf_hud, st.perf_hud); tog(st_mod_messages, st.mod_messages); tog(st_chat_filter, st.chat_filter); tog(st_free_play, st.free_play); tog(st_players, st.four_players); tog(st_clips, st.video_clips); tog(st_news, st.news); tog(st_save_states, st.save_states);
 	sli(st_scanlines, st.scanlines); sli(st_volume, st.volume); sli(st_menu_volume, st.menu_volume);
 	tog(st_menu_music, st.menu_music); tog(st_menu_sounds, st.menu_sounds);
 	pick(st_touch, st.touch_mode); sli(st_touch_size, st.touch_size); sli(st_touch_opacity, st.touch_opacity);
@@ -268,8 +271,8 @@ void read_settings(const screen &s, settings_state &st)
 	auto pick = [&](int id, int &v) { if (const item *i = m.find(id)) v = i->choice; };
 	auto tog = [&](int id, bool &v) { if (const item *i = m.find(id)) v = i->on; };
 	auto sli = [&](int id, float &v) { if (const item *i = m.find(id)) v = std::round(i->value * 10.0f) / 10.0f; };
-	pick(st_shape, st.shape); pick(st_max_wide, st.max_wide); pick(st_full_height, st.full_height); pick(st_scaling, st.scaling); pick(st_shader, st.shader); pick(st_sides, st.sides); pick(st_country, st.country); pick(st_quick_pad, st.quick_pad); pick(st_pause, st.pause_buttons); pick(st_frame_rate, st.frame_rate); pick(st_mht_version, st.mht_version); pick(st_names, st.player_names);
-	tog(st_fullscreen, st.fullscreen); tog(st_tv, st.tv_margins); tog(st_frame_log, st.frame_log); tog(st_perf_hud, st.perf_hud); tog(st_mod_messages, st.mod_messages); tog(st_free_play, st.free_play); tog(st_players, st.four_players); tog(st_clips, st.video_clips); tog(st_news, st.news); tog(st_save_states, st.save_states);
+	pick(st_shape, st.shape); pick(st_max_wide, st.max_wide); pick(st_full_height, st.full_height); pick(st_scaling, st.scaling); pick(st_shader, st.shader); pick(st_sides, st.sides); pick(st_country, st.country); pick(st_chat, st.chat); pick(st_quick_pad, st.quick_pad); pick(st_pause, st.pause_buttons); pick(st_frame_rate, st.frame_rate); pick(st_mht_version, st.mht_version); pick(st_names, st.player_names);
+	tog(st_fullscreen, st.fullscreen); tog(st_tv, st.tv_margins); tog(st_frame_log, st.frame_log); tog(st_perf_hud, st.perf_hud); tog(st_mod_messages, st.mod_messages); tog(st_chat_filter, st.chat_filter); tog(st_free_play, st.free_play); tog(st_players, st.four_players); tog(st_clips, st.video_clips); tog(st_news, st.news); tog(st_save_states, st.save_states);
 	sli(st_scanlines, st.scanlines); sli(st_volume, st.volume); sli(st_menu_volume, st.menu_volume);
 	tog(st_menu_music, st.menu_music); tog(st_menu_sounds, st.menu_sounds);
 	pick(st_touch, st.touch_mode); sli(st_touch_size, st.touch_size); sli(st_touch_opacity, st.touch_opacity);
@@ -548,8 +551,12 @@ screen make_lobby(const lobby_state &st)
 	panel who, acts, info;
 	who.r = { 0.0f, 0.0f, 0.53f, 0.55f };
 	acts.r = { 0.0f, 0.57f, 0.53f, 0.43f };
-	info.r = { 0.55f, 0.0f, 0.45f, 1.0f };
-	t.panels = { who, acts, info };
+	info.r = { 0.55f, 0.0f, 0.45f, 0.5f };
+	panel talk, say;
+	talk.title = "Chat";
+	talk.r = { 0.55f, 0.52f, 0.45f, 0.38f };
+	say.r = { 0.55f, 0.91f, 0.45f, 0.09f };
+	t.panels = { who, acts, info, talk, say };
 	s.tabs = { t };
 	s.cur_panel = 1;
 	update_lobby(s, st);
@@ -642,6 +649,8 @@ void update_lobby(screen &s, const lobby_state &st)
 	keep(acts, a);
 
 	info.title = st.me < 0 ? "Joining" : "Next game";
+	const bool code_first = st.host && !st.code.empty();        // in sight without scrolling
+	if (code_first) { i.push_back(label("Code: " + st.code)); i.push_back(header("NEXT GAME")); info.title = "Tell the others"; }
 	if (st.me >= 0)
 	{
 		if (next >= 0)
@@ -656,8 +665,8 @@ void update_lobby(screen &s, const lobby_state &st)
 		add_text(i, std::string(st.host ? "Lua mods: " : "Lua mods (the host's): ") + (st.mods.empty() ? std::string("none") : st.mods), px, 5);
 		if (st.host) add_text(i, st.rollback ? "Netcode: rollback" : "Netcode: lockstep", px, 1);
 	}
-	i.push_back(header(st.host ? "TELL THE OTHERS" : "YOUR CODE"));
-	i.push_back(label(st.host ? "Code: " + (st.code.empty() ? std::string("none") : st.code) : st.code.empty() ? std::string("none") : st.code));
+	i.push_back(header(code_first ? "THE CODE" : st.host ? "TELL THE OTHERS" : "YOUR CODE"));
+	if (!code_first) i.push_back(label(st.host ? "Code: " + (st.code.empty() ? std::string("none") : st.code) : st.code.empty() ? std::string("none") : st.code));
 	add_text(i, st.code_note, px, 6);
 	if (st.host) add_text(i, "Same network: " + joined(st.local_ips, "not known") + ", port " + std::to_string(st.port), px, 4);
 	if (st.me >= 0 && (!st.connection.empty() || !st.links.empty()))
@@ -672,6 +681,29 @@ void update_lobby(screen &s, const lobby_state &st)
 		add_text(i, "The player 1 keys, or the first controller, whichever player you are.", px, 3);
 	}
 	info.items = i;
+
+	// the chat: the newest line stays in sight unless somebody is reading further up
+	if (s.tabs[0].panels.size() < 5) { s.fix_focus(); return; }
+	panel &talk = s.tabs[0].panels[3], &say = s.tabs[0].panels[4];
+	const int cpx = int(s.panel_rect(3).w) - 18, rows = s.rows_visible(3);
+	const bool end = talk.scroll >= int(talk.items.size()) - rows;
+	std::vector<item> c;
+	for (auto &l : st.chat) add_text(c, l, cpx, 8);
+	if (!st.chat_on) add_text(c, "Off (Settings, Game).", cpx, 3);
+	else if (st.me < 0) add_text(c, "With everybody in the lobby, once you are in.", cpx, 4);
+	else if (c.empty()) add_text(c, "Nobody has said anything yet.", cpx, 4);
+	talk.items = c;
+	talk.scroll = std::clamp(end ? int(c.size()) : talk.scroll, 0, std::max(0, int(c.size()) - rows));
+	item b = button(lb_say, "Say something", "T");
+	if (st.typing)
+	{
+		// the end of a long line is what one sees while typing
+		std::string t = st.typed;
+		while (!t.empty() && text_w("> " + t + "_", face::list) > int(s.panel_rect(4).w) - 34) t.erase(0, 1);
+		b = button(lb_say, "> " + t + "_");
+	}
+	b.disabled = !st.chat_on || st.me < 0;
+	say.items = { b };
 	s.fix_focus();
 }
 
@@ -727,7 +759,7 @@ screen make_about(const about_state &st)
 		{ "Pause menu, in a game", "Esc" }, { "Pause without the menu", "P" }, { "Help over the game", "F1" }, { "TEST switch (service menu)", "F2" },
 		{ "Reset the game", "F3" }, { "Service credit", "9" }, { "Picture look", "F4" }, { "Scaling", "F5" },
 		{ "Scanline strength", "F6" }, { "Picture shape", "F7" }, { "Sides of a 4:3 picture", "F8" },
-		{ "Fullscreen", kFull }, { "Screenshot", kShot }, { "Volume", "- and +" }, { "Online game, from the menu", "N" },
+		{ "Fullscreen", kFull }, { "Screenshot", kShot }, { "Volume", "- and +" }, { "Online game, chat in it", "N in the menu, T or /" },
 	};
 #ifdef __ANDROID__
 	// a phone or handheld: touch, the back gesture and a controller, no F keys (R7.1)
@@ -753,6 +785,8 @@ screen make_about(const about_state &st)
 	add_text(c.items, "Own TI GSPA assembler and Midway's LOAD2 (emu2).", px);
 	c.items.push_back(header("EMULATION"));
 	add_text(c.items, "MAME cores (TMS34010, 6809, ADSP-2105) and ymfm.", px);
+	c.items.push_back(header("CHAT LETTERS"));
+	add_text(c.items, "DejaVu Sans Bold, from Bitstream Vera (c) 2003 Bitstream, Inc. Licence: README.txt.", px);
 	c.items.push_back(header("SOURCES AND ORIGINAL PROJECT"));
 	c.items.push_back(label("github.com/historicalsource and Asure"));
 	c.items.push_back(label("github.com/PocketLucho/NBA-JAM---Recompiled"));
@@ -1565,6 +1599,7 @@ screen make_pause(const pause_state &st)
 	               header(""), button(ps_quit, st.online ? "Leave the lobby" : "Quit to the game list") };
 	if (!st.online) game.items.insert(game.items.begin() + 3, button(ps_photo, "Photo mode"));
 	if (st.online) game.items.insert(game.items.begin() + 3, picker(ps_names, "Player names", names_choices(), st.names));
+	if (st.online && st.chat) game.items.insert(game.items.begin() + 1, button(ps_say, "Say something", "T"));
 	if (st.online && st.can_kick) game.items.insert(game.items.end() - 1, button(ps_lobby, "Back to the lobby"));
 	panel coins;
 	coins.title = "Insert a coin";

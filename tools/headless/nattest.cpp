@@ -7,6 +7,7 @@
 // Linux only: the simulated routers use the addresses 127.0.1.x and 127.0.2.1 of the loopback.
 #include "nat.h"
 #include "netplay.h"
+#include "chat.h"
 #include <functional>
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -851,6 +852,100 @@ struct lobby_table
 	void lossy(double l) { for (auto &n : np) { n->socket().loss = l; n->socket().lag_ms = 8; n->socket().jitter_ms = 6; } }
 };
 
+// N6.1: the chat, in the lobby and during a game
+static void chat_tests()
+{
+	lobby_table t;
+	netplay &h = *t.np[0];
+	t.join(); t.join(); t.join();
+	bool ok = t.until([&] { return h.players() == 4 && t.np[3]->place(3).on; }, 4000);
+	std::vector<std::vector<netplay::chat_msg>> got(8);
+	auto take = [&] { for (size_t i = 0; i < t.np.size(); i++) for (auto &m : t.np[i]->take_chat()) got[i].push_back(m); };
+	auto all = [&](size_t n) { take(); for (size_t i = 0; i < t.np.size(); i++) if (t.np[i]->active() && got[i].size() < n) return false; return true; };
+	auto wipe = [&] { for (auto &g : got) g.clear(); };
+	auto alike = [&] { for (size_t i = 0; i < t.np.size(); i++) if (t.np[i]->active()) { if (got[i].size() != got[0].size()) return false; for (size_t k = 0; k < got[0].size(); k++) if (got[i][k].text != got[0][k].text || got[i][k].name != got[0][k].name) return false; } return true; };
+
+	h.say("hello"); t.np[2]->say("  hi \t there\x01\xc3\xa9 "); t.np[1]->say(std::string(300, 'x'));
+	ok = t.until([&] { return all(3); }, 3000) && ok;
+	bool one = alike(), named = false, mine = false;
+	for (auto &m : got[3]) { if (m.text == "hi there" && m.name == "N2" && m.place == 2 && !m.me) named = true; }
+	for (auto &m : got[2]) if (m.me && m.text == "hi there") mine = true;
+	size_t longest = 0;
+	for (auto &m : got[0]) longest = std::max(longest, m.text.size());
+	CHECK(ok && one && named && mine && longest == 100, "chat: in the lobby a message reaches everybody, the sender too, with the name; control characters are dropped, 100 characters at most");
+	CHECK(!h.say(" \n ") && !t.np[1]->say(""), "chat: an empty message is not sent");
+
+	// a third of the packets lost: once each, in one order
+	wipe();
+	t.lossy(0.33);
+	int said = 0;
+	for (int k = 0; k < 4; k++) for (size_t i = 0; i < 4; i++) said += t.np[i]->say("m" + std::to_string(i) + std::to_string(k));
+	ok = t.until([&] { return all(16); }, 15000);
+	t.until([] { return false; }, 500);
+	take();
+	bool order = true;
+	for (size_t i = 0; i < 4; i++)
+	{
+		int next = 0;
+		for (auto &m : got[3]) if (m.text[1] == char('0' + i)) order = order && m.text[2] == char('0' + next++);
+	}
+	CHECK(ok && said == 16 && got[0].size() == 16 && alike() && order, "chat: with a third of the packets lost each message comes once, whole, in the same order for everybody");
+	t.lossy(0);
+
+	// too many at once
+	wipe();
+	t.until([] { return false; }, 5200);
+	int took = 0;
+	for (int k = 0; k < 50; k++) took += t.np[1]->say("flood " + std::to_string(k));
+	int more = 0;
+	t.until([&] { take(); more += t.np[1]->say("again"); return false; }, 2000);
+	const size_t flood = got[0].size();
+	CHECK(took == netplay::CHAT_QUEUE && flood >= 5 && flood <= 8, ("chat: a flood is held back to a few at once, then one a second (" + std::to_string(flood) + " in 2 s)").c_str());
+	t.until([&] { take(); return false; }, 5500);
+
+	// during a game: watchers too, and the game stays the same for everybody
+	wipe();
+	t.start();
+	ok = t.until([&] { return h.frame() >= 60 && t.all_at(60); }, 9000, 60);
+	const int w = t.join();
+	ok = ok && t.until([&] { return t.np[size_t(w)]->watching(); }, 6000, 400);
+	take(); wipe();
+	t.np[1]->say("in the game"); t.np[size_t(w)]->say("nice shot");
+	ok = t.until([&] { return all(2); }, 3000, 400) && ok;
+	ok = t.until([&] { return h.frame() >= 400 && t.all_at(400); }, 9000, 400) && ok;
+	bool seat = false;
+	for (auto &m : got[0]) if (m.text == "nice shot") seat = m.place >= netplay::SEATS && m.name == "N4";
+	CHECK(ok && alike() && seat && t.same(400), "chat: during a game players and watchers read each other, and the game stays the same for all");
+
+	// the host quits while somebody says something: it still arrives, once, from the new host
+	wipe();
+	h.stop();
+	t.np[2]->say("still here?");
+	netplay &p1 = *t.np[1];
+	ok = t.until([&] { take(); return p1.role() == netplay::mode::host && !got[1].empty() && !got[2].empty() && !got[3].empty() && !got[4].empty(); }, 9000, 700);
+	p1.say("yes");
+	ok = t.until([&] { take(); return got[1].size() == 2 && got[2].size() == 2 && got[3].size() == 2 && got[4].size() == 2; }, 4000, 800) && ok;
+	CHECK(ok && got[3][0].text == "still here?" && got[3][0].name == "N2" && got[4][1].text == "yes", "chat: when the host quits, the chat goes on through the new one and nothing said is lost");
+
+	// from another program: no crash, nothing shown
+	wipe();
+	{
+		udp_socket s; std::string err; s.open(0, err);
+		const net_addr to = { ip4(127, 0, 0, 1), p1.socket().local_port() };
+		std::vector<u8> b(200, 0xff);
+		b[0] = 'T'; b[1] = 0x4a;
+		for (int n = 10; n <= 200; n += 5) s.send(to, b.data(), size_t(n));
+		p1.say("fine");
+		ok = t.until([&] { take(); return got[1].size() == 1; }, 2000, 800);
+		t.until([&] { take(); return false; }, 200, 800);
+		CHECK(ok && got[1].size() == 1, "chat: a stranger's packets are ignored");
+	}
+	CHECK(chat::masked("Fuck this shitty Bitch") == "**** this ****ty *****" && chat::masked("Scunthorpe, swank, Dick, assist, flagrant") == "Scunthorpe, swank, Dick, assist, flagrant" && chat::masked("FAG!") == "***!",
+	      "chat: the word filter masks rude words and leaves ordinary words and names that contain one");
+	const auto wr = chat::wrap("one two three " + std::string(12, 'y'), 9);
+	CHECK(wr.size() == 4 && wr[0] == "one two" && wr[1] == "three" && wr[2] == std::string(9, 'y') && chat::wrap("", 9).empty(), "chat: long lines are broken at spaces, longer words anywhere");
+}
+
 static void lobby_tests()
 {
 	{
@@ -953,6 +1048,7 @@ static void lobby_tests()
 		ok = t.until([&] { return x.stage() == netplay::phase::lobby && vw.stage() == netplay::phase::lobby && vw.place(p1.local_slot()).host; }, 3000);
 		CHECK(ok && p1.players() == 3, "lobby: the new host's lobby goes on after the game");
 	}
+	chat_tests();
 	{
 		lobby_table t;
 		netplay &h = *t.np[0];
