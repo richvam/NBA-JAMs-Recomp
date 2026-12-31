@@ -173,6 +173,7 @@ Sections, in this order: **Added**, **Changed**, **Fixed**, **Online**, **Known 
 - New Lua mod cpu_vs_cpu.lua (every game): whole games between two computer teams, one after another, for watching.
 
 ### Changed
+- Fantasy draft (T.E. and SE): the draft waits for you. It opens on a page that starts with Shoot, a player is drafted with a second press of Shoot (Pass takes the first one back), and after the last pick the teams are shown until you press Shoot to play, or Pass to draft again. Each pick has its own clock, now in a box with a bar that runs out under the heading; the last page says which picks the clock made. "Time for a pick" is 30 seconds unless you change it, and can be 90.
 - Fantasy draft (T.E. and SE): a new draft page with every player's face in a grid, and beside it the player under the cursor with his team and the game's eight ratings from 0 to 10, also for the hidden players. Pass sorts by team, name, all ratings or any one of them; Turbo with up or down goes a page. You pick your team first, then draft. "Time for a pick" can be "No limit", and the drafted players' faces are on the matchup screen.
 - Replays: Take over is now for practice. Pick a player, 15, 30 or 60 seconds (or no limit) and a count down of 0, 3, 5 or 10 seconds; the other players repeat what they pressed. When the time is up: Retry from the same moment, Back to the replay, or Keep playing.
 - Test builds between releases are named after the date of their newest change, for example 2026.12.29-375-ge4e3f80, not after the last release (2026.11.06). This is the version in About, on the main menu, in the log and in the Android file name.
@@ -218,6 +219,8 @@ Sections, in this order: **Added**, **Changed**, **Fixed**, **Online**, **Known 
 - The README files describe the menus and the pause menu first; the F-keys are shortcuts.
 
 ### Fixed
+- Fantasy draft (T.E. and SE): the button presses of team select could take the first player before the draft was even seen.
+- Fantasy draft and Panel info on Special Edition: many players had another player's name in the text (the face, the ratings and the player on court were right), because SE has its own list, with Jordan, O'Neal, Lewis, Laimbeer and Petrovic.
 - Menus: the mouse wheel scrolls the box under the pointer (it scrolled the one last used), the small arrows of a box can be clicked, a click on < or > of a setting goes the way it points, sliders follow the mouse and a finger, and long texts can be read to the end with the keys or a controller.
 - Maximum Hangtime 1.3 from a pre-built program.bin and gfx.bin, without the sound ROMs (no nbahangt.zip in roms/), did not start the same way every time: the sound board ran leftover memory as its program. An online game could go out of sync and a replay could stop matching. Now every start is the same. With the sound ROMs nothing changes.
 - Windows (installed copies): an update now really replaces the included Lua mods you did not edit, and the game symbol tables. Until now the old files stayed, without a message. What was updated, or could not be, is in the log file. Also when the Windows user name has letters such as é or ñ.

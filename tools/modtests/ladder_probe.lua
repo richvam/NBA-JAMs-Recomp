@@ -1,7 +1,7 @@
 -- ladder_probe.lua - loaded next to fantasy_draft.lua by fantasy_ladder.expect (roadmap 6.F5).
 -- Plays game after game as player 1 with initials BBB, as record_win_probe.lua does (start
--- twice, YES, right, five shoots; on team select one Shoot for the team and one for the first draft
--- pick, more starts for credit after the draft, then Shoot every 60 frames; in play Shoot and Pass by turns). In the fourth
+-- twice, YES, right, five shoots; on team select one Shoot for the team, one to start the draft, two for the first
+-- pick and one to leave the page after the draft, more starts for credit after the draft, then Shoot every 60 frames; in play Shoot and Pass by turns). In the fourth
 -- quarter it puts team 1 ten points ahead (scores), so the drafted side wins every game.
 -- 30 frames after each tip-off logs "tipoff <n> places a b c d": the four players' places in the player
 -- list (from their attribute tables).
@@ -40,12 +40,13 @@ function on_frame(f)
     if k > 1200 then
       if nba.read16(sel) ~= 0 then
         selt = selt or f
-        -- one Shoot for the team, one for the first pick (a 10-second timer takes the second),
+        -- one Shoot for the team, one to start the draft, two for the first pick (a 10-second timer
+        -- takes the second), one at t = 1000 for the page after the draft,
         -- Starts for credit once the draft is over (the draft holds them)
         local t = f - selt
-        if t == 60 or t == 240 then nba.press(1, "shoot", 4) end
-        if t >= 900 and t < 1300 and t % 60 == 30 then nba.press(1, "start", 4) end
-        if t >= 1300 and f % 60 == 0 then nba.press(1, "shoot", 4) end
+        if t == 60 or t == 180 or t == 300 or t == 330 or t == 1000 then nba.press(1, "shoot", 4) end
+        if t >= 1080 and t < 1480 and t % 60 == 30 then nba.press(1, "start", 4) end
+        if t >= 1480 and f % 60 == 0 then nba.press(1, "shoot", 4) end
       elseif selt then
         s0, selt = nil, nil
       end

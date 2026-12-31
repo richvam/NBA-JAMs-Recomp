@@ -34,7 +34,6 @@ README.txt d235b1eff0dae831
 README.txt e092bc6c372739c8
 README.txt e137279fa1c3f4de
 README.txt f8caea32cd02ed9a
-README.txt fd445ed4b3a5f173
 alley_oop.lua 0c5f7e35bcfdf9da
 alley_oop.lua 0f2cd636e38cfa3b
 alley_oop.lua 1ecb74c98fe4a6c2
@@ -57,7 +56,7 @@ fantasy_draft.lua 1613fdf8ff7c6b70
 fantasy_draft.lua 1db10043a1ed65e9
 fantasy_draft.lua 7e6f060ac0a505bf
 fantasy_draft.lua ba86a8cfa9906386
-fantasy_draft.lua cf66a4b45ba48192
+fantasy_draft.lua da0f8c4f248df451
 fantasy_draft.lua ffee505af90e7025
 fast_boot.lua 339d4a85871a9a86
 fire_rules.lua 617582bfa5b17e22
@@ -98,6 +97,7 @@ lib/codes_nbamht.lua 6f1774eb218a8ca1
 lib/codes_nbamht.lua 8271043bd75adbbe
 lib/codes_nbamht.lua f43e4b3d25a76c5e
 lib/court_spot.lua bdfebe05c52d267f
+lib/draft_pool.lua 28fcaf6b57758744
 lib/draft_pool.lua f85b6109ecdbb726
 lib/hidden.lua 76fdfe819a68333d
 lib/hot_zones_mht13.lua ead865cfb5d156b8
