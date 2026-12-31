@@ -6069,9 +6069,9 @@ bool app::photo_event(const SDL_Event &e)
 		const bool alt = (e.key.keysym.mod & (KMOD_ALT | KMOD_GUI)) != 0;
 		if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_F11 || (k == SDLK_RETURN && alt) || (k == SDLK_f && alt)) return false;
 		m_ui_in.saw(ui::device::keyboard);
-		const bool far = (e.key.keysym.mod & KMOD_SHIFT) != 0;     // a second at a time
-		if (k == SDLK_COMMA || k == SDLK_LESS) photo_step(far ? -PHOTO_SECOND : -1);           // held down: it goes on
-		else if (k == SDLK_PERIOD || k == SDLK_GREATER) photo_step(far ? PHOTO_SECOND : 1);
+		const bool second = (e.key.keysym.mod & KMOD_SHIFT) != 0;     // a second at a time
+		if (k == SDLK_COMMA || k == SDLK_LESS) photo_step(second ? -PHOTO_SECOND : -1);           // held down: it goes on
+		else if (k == SDLK_PERIOD || k == SDLK_GREATER) photo_step(second ? PHOTO_SECOND : 1);
 		else if (k == SDLK_MINUS || k == SDLK_KP_MINUS) photo_do(ui::pb_zoom_out);
 		else if (k == SDLK_EQUALS || k == SDLK_PLUS || k == SDLK_KP_PLUS) photo_do(ui::pb_zoom_in);
 		else if (e.key.repeat) return true;
