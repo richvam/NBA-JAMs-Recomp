@@ -46,6 +46,7 @@
 #include <filesystem>
 #include <fstream>
 #include <array>
+#include <deque>
 #include <map>
 #include <random>
 #include <sstream>
@@ -67,6 +68,7 @@
 struct key_map
 {
 	SDL_Scancode up, down, left, right, shoot, pass, turbo, start, coin;
+	SDL_Scancode dribble = SDL_SCANCODE_UNKNOWN;    // turbo twice (double_tap); on no key until one is chosen
 };
 
 
@@ -279,6 +281,8 @@ struct config
 	float overlay_opacity = 1.0f; // of overlays with a transparent opening
 	view_shape shape = view_shape::original;      // F7: original 4:3, widescreen, full court, stretch (view.h)
 	bool full_tall = false;                       // Full court stretched to the height of the window
+	std::map<std::string, int> court_view;        // Widescreen: how much of the court each game shows, 0 to 100 (court_view_for); missing: 50
+	int zoom_of(const std::string &game) const { auto i = court_view.find(game); return i == court_view.end() ? kCourtNormal : i->second; }
 	bool use_opengl = true;
 	float volume = 0.8f;
 	int chat = 0;                 // N6: online chat over the game from 0 everybody, 1 the players only; 2 off
@@ -320,14 +324,18 @@ static std::string trim(std::string s)
 	return a == std::string::npos ? std::string() : s.substr(a, b - a + 1);
 }
 
-static const char *kNames[9] = { "up", "down", "left", "right", "shoot", "pass", "turbo", "start", "coin" };
+static constexpr int kKeys = 10;
+static const char *kNames[kKeys] = { "up", "down", "left", "right", "shoot", "pass", "turbo", "start", "coin", "dribble" };
 
 static const char *const kChatIds[3] = { "all", "players", "off" };
 static SDL_Scancode *key_slot(key_map &k, int i)
 {
-	SDL_Scancode *s[9] = { &k.up, &k.down, &k.left, &k.right, &k.shoot, &k.pass, &k.turbo, &k.start, &k.coin };
+	SDL_Scancode *s[kKeys] = { &k.up, &k.down, &k.left, &k.right, &k.shoot, &k.pass, &k.turbo, &k.start, &k.coin, &k.dribble };
 	return s[i];
 }
+static SDL_Scancode key_at(const key_map &k, int i) { return *key_slot(const_cast<key_map &>(k), i); }
+// the key slot of an action in the Controls screen; -1: the shortcuts are on a controller only
+static int key_of_action(int a) { return a < kNumButtons ? a : a == A_DRIBBLE ? kNumButtons : -1; }
 
 static void save_config(const std::string &path, config &c)
 {
@@ -336,6 +344,7 @@ static void save_config(const std::string &path, config &c)
 	  << "\n# shader: 0 sharp, 1 smooth, 2 scanlines, 3 CRT, 4 curved CRT\nshader=" << c.shader
 	  << "\n# view: original (4:3), widescreen (more of the court in play; all five games) fullcourt (the whole court in play) or stretch (fills the window, distorted).\nview=" << view_shape_id(c.shape)
 	  << "\n# full_court_height: true (its own shape, bars above and below) or stretched (as high as the window; the players look tall)\nfull_court_height=" << (c.full_tall ? "stretched" : "true")
+	  << "\n# court_view_<game>: how much of the court Widescreen shows: 0 the closest, 50 as wide as the window, 100 the whole court" << [&] { std::string r; for (const game_info &g : game_list()) r += "\ncourt_view_" + std::string(g.id) + "=" + std::to_string(c.zoom_of(g.id)); return r; }()
 	  << "\n# scaling: integer (whole multiples of the game's lines), fit (fills the height, crisp pixels), smooth (fills the height, filtered)\nscaling=" << view_scaling_id(c.scaling) << "\n# frame_time_log=1 writes how long each 120 game frames took to draw to frame_times.log in the data folder\nframe_time_log=" << c.frame_log << "\n# frame_rate: original (the game's own rate, about 54.7 frames a second), display (one game frame each screen refresh, with vsync: on a 60 Hz screen the game runs about 10% faster), smooth (with vsync, at the screen's rate, neighbouring game frames blended; same game speed). Online games always use original\nframe_rate=" << (c.frame_rate == 1 ? "display" : c.frame_rate == 2 ? "smooth" : "original") << "\n# perf_hud=1 shows the frame rate and frame times over the game (F10 switches it)\nperf_hud=" << c.perf_hud << "\n# mod_messages=1 shows what Lua mods report (an alley-oop scored...) at the bottom of the game; the log file has it either way, and script errors always show\nmod_messages=" << c.mod_messages << "\n# player_names: the players' names over online games and their replays: off, top (in the middle under the score) or seats (under each player's plate)\nplayer_names=" << kNamesIds[c.player_names] << "\n# chat: online chat over the game, all (from everybody), players (only from the players) or off; chat_filter=1 shows rude words as ****\nchat=" << kChatIds[c.chat] << "\nchat_filter=" << c.chat_filter << "\n# replay_inputs=1 shows what each player pressed at the sides while a replay plays (I switches it)\nreplay_inputs=" << c.replay_inputs << "\n# replay_buttons: letters (S shoot, P pass, T turbo), xbox or playstation (the buttons they are on in each player's control profile)\nreplay_buttons=" << kButtonStyleIds[c.replay_buttons] << "\n# takeover_time: how long you play when you take over a replay, in seconds: 15, 30, 60 or 0 (no limit)\ntakeover_time=" << ui::takeover_limits()[size_t(c.take_limit)] << "\n# takeover_countdown: the count before it starts, in seconds: 0, 3, 5 or 10\ntakeover_countdown=" << ui::takeover_counts()[size_t(c.take_count)] << "\n# replay_views: Lua mods that only show something (hitboxes.lua...), shown over every replay of a game they are for\nreplay_views=" << joined_names(c.replay_views) << "\n# max_view_width: the widest the Widescreen view gets: widest (as wide as the window, up to 1000 columns), 16:9 or 21:9; a wider window gets sides\nmax_view_width=" << (c.max_wide == 1 ? "16:9" : c.max_wide == 2 ? "21:9" : "widest") << "\n# side_fill: around a 4:3 picture on a wider screen: black, blur (the picture, blurred and dimmed), overlay (an image from overlays/ in the data folder)\nside_fill=" << (c.side_fill == 1 ? "blur" : c.side_fill == 2 ? "overlay" : "black") << "\noverlay=" << c.overlay << "\n# overlay_opacity: 0.1 to 1, for overlays with a transparent opening\noverlay_opacity=" << c.overlay_opacity << "\nscanline_strength=" << c.scan_strength
 	  << "\n# opengl=0 uses the basic SDL renderer (no shaders)\nopengl=" << c.use_opengl
 	  << "\n\n[touch]\n# touch_controls: auto (on a touch screen while no controller is connected), on or off\ntouch_controls=" << (c.touch_mode == 1 ? "on" : c.touch_mode == 2 ? "off" : "auto")
@@ -354,9 +363,9 @@ static void save_config(const std::string &path, config &c)
 		for (int p = 0; p < 4; p++)
 			if (!g.second[size_t(p)].empty()) f << g.first << ".p" << (p + 1) << "_profile=" << g.second[size_t(p)] << "\n";
 	f << "\n[keys]\n"
-	  << "# SDL key names (https://wiki.libsdl.org/SDL2/SDL_Scancode)\n";
+	  << "# SDL key names (https://wiki.libsdl.org/SDL2/SDL_Scancode). dribble: turbo twice quickly, on one key\n";
 	for (int p = 0; p < 4; p++)
-		for (int i = 0; i < 9; i++)
+		for (int i = 0; i < kKeys; i++)
 			f << "p" << (p + 1) << "_" << kNames[i] << "=" << SDL_GetScancodeName(*key_slot(c.keys[p], i)) << "\n";
 }
 
@@ -408,6 +417,7 @@ static void load_config(const std::string &path, config &c)
 		else if (k == "scanlines") c.scanlines = atoi(v.c_str()) != 0;
 		else if (k == "shader") c.shader = std::clamp(atoi(v.c_str()), 0, kNumShaders - 1);
 		else if (k == "full_court_height") c.full_tall = v == "stretched";
+		else if (k.rfind("court_view_", 0) == 0) c.court_view[k.substr(11)] = std::clamp(atoi(v.c_str()), 0, 100);
 		else if (k == "view") { view_shape_from_id(v.c_str(), c.shape); have_view = true; }
 		else if (k == "scaling") view_scaling_from_id(v.c_str(), c.scaling);
 		else if (k == "side_fill") { c.side_fill = v == "blur" ? 1 : (v == "overlay" || v == "bezel") ? 2 : 0; if (v == "bezel" && c.overlay.empty()) c.overlay = "bezel"; }
@@ -462,7 +472,7 @@ static void load_config(const std::string &path, config &c)
 		{
 			int p = k[1] - '1';
 			if (p < 0 || p > 3) continue;
-			for (int i = 0; i < 9; i++)
+			for (int i = 0; i < kKeys; i++)
 				if (k.substr(3) == kNames[i])
 				{
 					SDL_Scancode sc = SDL_GetScancodeFromName(v.c_str());
@@ -570,13 +580,21 @@ private:
 		std::vector<u8> here;                    // offline: the game as it was, to go on from
 		std::vector<u32> here_frame;             // and the picture it showed
 		u32 here_hash = 0;
-		int step = 0;                            // frames looked ahead (offline)
+		cabinet_inputs here_in;                  // and what was pressed
+		int step = 0;                            // frames looked ahead, or below 0 back (offline)
+		int want = 0;                            // where the timeline is held
+		bool wanted = false, line_drag = false;  // it is held, and moves with the mouse or finger
+		long long line_finger = -1;
+		int line_end = 0;                        // the timeline's right end while it is held
+		int hold = 0;                            // LB or RB held: -1, 1
+		unsigned hold_since = 0, hold_last = 0;
 		std::vector<std::vector<u8>> marks;      // the game at step 0, MARK, 2 * MARK...
 		std::vector<u32> px;                     // the picture: the whole court, or the game's own screen
 		int w = 0, h = 0;
 		bool court = false, score = true, bar = true, stale = false;
 		int look = 0;
 		photo_cam cam;
+		double game_x = -1;                      // where the game's own camera was put: it is followed until the picture is moved
 		unsigned last = 0;
 		bool drag = false;                       // the mouse holds the picture
 		struct finger { long long id; float x, y; };
@@ -586,11 +604,29 @@ private:
 		int bar_scale = 1;                       // window pixels a pixel of the bar
 		canvas bar_cv{ 1, 1 };
 	} m_photo;
-	static constexpr int PHOTO_MARK = 15, PHOTO_MOST = 600;
+#ifdef __ANDROID__
+	static constexpr int PHOTO_MARK = 30;        // half the memory: about 5 MB each
+#else
+	static constexpr int PHOTO_MARK = 15;
+#endif
+	static constexpr int PHOTO_MOST = 600;
+	// the last ten seconds of an offline game: what was pressed in each frame, and the machine
+	// before every PHOTO_MARK-th, so that photo mode can go back and run up to any of them
+	static constexpr int PHOTO_BACK = 547, PHOTO_SECOND = 55;
+	struct past_frames
+	{
+		std::deque<cabinet_inputs> in;
+		std::deque<std::vector<u8>> marks;       // marks[k]: before in[k * PHOTO_MARK]
+		void clear() { in.clear(); marks.clear(); }
+	} m_past;
+	void past_note(const cabinet_inputs &in);    // just before a frame runs with these
+	int past_back() const { return std::min(PHOTO_BACK, std::max(0, int(m_past.in.size()) - 1)); }
+	void photo_line(double x, int ww);           // the timeline is held at this column of the window
 	void open_photo();
 	void close_photo();                          // the game is exactly as it was
 	void photo_take();                           // draws the picture of this moment
-	void photo_step(int dir);
+	void photo_follow(int ww, int wh);
+	void photo_step(int dir);                    // frames on or back
 	void photo_do(int id);                       // a ui::photo_bar_id
 	void photo_bar_draw(int ww, int wh);
 	void photo_present(int ww, int wh, bool save);
@@ -651,9 +687,9 @@ private:
 	// the frame rate setting: the game's last two pictures (before any overlay), for blending
 	std::vector<u32> m_pic[2];
 	int m_pic_cur = 0, m_pic_w = 0, m_pic_h = 0;
-	int m_pic_age = 2, m_pic_pan = 0; // the newest: for draw_mod_overlay
+	int m_pic_age = 2, m_pic_pan = 0, m_pic_crop = 0, m_pic_top = 0; // the newest: for draw_mod_overlay
 	bool m_pic_pair = false;           // both pictures are there and the same size
-	void keep_picture();
+	void keep_picture(bool ran);
 	int m_vsync = -1;                  // as last set: -1 not yet, 0 off, 1 on
 	void set_vsync(bool on);
 	double display_hz() const;
@@ -760,6 +796,10 @@ private:
 		return v;
 	}
 	void say_view(bool scaling_changed);
+	void change_court(int dir);                  // [ and ]: closer and wider
+	void set_court(const std::string &game, int zoom);
+	court_view court_now(const std::string &game, int zoom) const;
+	int m_wide_wait = 0;                         // frames until a changed wide view has its first picture
 	// overlays / borders (overlay.h)
 	std::vector<overlay_entry> m_overlays;
 	bool use_overlay(const std::string &name);   // loads it into the presenter; false if it is not there or unreadable
@@ -829,6 +869,9 @@ private:
 	u32 m_capture_until = 0;
 	bool m_captured = false;
 	pad_input m_capture_in;
+	SDL_Scancode m_capture_key = SDL_SCANCODE_UNKNOWN;   // a key was pressed instead
+	bool bind_key(int action, SDL_Scancode k);           // false: it cannot be, and why was said
+	double_tap m_dribble[4];
 	bool m_menu_clear = false;
 	std::unique_ptr<game_catalog> m_cat;
 	std::unique_ptr<arcade_machine> m_mach;
@@ -1239,6 +1282,31 @@ void app::next_shape()
 	else if (m_cfg.shape == view_shape::full_court) m_cfg.shape = view_shape::stretch;
 	else m_cfg.shape = view_shape::original;
 	say_view(false);
+}
+
+// Another view of the court is Widescreen's: moving it in another shape goes there
+void app::set_court(const std::string &game, int zoom)
+{
+	m_cfg.court_view[game] = std::clamp(zoom, 0, 100);
+	m_cfg.shape = view_shape::widescreen;
+}
+
+court_view app::court_now(const std::string &game, int zoom) const
+{
+	const wide_game *wg = wide_game_for(game.c_str());
+	return court_view_for(zoom, wide_columns(), wg ? wide_view::full_court_columns(*wg) : 400);
+}
+
+void app::change_court(int dir)
+{
+	const std::string id = game_list()[size_t(m_cur_game)].id;
+	if (!m_wide_possible) { message("Court view: not in this game"); return; }
+	const int was = m_cfg.shape == view_shape::full_court ? 100 : m_cfg.zoom_of(id);
+	const int to = std::clamp((was + dir * 10 + (dir > 0 ? 0 : 9)) / 10 * 10, 0, 100);
+	const court_view a = court_now(id, was), b = court_now(id, to);
+	if (dir < 0 && was <= kCourtNormal && a.columns == b.columns && a.lines == b.lines) { message(to < was || was == 0 ? wide_columns() <= 400 ? "Closer needs a window wider than 4:3" : "This is the closest" : ""); return; }
+	set_court(id, to);
+	message("Court view: " + std::to_string(to) + (to == 0 ? " (the closest)" : to == kCourtNormal ? " (as wide as the window)" : to == 100 ? " (the whole court)" : ""), 1500);
 }
 
 void app::next_scanlines()
@@ -1794,6 +1862,11 @@ void app::poll_events()
 				bool cmd = (e.key.keysym.mod & KMOD_GUI) != 0;
 				bool fs_key = k == SDLK_F11 || (k == SDLK_RETURN && (alt || cmd)) || (k == SDLK_f && cmd && (e.key.keysym.mod & KMOD_CTRL));
 				if (m_chat_typing) { chat_type(e.key); break; }
+				if (m_capture >= 0 && k != SDLK_ESCAPE && k != SDLK_AC_BACK)
+				{
+					if (!m_captured && !e.key.repeat) { m_capture_key = e.key.keysym.scancode; m_captured = true; }
+					break;
+				}
 				if (m_editing)
 				{
 					if (k == SDLK_F12 || k == SDLK_PRINTSCREEN) m_shot = true;     // a screenshot works while typing too
@@ -1835,6 +1908,7 @@ void app::poll_events()
 				}
 				if (k == SDLK_F7) next_shape();
 				if (k == SDLK_F6) next_scanlines();
+				if ((k == SDLK_LEFTBRACKET || k == SDLK_RIGHTBRACKET) && m_mach && m_cur_game >= 0 && m_screen == screen::game) change_court(k == SDLK_LEFTBRACKET ? -1 : 1);
 				if (k == SDLK_MINUS || k == SDLK_KP_MINUS) change_volume(-1);
 				if (k == SDLK_EQUALS || k == SDLK_PLUS || k == SDLK_KP_PLUS) change_volume(1);
 				if (m_mach && !m_net_game && !m_play.active())
@@ -2182,6 +2256,7 @@ void app::script_tick()
 cabinet_inputs app::gather_inputs()
 {
 	cabinet_inputs in{};
+	bool dribble[4] = {};
 	const Uint8 *ks = SDL_GetKeyboardState(nullptr);
 	// while a chat line is typed the keyboard types, and a controller still plays
 	static const Uint8 none[SDL_NUM_SCANCODES] = {};
@@ -2193,6 +2268,7 @@ cabinet_inputs app::gather_inputs()
 		auto &q = in.p[p];
 		q.up = ks[k.up]; q.down = ks[k.down]; q.left = ks[k.left]; q.right = ks[k.right];
 		q.shoot = ks[k.shoot]; q.pass = ks[k.pass]; q.turbo = ks[k.turbo]; q.start = ks[k.start]; q.coin = ks[k.coin];
+		dribble[p] = k.dribble != SDL_SCANCODE_UNKNOWN && ks[k.dribble];
 	}
 	for (size_t i = 0; i < m_pads.size() && i < 4; i++)
 	{
@@ -2221,8 +2297,10 @@ cabinet_inputs app::gather_inputs()
 		auto on = [&](int a) { return ((m >> a) & 1u) != 0; };
 		q.up |= on(A_UP); q.down |= on(A_DOWN); q.left |= on(A_LEFT); q.right |= on(A_RIGHT);
 		q.shoot |= on(A_SHOOT); q.pass |= on(A_PASS); q.turbo |= on(A_TURBO); q.start |= on(A_START); q.coin |= on(A_COIN);
+		dribble[size_t(pad_player(i))] |= on(A_DRIBBLE);
 	}
 	if (touch_shown()) m_touch.apply(in.p[0]);           // the on-screen controls play as player 1 (R7.3)
+	for (int p = 0; p < 4; p++) in.p[p].turbo = m_dribble[p].step(dribble[p], in.p[p].turbo);
 	in.test = m_test;
 	in.service = ks[SDL_SCANCODE_9] != 0;
 	add_pulses(in);
@@ -2324,7 +2402,7 @@ bool app::wide_symbols_of(wide_symbols &ws)
 	const auto &sy = m_mods.symbols();
 	auto get = [&](const char *n) { auto i = sy.find(n); return i == sy.end() ? 0u : i->second; };
 	ws.display = get("DISPLAY"); ws.objlst = get("OBJLST"); ws.worldtlx = get("WORLDTLX"); ws.worldtly = get("WORLDTLY");
-	ws.gndx = get("gndx"); ws.gndpos_t = get("gndpos_t"); ws.dtype = get("dtype"); ws.dpage = get("dpage"); ws.pcnt = get("PCNT"); ws.scrntl = get("SCRNTL"); ws.scrnlr = get("SCRNLR");
+	ws.gndx = get("gndx"); ws.gndpos_t = get("gndpos_t"); ws.dtype = get("dtype"); ws.dpage = get("dpage"); ws.pcnt = get("PCNT"); ws.scrntl = get("SCRNTL"); ws.scrnlr = get("SCRNLR"); ws.ballobj = get("ballobj_p");
 	return ws.complete();
 }
 
@@ -2345,15 +2423,23 @@ void app::update_wide()
 {
 	const bool full = m_cfg.shape == view_shape::full_court;
 	if (!m_mach || !m_wide_possible || (m_cfg.shape != view_shape::widescreen && !full)) { m_wide.reset(); return; }
-	const wide_game *wg = m_cur_game >= 0 ? wide_game_for(game_list()[size_t(m_cur_game)].id) : nullptr;
-	int const cols = full && wg ? wide_view::full_court_columns(*wg) : wide_columns();
-	if (m_wide && m_wide->columns() == cols) return;
+	if (m_cur_game < 0) return;
+	const wide_game *wg = wide_game_for(game_list()[size_t(m_cur_game)].id);
+	const std::string id = game_list()[size_t(m_cur_game)].id;
+	const court_view view = court_now(id, full ? 100 : m_show_help ? std::max(kCourtNormal, m_cfg.zoom_of(id)) : m_cfg.zoom_of(id));   // the help needs every line
+	int const cols = view.columns;
+	if (m_wide && m_wide->columns() == cols && m_wide->lines() == view.lines) return;
+	// from one view to another in play: the last picture stays until the new one has its first
+	const bool shown = m_wide && (m_wide->show_wide() || m_wide_wait > 0);
 	wide_symbols ws;
 	if (!wide_symbols_of(ws)) { m_wide_possible = false; m_wide.reset(); return; }
 	m_wide.reset();
 	if (!wg) { m_wide_possible = false; return; }
 	m_wide = std::make_unique<wide_view>(*m_mach, ws, cols, *wg);
+	m_wide->set_crop(wide_view::HEIGHT - view.lines);
 	m_wide->set_clock([this] { return m_mods.frame_count(); });
+	m_wide_wait = shown ? 8 : 0;
+	if (shown) m_wide->go_on();
 }
 
 // from: a replay to be watched; it gives the game what the recorded one started with
@@ -2454,6 +2540,8 @@ void app::stop_game(bool keep_resume)
 	m_watch_cmds.clear();
 	if (!keep_resume) std::remove(resume_path().c_str());
 	m_pic[0].clear(); m_pic[1].clear(); m_pic_pair = false;
+	m_past.clear();
+	for (double_tap &d : m_dribble) d = double_tap();
 	m_wide.reset();
 	m_wide_possible = false;
 	m_presenting_wide = false;
@@ -2552,6 +2640,7 @@ void app::draw_overlay(canvas &cv)
 		line("F6   scanline strength", 0xffa0e0ff);
 		line(m_wide_possible ? "F7   shape: 4:3 / wide / full court / stretch" : "F7   shape: original 4:3 / stretch", 0xffa0e0ff);
 		line("F8   sides: black / blur / overlays", 0xffa0e0ff);
+		if (m_wide_possible) line("[ ]  court view: closer / wider", 0xffa0e0ff);
 		line("F10  frame times (FPS)", 0xffa0e0ff);
 		line("F11  fullscreen            - / +  volume", 0xffa0e0ff);
 		line("F12  screenshot            9  service credit", 0xffa0e0ff);
@@ -2884,6 +2973,7 @@ ui::settings_state app::settings_now()
 	st.shape = m_cfg.shape == view_shape::stretch ? 3 : m_cfg.shape == view_shape::full_court ? 2 : m_cfg.shape == view_shape::widescreen ? 1 : 0;
 	st.full_height = m_cfg.full_tall ? 1 : 0;
 	st.max_wide = m_cfg.max_wide;
+	for (const game_info &g : game_list()) st.courts.push_back({ g.title, m_cfg.shape == view_shape::full_court ? 100 : m_cfg.zoom_of(g.id) });
 	st.scaling = int(m_cfg.scaling);
 	st.shader = m_cfg.shader;
 	for (int i = 0; i < kNumShaders; i++) st.shaders.push_back(shader_name(i));
@@ -2924,6 +3014,8 @@ void app::apply_settings(const ui::settings_state &want)
 	m_cfg.full_tall = want.full_height == 1;
 	m_cfg.shape = want.shape == 3 ? view_shape::stretch : want.shape == 2 ? view_shape::full_court : want.shape == 1 ? view_shape::widescreen : view_shape::original;
 	m_cfg.max_wide = std::clamp(want.max_wide, 0, 2);
+	for (size_t i = 0; i < want.courts.size() && i < game_list().size(); i++)
+		if (want.courts[i].zoom != had.courts[i].zoom) set_court(game_list()[i].id, want.courts[i].zoom);
 	m_cfg.scaling = view_scaling(std::clamp(want.scaling, 0, 2));
 	if (want.shader != had.shader) m_guard.reset();
 	m_cfg.shader = std::clamp(want.shader, 0, kNumShaders - 1);
@@ -3012,6 +3104,12 @@ void app::settings_frame()
 	follow_theme(game_list()[size_t(std::clamp(m_sel, 0, int(game_list().size()) - 1))].id, now);
 	canvas cv(ui::screen::kW, ui::screen::kH);
 	m_settings.draw(cv, m_theme, m_ui_in.last_device(), now);
+	if (const int g = ui::settings_court(m_settings); g >= 0)
+	{
+		const std::string id = game_list()[size_t(g)].id;
+		const court_view v = court_now(id, m_cfg.shape == view_shape::full_court ? 100 : m_cfg.zoom_of(id));
+		ui::draw_court_view(cv, m_settings, m_theme, v.columns, v.lines, court_now(id, 100).columns);
+	}
 	if (!m_message.empty() && SDL_GetTicks() < m_message_until) menu_message(cv, m_message);
 	present(cv.px.data(), cv.w, cv.h, false);
 	SDL_Delay(8);
@@ -3126,7 +3224,7 @@ void app::mods_frame()
 }
 
 static const char *const act_en[kNumActions] = { "Up", "Down", "Left", "Right", "Shoot", "Pass", "Turbo", "Start", "Coin",
-                                                 "Shove", "Turbo shot", "Shortcut 1", "Shortcut 2" };
+                                                 "Shove", "Turbo shot", "Shortcut 1", "Shortcut 2", "Dribble move" };
 
 // The on-screen keyboard (U4.1) over the current screen. A physical keyboard types into
 // it as well; Enter and Esc take or drop the text.
@@ -3240,14 +3338,15 @@ ui::about_state app::about_now()
 	const pad_profile &prof = m_profiles.get(*name);
 	st.profile = prof.name;
 	if (size_t(p) < m_pads.size() && m_pads[size_t(p)]) { const char *pn = SDL_GameControllerName(m_pads[size_t(p)]); st.pad = pn ? pn : "?"; }
-	for (int a = 0; a < kNumActions; a++)
+	for (int i = 0; i < kNumActions; i++)
 	{
+		const int a = i <= A_TURBO ? i : i == A_TURBO + 1 ? int(A_DRIBBLE) : i - 1;       // the dribble move right after turbo
 		ui::about_state::row r;
 		r.action = act_en[a];
-		if (a < kNumButtons) r.key = SDL_GetScancodeName(*key_slot(m_cfg.keys[p], a));
+		if (key_of_action(a) >= 0) r.key = SDL_GetScancodeName(key_at(m_cfg.keys[p], key_of_action(a)));
 		r.binding = prof.action_text(a);
 		// one of the two free shortcuts: which cabinet buttons it presses
-		if (a >= A_CUSTOM1 && prof.combo[a - kNumButtons]) r.action += " = " + combo_mask_text(prof.combo[a - kNumButtons]);
+		if ((a == A_CUSTOM1 || a == A_CUSTOM2) && prof.combo[a - kNumButtons]) r.action += " = " + combo_mask_text(prof.combo[a - kNumButtons]);
 		st.controls.push_back(r);
 	}
 	return st;
@@ -3280,6 +3379,37 @@ void app::apply_setup(const import_result &r)
 	for (int p = 0; p < 4; p++)
 		if (gi >= 0 || !r.players[p].empty()) profile_slot(gi, p) = r.players[p];
 	save_config(m_cfgpath, m_cfg);
+}
+
+// A key of the keyboard for one of the player's actions. A key another of his actions has changes
+// places with this one's; one of another player's, or of the program's own, is refused.
+bool app::bind_key(int action, SDL_Scancode k)
+{
+	const int slot = key_of_action(action);
+	if (slot < 0) { message("Shortcuts are for the controller"); return false; }
+	const std::string name = SDL_GetScancodeName(k);
+	if (name.empty()) return false;
+	SDL_Scancode &mine = *key_slot(m_cfg.keys[m_ctl_player], slot);
+	if (mine == k)
+	{
+		if (action == A_DRIBBLE) mine = SDL_SCANCODE_UNKNOWN;                     // pressed again: off, like a button
+		return true;
+	}
+	bool own = (k >= SDL_SCANCODE_F1 && k <= SDL_SCANCODE_F12) || (k >= SDL_SCANCODE_LCTRL && k <= SDL_SCANCODE_RGUI && k != SDL_SCANCODE_LSHIFT && k != SDL_SCANCODE_RSHIFT);
+	for (SDL_Scancode s : { SDL_SCANCODE_P, SDL_SCANCODE_PAUSE, SDL_SCANCODE_9, SDL_SCANCODE_MINUS, SDL_SCANCODE_EQUALS, SDL_SCANCODE_KP_MINUS, SDL_SCANCODE_KP_PLUS,
+	                         SDL_SCANCODE_LEFTBRACKET, SDL_SCANCODE_RIGHTBRACKET, SDL_SCANCODE_PRINTSCREEN }) own = own || k == s;
+	if (own) { message(name + " is a key of the program"); return false; }
+	for (int p = 0; p < 4; p++)
+		for (int i = 0; i < kKeys; i++)
+		{
+			SDL_Scancode &other = *key_slot(m_cfg.keys[p], i);
+			if (other != k) continue;
+			if (p == m_ctl_player && mine != SDL_SCANCODE_UNKNOWN) { std::swap(mine, other); return true; }
+			message(name + " is player " + std::to_string(p + 1) + "'s " + kNames[i], 3500);
+			return false;
+		}
+	mine = k;
+	return true;
 }
 
 // Controls screen: choose all games or one game, pick a profile for each player,
@@ -3323,8 +3453,12 @@ void app::controls_frame()
 	const unsigned held = pad ? prof.buttons(pad) : 0;
 	for (int a = 0; a < kNumActions; a++)
 	{
-		bool live = (pad && prof.pressed(pad, a)) || (a < kNumButtons && ((held >> a) & 1u));
-		st.actions.push_back({ act_en[a], prof.action_text(a), live });
+		bool live = (pad && prof.pressed(pad, a)) || ((held >> a) & 1u);
+		std::string key;
+#ifndef __ANDROID__
+		if (key_of_action(a) >= 0) key = SDL_GetScancodeName(key_at(m_cfg.keys[m_ctl_player], key_of_action(a)));
+#endif
+		st.actions.push_back({ act_en[a], prof.action_text(a), live, key });
 	}
 	st.capturing = m_capture;
 	st.seconds = m_capture >= 0 ? int(m_capture_until - now) / 1000 + 1 : 0;
@@ -3345,7 +3479,13 @@ void app::controls_frame()
 	if (m_capture >= 0)
 	{
 		// the next press on the controller is the binding; pressing a bound input removes it
-		if (m_captured) { prof.add(m_capture, m_capture_in); m_profiles.save(prof); m_capture = -1; }
+		if (m_captured && m_capture_key != SDL_SCANCODE_UNKNOWN)
+		{
+			if (bind_key(m_capture, m_capture_key)) { save_config(m_cfgpath, m_cfg); m_capture = -1; }
+			m_captured = false;
+			m_capture_key = SDL_SCANCODE_UNKNOWN;
+		}
+		else if (m_captured) { prof.add(m_capture, m_capture_in); m_profiles.save(prof); m_capture = -1; }
 		else if (m_menu_back || now > m_capture_until) m_capture = -1;
 	}
 	else if (m_editing)
@@ -3408,9 +3548,15 @@ void app::controls_frame()
 					return;
 				}
 			}
-			if (r.what == ui::result::context && on_action) { prof.bind[r.id - ui::ct_act0].clear(); m_profiles.save(prof); return; }
+			if (r.what == ui::result::context && on_action)
+			{
+				prof.bind[r.id - ui::ct_act0].clear();
+				m_profiles.save(prof);
+				if (r.id - ui::ct_act0 == A_DRIBBLE) { m_cfg.keys[m_ctl_player].dribble = SDL_SCANCODE_UNKNOWN; save_config(m_cfgpath, m_cfg); }
+				return;
+			}
 			if (r.what != ui::result::activated) continue;
-			if (on_action) { m_capture = r.id - ui::ct_act0; m_captured = false; m_capture_until = now + 5000; return; }
+			if (on_action) { m_capture = r.id - ui::ct_act0; m_captured = false; m_capture_key = SDL_SCANCODE_UNKNOWN; m_capture_until = now + 5000; return; }
 			std::string m, path;
 			switch (r.id)
 			{
@@ -3471,7 +3617,7 @@ void app::controls_frame()
 	canvas cv(ui::screen::kW, ui::screen::kH);
 	m_ctl_scr.draw(cv, m_theme, m_ui_in.last_device(), now);
 	m_kbd.draw(cv, m_theme, m_ui_in.last_device(), now);
-	if (m_capture >= 0) m_ctl_scr.toast("Press it now. Wait or Esc: cancel", now, 200);
+	if (m_capture >= 0) m_ctl_scr.toast(m_capture == A_DRIBBLE ? "Turbo twice, on one button or key: press it now" : "Press the button or key now. Esc: cancel", now, 200);
 	if (!m_message.empty() && SDL_GetTicks() < m_message_until) menu_message(cv, m_message);
 	present(cv.px.data(), cv.w, cv.h, false);
 	SDL_Delay(8);
@@ -3793,7 +3939,7 @@ std::string app::chat_hint() const
 {
 	bool t = true;
 	for (const key_map &k : m_cfg.keys)
-		for (SDL_Scancode s : { k.up, k.down, k.left, k.right, k.shoot, k.pass, k.turbo, k.start, k.coin }) t = t && s != SDL_SCANCODE_T;
+		for (int i = 0; i < kKeys; i++) t = t && key_at(k, i) != SDL_SCANCODE_T;
 #ifdef __ANDROID__
 	return "The menu has the chat";
 #else
@@ -3809,7 +3955,7 @@ bool app::chat_opens(const SDL_KeyboardEvent &k) const
 	// a key that plays keeps playing
 	if (m_screen == screen::game)
 		for (const key_map &m : m_cfg.keys)
-			for (SDL_Scancode s : { m.up, m.down, m.left, m.right, m.shoot, m.pass, m.turbo, m.start, m.coin }) if (s == k.keysym.scancode) return false;
+			for (int i = 0; i < kKeys; i++) if (key_at(m, i) == k.keysym.scancode) return false;
 	return true;
 }
 
@@ -4262,6 +4408,7 @@ bool app::step_game(bool menu_open)
 		m_mods.apply_presses(in);                                          // nba.press (1.6)
 		rec_frame(in);
 		m_mods.take_inputs(in);                                            // nba.input / nba.hold (6.F2)
+		past_note(in);
 		m_mach->set_inputs(in);
 		m_mach->run_frame();
 		m_mods.frame();
@@ -4311,13 +4458,22 @@ bool app::step_game(bool menu_open)
 }
 
 // the game's picture now, kept as the newest of two (the frame rate setting blends them)
-void app::keep_picture()
+void app::keep_picture(bool ran)
 {
 	update_wide();
+	if (m_wide_wait > 0 && m_wide && m_wide->frames() < 1 && !m_pic[m_pic_cur].empty())
+	{
+		m_wide_wait -= ran;
+		m_pic_pair = false;
+		return;
+	}
+	m_wide_wait = 0;
 	int w = m_mach->width(), h = m_mach->height();
 	// in play, with Widescreen: the wide picture; on fixed screens the game's own 4:3 picture
 	m_presenting_wide = m_wide && m_wide->show_wide() && m_mach->pens();
-	if (m_presenting_wide) w = m_wide->columns();
+	if (m_presenting_wide) { w = m_wide->columns(); h = m_wide->lines(); }
+	m_pic_crop = m_presenting_wide ? wide_view::HEIGHT - h : 0;
+	m_pic_top = m_presenting_wide ? m_wide->top() : 0;
 	m_pic_pair = !m_pic[m_pic_cur].empty() && w == m_pic_w && h == m_pic_h;
 	m_pic_cur ^= 1;
 	std::vector<u32> &px = m_pic[m_pic_cur];
@@ -4329,7 +4485,7 @@ void app::keep_picture()
 	if (m_presenting_wide)
 	{
 		const u32 *pens = m_mach->pens();
-		for (int y = 0; y < h && y < wide_view::HEIGHT; y++)
+		for (int y = 0; y < h; y++)
 		{
 			const u16 *src = m_wide->picture() + size_t(y) * m_wide->pitch();
 			u32 *dst = &px[size_t(y) * w];
@@ -4355,9 +4511,9 @@ bool app::game_frame(int steps, float blend)
 		if (m_screen != screen::game) return ran || r;
 		if (!r) break;
 		ran = true;
-		keep_picture();
+		keep_picture(true);
 	}
-	if ((!ran && steps > 0) || m_pic[m_pic_cur].empty()) { keep_picture(); m_pic_pair = false; }
+	if ((!ran && steps > 0) || m_pic[m_pic_cur].empty()) { keep_picture(false); m_pic_pair = false; }
 	const int w = m_pic_w, h = m_pic_h;
 	canvas cv(w, h);
 	const std::vector<u32> &cur = m_pic[m_pic_cur], &prev = m_pic[m_pic_cur ^ 1];
@@ -4374,7 +4530,7 @@ bool app::game_frame(int steps, float blend)
 		std::memcpy(cv.px.data(), cur.data(), size_t(w) * h * 4);
 	const bool shot = m_shot;
 	if (shot && !m_scripted) save_screenshot(cur.data(), w, h);   // the game picture, without the overlay
-	draw_mod_overlay(cv, m_mods.draws(), (cv.w - 400) / 2, m_pic_age, m_pic_pan);   // nba.text / rect / line (1.6)
+	draw_mod_overlay(cv, m_mods.draws(), (cv.w - 400) / 2, m_pic_age, m_pic_pan, m_pic_crop, m_pic_top);   // nba.text / rect / line (1.6)
 	draw_overlay(cv);
 	if (shot && m_scripted) save_screenshot(cv.px.data(), cv.w, cv.h);   // a scripted run shows what the player sees
 	present(cv.px.data(), w, h, true);
@@ -4486,6 +4642,7 @@ bool app::load_slot(int n)
 		message(err.empty() ? "Slot " + std::to_string(n + 1) + " is empty" : "Could not load: " + err, err.empty() ? 2000 : 4000);
 		return false;
 	}
+	m_past.clear();
 	SDL_Log("save state: slot %d loaded, game state %08x%s", n + 1, now, now == saved ? ", as saved" : ", NOT as saved");
 	message("Loaded slot " + std::to_string(n + 1), 2000);
 	// the recording goes back to where the slot was saved. A slot of another session has no
@@ -4511,6 +4668,7 @@ bool app::load_slot(int n)
 void app::reset_game()
 {
 	m_mach->reset();
+	m_past.clear();
 	m_rec_reset = true;                  // it happened before the next frame
 	message("Reset", 1500);
 }
@@ -5523,6 +5681,7 @@ void app::open_pause()
 	ui::pause_state st;
 	st.game = game_list()[size_t(m_cur_game)].title;
 	st.online = m_net_game;
+	st.zoom = !m_wide_possible ? -1 : m_cfg.shape == view_shape::full_court ? 100 : m_cfg.zoom_of(game_list()[size_t(m_cur_game)].id);
 	st.states = m_cfg.save_states && !m_net_game;
 	if (st.states) read_slots();
 	st.slot = m_state_slot;
@@ -5557,6 +5716,7 @@ bool app::pause_frame()
 		st.game = game_list()[size_t(m_cur_game)].title;
 		st.online = m_net_game;
 		st.volume = m_cfg.volume;
+		st.zoom = !m_wide_possible ? -1 : m_cfg.shape == view_shape::full_court ? 100 : m_cfg.zoom_of(game_list()[size_t(m_cur_game)].id);
 		st.test = m_test;
 		for (int p = 0; p < 4; p++) st.coins[p] = (m_coin_pulse[p] + 7) / 8;
 		st.service = (m_service_pulse + 7) / 8;
@@ -5588,6 +5748,7 @@ bool app::pause_frame()
 		if (r.what == ui::result::changed && it)
 		{
 			if (r.id == ui::ps_names) { m_cfg.player_names = std::clamp(it->choice, 0, 2); save_config(m_cfgpath, m_cfg); }
+			if (r.id == ui::ps_zoom) set_court(game_list()[size_t(m_cur_game)].id, int(std::lround(it->value)));
 			if (r.id == ui::ps_volume) m_cfg.volume = std::clamp(std::round(it->value * 10.0f) / 10.0f, 0.0f, 1.0f);
 			if (r.id == ui::ps_test && !m_net_game) { m_test = it->on; message(m_test ? "TEST switch: ON (service menu)" : "TEST switch: OFF", 2000); }
 			if (r.id == ui::ps_slot) m_state_slot = std::clamp(it->choice, 0, 2);
@@ -5656,6 +5817,23 @@ bool app::pause_frame()
 // The picture is drawn by a look ahead: the machine runs a few frames with a view of the whole
 // court watching it, and is then put back to where it was. A replay really moves when it is
 // stepped; an offline game only looks ahead, and goes on from where it was paused.
+void app::past_note(const cabinet_inputs &in)
+{
+	if (m_past.in.size() % PHOTO_MARK == 0)
+	{
+		std::vector<u8> s;
+		if (m_past.in.size() >= size_t(PHOTO_BACK + 1 + PHOTO_MARK))
+		{
+			s = std::move(m_past.marks.front());         // its memory is used again
+			m_past.marks.pop_front();
+			m_past.in.erase(m_past.in.begin(), m_past.in.begin() + PHOTO_MARK);
+		}
+		if (!m_mach->save_state_to(s)) { m_past.clear(); return; }
+		m_past.marks.push_back(std::move(s));
+	}
+	if (!m_past.marks.empty()) m_past.in.push_back(in);
+}
+
 void app::open_photo()
 {
 	if (!m_mach || m_net_game || taking()) return;
@@ -5666,6 +5844,7 @@ void app::open_photo()
 	if (!m_mach->save_state_to(p.here)) { message("Photo mode does not work here: " + m_mach->state_error(), 5000); return; }
 	p.here_frame.assign(m_mach->frame(), m_mach->frame() + size_t(m_mach->width()) * m_mach->height());
 	p.here_hash = m_mach->state_hash();
+	if (!m_past.in.empty()) p.here_in = m_past.in.back();
 	p.marks = { p.here };
 	p.look = std::clamp(m_cfg.shader, 0, kNumShaders - 1);
 	if (p.replay) m_watch_paused = true;
@@ -5674,7 +5853,7 @@ void app::open_photo()
 	m_photo.last = SDL_GetTicks();
 	photo_take();
 	photo_do(ui::pb_reset);
-	SDL_Log("photo mode opened, game state %08x, %s", p.here_hash, p.court ? "the whole court" : "the game's screen");
+	SDL_Log("photo mode opened, game state %08x, %s, %d frames back", p.here_hash, p.court ? "the whole court" : "the game's screen", p.replay ? 0 : past_back());
 }
 
 void app::close_photo()
@@ -5738,39 +5917,78 @@ void app::photo_take()
 	int ww, wh;
 	photo_window(ww, wh);
 	if (was && was != p.w) photo_do(ui::pb_reset);          // from the court to a fixed screen, or back
+	else if (p.cam.x == p.game_x) photo_follow(ww, wh);     // another moment: the play may be elsewhere
 	else p.cam.clamp(ww, wh);
 }
 
-// one frame on or back, seen at once
+// frames on or back, seen at once
 void app::photo_step(int dir)
 {
 	photo_state &p = m_photo;
 	if (p.replay)
 	{
-		if (m_play.seeking() || (dir < 0 && m_play.pos() == 0)) return;
-		watch_seek(u32(int(m_play.pos()) + dir));
+		if (m_play.seeking()) return;
+		const int to = std::clamp(int(m_play.pos()) + dir, 0, int(m_play.count()));
+		if (to == int(m_play.pos())) return;
+		watch_seek(u32(to));
 		p.stale = true;                      // the picture is taken when it is there
 		return;
 	}
-	const int to = std::clamp(p.step + dir, 0, PHOTO_MOST);
-	if (to == p.step) { message(dir < 0 ? "This is where the game was paused" : "No further from here", 1500); return; }
+	const int to = std::clamp(p.step + dir, -past_back(), PHOTO_MOST);
+	if (to == p.step) { message(dir > 0 ? "No further from here" : past_back() < PHOTO_BACK ? "Nothing before this was kept" : "Ten seconds back is the most", 1500); return; }
 	// the game's own wide view stays at the moment it goes on from
 	m_mach->watch_pc(0, nullptr);
 	m_mach->observe_dma(nullptr);
-	if (dir < 0)
+	if (to < 0)
 	{
-		p.step = to / PHOTO_MARK * PHOTO_MARK;
-		m_mach->load_state(p.marks[size_t(p.step / PHOTO_MARK)]);
-		if (p.step == 0) m_mach->show_frame(p.here_frame);
+		// from the last mark before it: every picture is one the machine draws, also on a fixed screen
+		const int count = int(m_past.in.size()), at = count + to, mark = (at - 1) / PHOTO_MARK;
+		int i = count + p.step;
+		if (p.step >= 0 || i >= at || i < mark * PHOTO_MARK)
+		{
+			i = mark * PHOTO_MARK;
+			m_mach->load_state(m_past.marks[size_t(mark)]);
+		}
+		for (; i < at; i++) { m_mach->set_inputs(m_past.in[size_t(i)]); m_mach->run_frame(); }
+		if (at % PHOTO_MARK == 0 && size_t(at / PHOTO_MARK) < m_past.marks.size())
+		{
+			// the machine as it was, with what a Lua mod had written into it since the last mark
+			const u32 ran = m_mach->state_hash();
+			const std::vector<u32> px(m_mach->frame(), m_mach->frame() + size_t(m_mach->width()) * m_mach->height());
+			m_mach->load_state(m_past.marks[size_t(at / PHOTO_MARK)]);
+			m_mach->show_frame(px);
+			if (m_scripted) SDL_Log("photo: %d frames back, %s", -to, ran == m_mach->state_hash() ? "the game state as it was" : "the game state is NOT as it was");
+		}
+		p.step = to;
 	}
-	while (p.step < to)
+	else
 	{
-		m_mach->run_frame();                 // with what was pressed when it stopped
-		p.step++;
-		if (p.step % PHOTO_MARK == 0 && p.marks.size() == size_t(p.step / PHOTO_MARK)) p.marks.push_back(m_mach->save_state());
+		if (to < p.step || p.step < 0)
+		{
+			p.step = to / PHOTO_MARK * PHOTO_MARK;
+			if (size_t(p.step / PHOTO_MARK) >= p.marks.size()) p.step = int(p.marks.size() - 1) * PHOTO_MARK;
+			m_mach->load_state(p.marks[size_t(p.step / PHOTO_MARK)]);
+			if (p.step == 0) m_mach->show_frame(p.here_frame);
+		}
+		m_mach->set_inputs(p.here_in);           // with what was pressed when it stopped
+		while (p.step < to)
+		{
+			m_mach->run_frame();
+			p.step++;
+			if (p.step % PHOTO_MARK == 0 && p.marks.size() == size_t(p.step / PHOTO_MARK)) p.marks.push_back(m_mach->save_state());
+		}
 	}
 	if (m_wide) m_wide->attach();
 	photo_take();
+}
+
+void app::photo_line(double x, int ww)
+{
+	photo_state &p = m_photo;
+	const double f = std::clamp((x * p.bar_cv.w / ww - 8.0) / std::max(1, p.bar_cv.w - 16), 0.0, 1.0);
+	const int back = p.replay ? 0 : past_back(), end = p.replay ? int(m_play.count()) : p.line_end;
+	p.want = int(std::lround(f * (end + back))) - back;
+	p.wanted = true;
 }
 
 void app::photo_window(int &ww, int &wh) const
@@ -5780,6 +5998,17 @@ void app::photo_window(int &ww, int &wh) const
 	else if (m_ren) SDL_GetRendererOutputSize(m_ren, &ww, &wh);
 	ww = std::max(1, ww);
 	wh = std::max(1, wh);
+}
+
+// To where the game's own camera is at this moment
+void app::photo_follow(int ww, int wh)
+{
+	photo_state &p = m_photo;
+	p.cam.x = p.w / 2.0;
+	wide_symbols ws;
+	if (p.court && wide_symbols_of(ws)) p.cam.x += s16(m_mach->peek16(ws.gndx + 16));
+	p.cam.clamp(ww, wh);
+	p.game_x = p.cam.x;
 }
 
 void app::photo_do(int id)
@@ -5809,16 +6038,11 @@ void app::photo_do(int id)
 		}
 		break;
 	case ui::pb_reset:
-	{
 		// what the game's own camera sees, the picture as high as the window
 		p.cam.lines = p.h;
-		p.cam.x = p.w / 2.0;
 		p.cam.y = p.h / 2.0;
-		wide_symbols ws;
-		if (p.court && wide_symbols_of(ws)) p.cam.x += s16(m_mach->peek16(ws.gndx + 16));
-		p.cam.clamp(ww, wh);
+		photo_follow(ww, wh);
 		break;
-	}
 	case ui::pb_back: close_photo(); break;
 	default: break;
 	}
@@ -5845,8 +6069,9 @@ bool app::photo_event(const SDL_Event &e)
 		const bool alt = (e.key.keysym.mod & (KMOD_ALT | KMOD_GUI)) != 0;
 		if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_F11 || (k == SDLK_RETURN && alt) || (k == SDLK_f && alt)) return false;
 		m_ui_in.saw(ui::device::keyboard);
-		if (k == SDLK_COMMA) photo_do(ui::pb_step_back);           // held down: it goes on
-		else if (k == SDLK_PERIOD) photo_do(ui::pb_step_forward);
+		const bool far = (e.key.keysym.mod & KMOD_SHIFT) != 0;     // a second at a time
+		if (k == SDLK_COMMA || k == SDLK_LESS) photo_step(far ? -PHOTO_SECOND : -1);           // held down: it goes on
+		else if (k == SDLK_PERIOD || k == SDLK_GREATER) photo_step(far ? PHOTO_SECOND : 1);
 		else if (k == SDLK_MINUS || k == SDLK_KP_MINUS) photo_do(ui::pb_zoom_out);
 		else if (k == SDLK_EQUALS || k == SDLK_PLUS || k == SDLK_KP_PLUS) photo_do(ui::pb_zoom_in);
 		else if (e.key.repeat) return true;
@@ -5879,11 +6104,13 @@ bool app::photo_event(const SDL_Event &e)
 		if (e.button.button != SDL_BUTTON_LEFT) return true;
 		const int s = spot(e.button.x * sx, e.button.y * sy);
 		if (s == ui::pb_none) p.drag = true;
+		else if (s == ui::pb_line) { p.line_end = std::max(0, p.step); p.line_drag = true; photo_line(e.button.x * sx, ww); }
 		else if (s > 0) photo_do(s);
 		return true;
 	}
-	case SDL_MOUSEBUTTONUP: p.drag = false; return true;
+	case SDL_MOUSEBUTTONUP: p.drag = p.line_drag = false; return true;
 	case SDL_MOUSEMOTION:
+		if (e.motion.which != SDL_TOUCH_MOUSEID && p.line_drag) photo_line(e.motion.x * sx, ww);
 		if (e.motion.which != SDL_TOUCH_MOUSEID && p.drag) p.cam.move(-e.motion.xrel * sx, -e.motion.yrel * sy, ww, wh);
 		return true;
 	case SDL_MOUSEWHEEL:
@@ -5902,6 +6129,11 @@ bool app::photo_event(const SDL_Event &e)
 		const float x = e.tfinger.x * float(ww), y = e.tfinger.y * float(wh);
 		auto &f = p.fingers;
 		auto it = std::find_if(f.begin(), f.end(), [&](const photo_state::finger &i) { return i.id == (long long)e.tfinger.fingerId; });
+		if (p.line_drag && p.line_finger == (long long)e.tfinger.fingerId)
+		{
+			if (e.type == SDL_FINGERUP) p.line_drag = false; else photo_line(x, ww);
+			return true;
+		}
 		if (e.type == SDL_FINGERUP) { if (it != f.end()) f.erase(it); return true; }
 		if (e.type == SDL_FINGERDOWN)
 		{
@@ -5909,6 +6141,7 @@ bool app::photo_event(const SDL_Event &e)
 			if (!p.bar) { p.bar = true; return true; }
 			const int s = spot(x, y);
 			if (s == ui::pb_none) f.push_back({ (long long)e.tfinger.fingerId, x, y });
+			else if (s == ui::pb_line) { p.line_end = std::max(0, p.step); p.line_drag = true; p.line_finger = (long long)e.tfinger.fingerId; photo_line(x, ww); }
 			else if (s > 0) photo_do(s);
 			return true;
 		}
@@ -5949,8 +6182,15 @@ void app::photo_bar_draw(int ww, int wh)
 	b.look = shader_name(p.look);
 	b.look = b.look.substr(0, b.look.find(" ("));
 	b.moment = p.replay ? replay_moment(m_play.pos(), m_mach->refresh_hz())
+	         : p.step < 0 ? [&] { char t[24]; snprintf(t, sizeof(t), "%.2f s back", -p.step / m_mach->refresh_hz()); return std::string(t); }()
 	         : p.step ? "+" + std::to_string(p.step) + (p.step == 1 ? " frame" : " frames") : "This moment";
-	const std::string key = std::to_string(ww) + "x" + std::to_string(wh) + "|" + std::to_string(int(d)) + (p.bar ? "B" : "") + "|" + b.look + "|" + b.moment + "|" + note;
+	const int back = p.replay ? 0 : past_back(), end = p.replay ? int(m_play.count()) : std::max({ 0, p.step, p.line_drag ? p.line_end : 0 });
+	if (back + end > 0)
+	{
+		b.at = double((p.replay ? int(m_play.pos()) : p.step) + back) / (back + end);
+		b.now = p.replay ? b.at : double(back) / (back + end);
+	}
+	const std::string key = std::to_string(ww) + "x" + std::to_string(wh) + "|" + std::to_string(int(d)) + (p.bar ? "B" : "") + "|" + b.look + "|" + b.moment + "|" + std::to_string(end) + "|" + note;
 	if (key == p.bar_key) return;
 	p.bar_key = key;
 	p.bar_scale = std::max(1, std::min(ww / 400, wh / 270));
@@ -6037,9 +6277,26 @@ void app::photo_frame()
 		if (m_play.seeking()) watch_step();
 		if (!m_play.seeking()) photo_take();
 	}
+	const unsigned now = SDL_GetTicks();
+	if (p.wanted && !(p.replay && m_play.seeking()))
+	{
+		p.wanted = false;
+		const int by = p.want - (p.replay ? int(m_play.pos()) : p.step);
+		if (by) photo_step(by);
+	}
+	// LB or RB held: on and on, and faster after a while
+	int hold = 0;
+	for (SDL_GameController *c : m_pads) hold += SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) - SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_LEFTSHOULDER);
+	hold = std::clamp(hold, -1, 1);
+	if (hold != p.hold) { p.hold = hold; p.hold_since = p.hold_last = now; }
+	else if (hold && now - p.hold_since > 400 && now - p.hold_last >= 40)
+	{
+		p.hold_last = now;
+		const int at = p.replay ? int(m_play.pos()) : p.step, by = hold * (now - p.hold_since > 1500 ? 5 : 1);
+		if (p.replay || (at + hold >= -past_back() && at + hold <= PHOTO_MOST)) photo_step(by);
+	}
 	int ww, wh;
 	photo_window(ww, wh);
-	const unsigned now = SDL_GetTicks();
 	const double dt = std::min(0.1, (now - p.last) / 1000.0);
 	p.last = now;
 	double mx = 0, my = 0, nearer = 0;

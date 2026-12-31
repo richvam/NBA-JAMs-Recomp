@@ -120,11 +120,11 @@ void input::feed(const raw_event &e, unsigned now)
 			if (alone) break;
 		}
 		m_dev = device::mouse;
-		event o; o.ptr = event::hover; o.x = e.x; o.y = e.y;
+		event o; o.ptr = m_mouse_down ? event::drag : event::hover; o.x = e.x; o.y = e.y; o.from_x = m_down_x; o.from_y = m_down_y;
 		m_q.push_back(o);
 		break;
 	}
-	case raw_event::mouse_down: m_dev = device::mouse; m_mouse_down = true; m_down_x = e.x; m_down_y = e.y; break;
+	case raw_event::mouse_down: m_dev = device::mouse; m_mouse_down = true; m_down_x = m_at_x = e.x; m_down_y = m_at_y = e.y; break;
 	case raw_event::mouse_up:
 		if (m_mouse_down && std::fabs(e.x - m_down_x) < 6 && std::fabs(e.y - m_down_y) < 6)
 		{
@@ -136,15 +136,21 @@ void input::feed(const raw_event &e, unsigned now)
 	case raw_event::wheel:
 	{
 		m_dev = device::mouse;
-		event o; o.ptr = event::scroll; o.x = e.x; o.y = 0; o.amount = -e.y * 3.0f;   // wheel towards you = further down
-		o.y = m_last_y;
+		event o; o.ptr = event::scroll; o.x = m_at_x; o.y = m_at_y; o.amount = -e.y * 3.0f;   // wheel towards you = further down
 		m_q.push_back(o);
 		break;
 	}
-	case raw_event::touch_down: m_dev = device::touch; m_touch = true; m_dragged = false; m_down_x = e.x; m_down_y = m_last_y = e.y; break;
+	case raw_event::touch_down: m_dev = device::touch; m_touch = true; m_dragged = m_slid = false; m_down_x = e.x; m_down_y = m_last_y = e.y; break;
 	case raw_event::touch_move:
 		if (!m_touch) break;
-		if (std::fabs(e.y - m_down_y) > 6) m_dragged = true;
+		if (!m_slid && std::fabs(e.y - m_down_y) > 6) m_dragged = true;
+		if (!m_dragged && std::fabs(e.x - m_down_x) > 6) m_slid = true;      // sideways: a slider follows the finger
+		if (m_slid)
+		{
+			event o; o.ptr = event::drag; o.x = e.x; o.y = e.y; o.from_x = m_down_x; o.from_y = m_down_y;
+			m_q.push_back(o);
+			break;
+		}
 		if (m_dragged)
 		{
 			// the list follows the finger: one row for every row-height dragged
@@ -158,7 +164,7 @@ void input::feed(const raw_event &e, unsigned now)
 		}
 		break;
 	case raw_event::touch_up:
-		if (m_touch && !m_dragged)
+		if (m_touch && !m_dragged && !m_slid)
 		{
 			event o; o.ptr = event::click; o.x = e.x; o.y = e.y;
 			m_q.push_back(o);
@@ -166,7 +172,7 @@ void input::feed(const raw_event &e, unsigned now)
 		m_touch = false;
 		break;
 	}
-	if (e.kind == raw_event::mouse_move) m_last_y = e.y;
+	if (e.kind == raw_event::mouse_move) { m_at_x = e.x; m_at_y = e.y; }
 }
 
 std::string glyph(device d, act a)
@@ -281,16 +287,75 @@ std::vector<screen::slot> screen::slots() const
 	return out;
 }
 
-// A panel of text only (nothing to select) is read by scrolling it with the directions.
-bool screen::scroll_text(int by)
+int screen::rows_total(int p) const
+{
+	const panel &pn = panels()[size_t(p)];
+	const int cols = std::max(1, pn.cols);
+	return (int(pn.items.size()) + cols - 1) / cols;
+}
+
+bool screen::more(int p, bool down) const
+{
+	const int at = panels()[size_t(p)].scroll;
+	return down ? at + rows_visible(p) < rows_total(p) : at > 0;
+}
+
+rectf screen::scroll_mark(int p, bool down) const
+{
+	const rectf r = panel_rect(p);
+	return { r.x + r.w - 14, down ? r.y + r.h - 14 : r.y + strip_h(panels()[size_t(p)]), 14, 14 };
+}
+
+rectf screen::slider_bar(const rectf &row) const
+{
+	const float w = float(int(row.w * 0.45f) - 34);
+	return { row.x + row.w - 46 - w, row.y, w, row.h };
+}
+
+bool screen::usable(int p) const
+{
+	for (const auto &i : panels()[size_t(p)].items) if (i.focusable()) return true;
+	return false;
+}
+
+bool screen::reads(int p) const { return !usable(p) && rows_total(p) > rows_visible(p); }
+
+bool screen::scroll_by(int p, int rows)
+{
+	panel &pn = panels()[size_t(p)];
+	const int to = std::clamp(pn.scroll + rows, 0, std::max(0, rows_total(p) - rows_visible(p)));
+	if (to == pn.scroll) return false;
+	pn.scroll = to;
+	pn.away = true;
+	return true;
+}
+
+bool screen::in_view(const panel &p) const
+{
+	const int row = p.focus / std::max(1, p.cols);
+	return row >= p.scroll && row < p.scroll + rows_visible(int(&p - &panels()[0]));
+}
+
+bool screen::show_focus()
+{
+	panel *p = cur();
+	const item *f = focused();
+	if (!p || !f || !f->focusable() || in_view(*p)) return false;
+	keep_visible(*p);
+	return true;
+}
+
+// Up and Down in a list: the next item, but text between two items, before the first and after
+// the last goes by line by line, so everything in the box can be read with the directions alone.
+bool screen::step_row(int dir)
 {
 	panel &p = *cur();
-	for (const auto &i : p.items) if (i.focusable()) return false;
-	int cols = std::max(1, p.cols), total = (int(p.items.size()) + cols - 1) / cols;
-	int ns = std::clamp(p.scroll + by, 0, std::max(0, total - rows_visible(cur_panel)));
-	if (ns == p.scroll) return false;
-	p.scroll = ns;
-	return true;
+	const int n = int(p.items.size()), rows = rows_visible(cur_panel);
+	int next = in_view(p) ? p.focus + dir : dir > 0 ? p.scroll : p.scroll + rows - 1;
+	while (next >= 0 && next < n && !p.items[size_t(next)].focusable()) next += dir;
+	const bool found = next >= 0 && next < n;
+	if (found && next >= p.scroll - 1 && next <= p.scroll + rows) { p.focus = next; keep_visible(p); return true; }
+	return scroll_by(cur_panel, dir);
 }
 
 void screen::keep_visible(panel &p) const
@@ -304,6 +369,7 @@ void screen::keep_visible(panel &p) const
 	if (want_top < p.scroll) p.scroll = want_top;
 	if (row >= p.scroll + rows) p.scroll = row - rows + 1;
 	p.scroll = std::clamp(p.scroll, 0, std::max(0, total - rows));
+	p.away = false;
 }
 
 // ---------------------------------------------------------------- focus
@@ -327,6 +393,7 @@ bool screen::focus_ok() const
 	bool any = false;
 	for (const auto &p : panels()) for (const auto &i : p.items) any = any || i.focusable();
 	const item *f = focused();
+	if (m_reading && reads(cur_panel)) return true;
 	return any ? (f && f->focusable()) : true;
 }
 
@@ -336,6 +403,10 @@ void screen::fix_focus()
 	cur_tab = std::clamp(cur_tab, 0, int(tabs.size()) - 1);
 	if (panels().empty()) { cur_panel = 0; return; }
 	cur_panel = std::clamp(cur_panel, 0, int(panels().size()) - 1);
+	for (int i = 0; i < int(panels().size()); i++)
+		panels()[size_t(i)].scroll = std::clamp(panels()[size_t(i)].scroll, 0, std::max(0, rows_total(i) - rows_visible(i)));
+	if (m_reading && reads(cur_panel)) return;
+	m_reading = false;
 	// keep the focused item if it is usable; otherwise the nearest usable one in its panel,
 	// then the first usable one in any panel
 	auto usable = [](const panel &p, int i) { return i >= 0 && i < int(p.items.size()) && p.items[size_t(i)].focusable(); };
@@ -343,7 +414,7 @@ void screen::fix_focus()
 	{
 		int pi = (cur_panel + k) % int(panels().size());
 		panel &p = panels()[size_t(pi)];
-		if (usable(p, p.focus)) { cur_panel = pi; keep_visible(p); return; }
+		if (usable(p, p.focus)) { cur_panel = pi; if (!p.away) keep_visible(p); return; }
 		for (int d = 1; d < int(p.items.size()) + 1; d++)
 			for (int s : { p.focus + d, p.focus - d })
 				if (usable(p, s)) { p.focus = s; cur_panel = pi; keep_visible(p); return; }
@@ -355,6 +426,7 @@ void screen::set_tab(int t)
 	int n = int(tabs.size());
 	cur_tab = ((t % n) + n) % n;
 	cur_panel = 0;
+	m_reading = false;
 	fix_focus();
 }
 
@@ -387,33 +459,38 @@ bool screen::move_to_panel(int dx, int dy)
 	rectf from = panel_rect(cur_panel);
 	float fy = from.y + from.h / 2;
 	for (const slot &s : slots()) if (s.panel == cur_panel && s.index == cur()->focus) fy = s.r.y + s.r.h / 2;
+	auto on_side = [&](int i)
+	{
+		const rectf r = panel_rect(i);
+		// to that side, and sharing some height (or width) with this panel
+		if (dx) return (dx > 0 ? r.x >= from.x + from.w - 1 : r.x + r.w <= from.x + 1) && r.y < from.y + from.h && r.y + r.h > from.y;
+		return (dy > 0 ? r.y >= from.y + from.h - 1 : r.y + r.h <= from.y + 1) && r.x < from.x + from.w && r.x + r.w > from.x;
+	};
 	int best = -1;
 	float best_d = 1e9f;
+	// what can be used comes first; a box of text only when there is nothing else on that side
+	const bool text = [&] {
+		for (int i = 0; i < int(panels().size()); i++) if (i != cur_panel && usable(i) && on_side(i)) return false;
+		return true;
+	}();
 	for (int i = 0; i < int(panels().size()); i++)
 	{
-		if (i == cur_panel) continue;
-		bool any = false;
-		for (const auto &it : panels()[size_t(i)].items) any = any || it.focusable();
-		if (!any) continue;
+		if (i == cur_panel || !(text ? reads(i) : usable(i)) || !on_side(i)) continue;
 		rectf r = panel_rect(i);
 		float d;
 		if (dx)
 		{
-			// to that side, and sharing some height with this panel
-			bool side = dx > 0 ? r.x >= from.x + from.w - 1 : r.x + r.w <= from.x + 1;
-			if (!side || r.y >= from.y + from.h || r.y + r.h <= from.y) continue;
 			d = std::fabs(r.x - from.x) + (fy >= r.y && fy < r.y + r.h ? 0.0f : 500.0f);
 		}
 		else
 		{
-			bool side = dy > 0 ? r.y >= from.y + from.h - 1 : r.y + r.h <= from.y + 1;
-			if (!side || r.x >= from.x + from.w || r.x + r.w <= from.x) continue;
 			d = std::fabs(r.y - from.y) + std::fabs(r.x - from.x) * 0.01f;
 		}
 		if (d < best_d) { best_d = d; best = i; }
 	}
 	if (best < 0) return false;
 	panel &to = panels()[size_t(best)];
+	if (!usable(best)) { cur_panel = best; m_reading = true; return true; }
 	int cols = std::max(1, to.cols), pick = -1;
 	if (dy)
 	{
@@ -434,7 +511,9 @@ bool screen::move_to_panel(int dx, int dy)
 	}
 	if (pick < 0) return false;
 	cur_panel = best;
-	to.focus = pick;
+	// out of a text: back on the item it was entered from
+	if (!m_reading || size_t(to.focus) >= to.items.size() || !to.items[size_t(to.focus)].focusable()) to.focus = pick;
+	m_reading = false;
 	keep_visible(to);
 	return true;
 }
@@ -478,6 +557,18 @@ result screen::press(item &it)
 	return r;
 }
 
+bool screen::set_slider(item &it, const rectf &row, float x, result &r) const
+{
+	const rectf b = slider_bar(row);
+	const float f = std::clamp((x - b.x) / std::max(1.0f, b.w), 0.0f, 1.0f);
+	const float v = std::clamp(it.min + std::round(f * (it.max - it.min) / it.step) * it.step, it.min, it.max);
+	if (v == it.value) return false;
+	it.value = v;
+	r.what = result::changed;
+	r.id = it.id;
+	return true;
+}
+
 static rectf dialog_button(bool yes) { return { float((screen::kW - 400) / 2) + (yes ? 120.0f : 216.0f), 164, 64, 16 }; }
 // a Back button in the bottom right corner, drawn when the menus are used by touch or mouse
 // (a phone has no Esc key; R7.1)
@@ -508,26 +599,40 @@ result screen::handle(const event &e)
 	{
 		if (e.ptr == event::click)
 			for (int t = 0; t < int(tabs.size()); t++) if (tab_rect(t).has(e.x, e.y)) { set_tab(t); return r; }
+		if (e.ptr == event::drag)
+		{
+			// only a slider follows: the one the button or finger went down on
+			for (const slot &s : slots())
+				if (s.r.has(e.from_x, e.from_y))
+				{
+					item &it = panels()[size_t(s.panel)].items[size_t(s.index)];
+					if (it.k == kind::slider && it.focusable() && e.from_x >= slider_bar(s.r).x - 6) set_slider(it, s.r, e.x, r);
+					break;
+				}
+			return r;
+		}
+		if (e.ptr == event::click)
+			for (int p = 0; p < int(panels().size()); p++)
+				for (bool down : { false, true })
+					if (more(p, down) && scroll_mark(p, down).has(e.x, e.y))
+					{
+						event s = e;
+						s.ptr = event::scroll;
+						s.amount = down ? 3.0f : -3.0f;
+						return handle(s);
+					}
 		if (e.ptr == event::scroll)
 		{
 			int target = cur_panel;
 			for (int p = 0; p < int(panels().size()); p++) if (panel_rect(p).has(e.x, e.y)) target = p;
 			panel &p = panels()[size_t(target)];
-			int cols = std::max(1, p.cols), rows = rows_visible(target), total = (int(p.items.size()) + cols - 1) / cols;
-			int ns = std::clamp(p.scroll + int(e.amount), 0, std::max(0, total - rows));
-			if (ns == p.scroll) return r;
-			// focus follows the view if it would be left outside, but never onto a header
-			int f = p.focus;
-			bool text_only = true;
-			for (const auto &i : p.items) text_only = text_only && !i.focusable();
-			if (text_only) { p.scroll = ns; return r; }
-			if (f / cols < ns || f / cols >= ns + rows)
-			{
-				f = -1;
-				for (int i = ns * cols; i < std::min(int(p.items.size()), (ns + rows) * cols); i++)
-					if (p.items[size_t(i)].focusable()) { f = i; if (e.amount > 0) break; }
-			}
-			if (f >= 0) { p.scroll = ns; p.focus = f; }
+			if (!scroll_by(target, int(e.amount)) || !usable(target) || in_view(p)) return r;
+			// focus follows the view when there is something to focus in it
+			const int cols = std::max(1, p.cols), ns = p.scroll, rows = rows_visible(target);
+			int f = -1;
+			for (int i = ns * cols; i < std::min(int(p.items.size()), (ns + rows) * cols); i++)
+				if (p.items[size_t(i)].focusable()) { f = i; if (e.amount > 0) break; }
+			if (f >= 0) p.focus = f;
 			return r;
 		}
 		for (const slot &s : slots())
@@ -536,20 +641,23 @@ result screen::handle(const event &e)
 			item &it = panels()[size_t(s.panel)].items[size_t(s.index)];
 			if (!it.focusable()) return r;
 			cur_panel = s.panel;
+			m_reading = false;
 			panels()[size_t(s.panel)].focus = s.index;
 			if (e.ptr == event::click)
 			{
 				if (it.k == kind::slider)
 				{
-					// the bar is the right 40% of the row
-					float x0 = s.r.x + s.r.w * 0.55f, x1 = s.r.x + s.r.w - 34;
-					float f = std::clamp((e.x - x0) / std::max(1.0f, x1 - x0), 0.0f, 1.0f);
-					float v = it.min + std::round(f * (it.max - it.min) / it.step) * it.step;
-					v = std::clamp(v, it.min, it.max);
-					if (v != it.value) { it.value = v; r.what = result::changed; r.id = it.id; }
+					if (e.x >= slider_bar(s.r).x - 6) set_slider(it, s.r, e.x, r);
 					return r;
 				}
-				if (it.k == kind::picker && e.x < s.r.x + s.r.w * 0.75f && e.x > s.r.x + s.r.w * 0.5f) return change(it, -1);   // the "<" side
+				if (it.k == kind::picker)
+				{
+					// the left half of "< value >" goes back, all the rest goes on
+					float x0 = s.r.x + s.r.w - 14, x1 = x0;
+					x0 -= float(text_w("< " + (it.choices.empty() ? std::string("-") : it.choices[size_t(it.choice)]) + " >", face::list));
+					if (m_drawn_tab == cur_tab) for (const drawn &d : m_drawn) if (d.panel == s.panel && d.index == s.index) { x0 = d.x0; x1 = d.x1; }
+					if (e.x >= x0 - 6 && e.x < (x0 + x1) / 2) return change(it, -1);
+				}
 				return press(it);
 			}
 			return r;
@@ -557,13 +665,21 @@ result screen::handle(const event &e)
 		return r;
 	}
 	item *it = focused();
+	// what is out of sight is shown first, never changed or pressed unseen
+	if ((e.a == act::left || e.a == act::right || e.a == act::confirm || e.a == act::context) && !m_reading && show_focus()) return r;
 	switch (e.a)
 	{
 	case act::back: r.what = result::back; break;
 	case act::tab_prev: set_tab(cur_tab - 1); break;
 	case act::tab_next: set_tab(cur_tab + 1); break;
-	case act::up: if (cur() && !move_in_panel(cur()->cols > 1 ? -cur()->cols : -1) && !scroll_text(-1)) move_to_panel(0, -1); break;
-	case act::down: if (cur() && !move_in_panel(cur()->cols > 1 ? cur()->cols : 1) && !scroll_text(1)) move_to_panel(0, 1); break;
+	case act::up:
+	case act::down:
+	{
+		const int d = e.a == act::up ? -1 : 1;
+		if (!cur()) break;
+		if (!usable(cur_panel) ? !scroll_by(cur_panel, d) : cur()->cols > 1 ? !move_in_panel(d * cur()->cols) : !step_row(d)) move_to_panel(0, d);
+		break;
+	}
 	case act::left:
 	case act::right:
 	{
@@ -572,8 +688,17 @@ result screen::handle(const event &e)
 		if (cur() && !(cur()->cols > 1 && move_in_panel(d))) move_to_panel(d, 0);
 		break;
 	}
-	case act::page_up: if (cur() && !move_in_panel(-rows_visible(cur_panel) * std::max(1, cur()->cols))) scroll_text(-(rows_visible(cur_panel) - 1)); break;
-	case act::page_down: if (cur() && !move_in_panel(rows_visible(cur_panel) * std::max(1, cur()->cols))) scroll_text(rows_visible(cur_panel) - 1); break;
+	case act::page_up:
+	case act::page_down:
+	{
+		const int d = e.a == act::page_up ? -1 : 1;
+		if (!cur()) break;
+		const int page = std::max(1, rows_visible(cur_panel) - 1);
+		if (!usable(cur_panel)) scroll_by(cur_panel, d * page);
+		else if (cur()->cols > 1) move_in_panel(d * (page + 1) * cur()->cols);
+		else for (int i = 0; i < page && step_row(d); i++) {}
+		break;
+	}
 	case act::confirm: if (it && it->focusable()) return press(*it); break;
 	case act::context: if (it && it->focusable()) { r.what = result::context; r.id = it->id; } break;
 	default: break;
@@ -638,10 +763,11 @@ void screen::draw(canvas &cv, const theme &th, device dev, unsigned now_ms) cons
 			cv.fill(int(r.x) + 1, int(r.y) + 1, int(r.w) - 2, 11, th.strip);
 			put(int(r.x) + 4, int(r.y) + 3, fit_px(pn.title, int(r.w) - 8, face::note), th.strip_text, face::note);
 		}
-		int cols = std::max(1, pn.cols), rows = rows_visible(p), total = (int(pn.items.size()) + cols - 1) / cols;
-		if (pn.scroll > 0) put(int(r.x + r.w) - 11, int(r.y) + strip_h(pn) + 2, "\x01", th.tab_sel);
-		if (pn.scroll + rows < total) put(int(r.x + r.w) - 11, int(r.y + r.h) - 11, "\x02", th.tab_sel);
+		if (more(p, false)) put(int(r.x + r.w) - 11, int(r.y) + strip_h(pn) + 2, "\x01", th.tab_sel);
+		if (more(p, true)) put(int(r.x + r.w) - 11, int(r.y + r.h) - 11, "\x02", th.tab_sel);
 	}
+	m_drawn.clear();
+	m_drawn_tab = cur_tab;
 	for (const slot &s : slots())
 	{
 		const panel &pn = panels()[size_t(s.panel)];
@@ -662,8 +788,14 @@ void screen::draw(canvas &cv, const theme &th, device dev, unsigned now_ms) cons
 		// the value sits at the right; the label gets what is left
 		std::string val;
 		if (it.k == kind::toggle) val = it.on ? "ON" : "OFF";
-		else if (it.k == kind::picker) val = "< " + (it.choices.empty() ? std::string("-") : it.choices[size_t(it.choice)]) + " >";
-		else if (it.k == kind::slider) { char b[16]; snprintf(b, sizeof(b), it.step >= 1 ? "%.0f" : "%.1f", double(it.value)); val = b; }
+		else if (it.k == kind::picker)
+		{
+			// a value too long for its place is shortened between its two arrows, and moves while it has the focus
+			const std::string ch = it.choices.empty() ? std::string("-") : it.choices[size_t(it.choice)];
+			const int w1 = room / 2 - wide("<  >") - 2;
+			val = "< " + (foc ? marquee_px(ch, w1, wide, now_ms) : fit_px(ch, w1, wide)) + " >";
+		}
+		else if (it.k == kind::slider) { char b[24]; snprintf(b, sizeof(b), it.step >= 1 ? "%.0f" : "%.1f", double(it.value)); val = b; }
 		else if (it.k == kind::button || it.k == kind::label) val = it.value_text;
 		int bar_w = it.k == kind::slider ? int(s.r.w * 0.45f) - 34 : 0;
 		// a line of text gives its value all the room its name leaves
@@ -676,10 +808,11 @@ void screen::draw(canvas &cv, const theme &th, device dev, unsigned now_ms) cons
 		{
 			uint32_t vc = it.disabled ? th.text_off : it.k == kind::toggle ? (it.on ? th.header : th.text_off) : th.value;
 			put(x + w - 4 - wide(v), y + 2, v, vc);
+			if (it.k == kind::picker) m_drawn.push_back({ s.panel, s.index, float(x + w - 4 - wide(v)), float(x + w - 4) });
 		}
 		if (bar_w > 8)
 		{
-			int bx = x + w - 4 - 32 - bar_w, by = y + 4;
+			const int bx = int(slider_bar(s.r).x), by = y + 4;
 			cv.fill(bx, by, bar_w, 3, th.panel_edge);
 			float f = it.max > it.min ? (it.value - it.min) / (it.max - it.min) : 0.0f;
 			cv.fill(bx, by, int(bar_w * f), 3, it.disabled ? th.text_off : th.bar);

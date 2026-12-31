@@ -328,6 +328,10 @@ Asked for by the owner on 2026-12-30.
 |---|---|---|
 | W7.1 | Opus | An experiment: a fourth Shape, "Full court", with both baskets in view and a camera that stays still. Its own shape with bars by default, or stretched to the window's height. |
 | W7.2 | Opus | An experiment: photo mode. Freeze an offline game or a replay, and slide and zoom a flat camera to any point on the court. Hide the score and names, step frame by frame, pick a look. |
+| W7.3 | Opus | Photo mode goes back about 10 seconds before the pause, with a timeline. |
+| W7.4 | Opus | Court view: a slider for each game from closer than Widescreen to the whole court. |
+| W7.5 | Opus | A dribble move action: turbo twice on one button or key. Keyboard keys set in Controls. |
+| W7.6 | Opus | Every box in the menus scrolls, and every arrow does what it shows. |
 
 **Status:**
 * **W7.1:** the view is as wide as the court's art: 1020 columns on the three JAM games, 1148 on
@@ -347,6 +351,21 @@ Asked for by the owner on 2026-12-30.
   in a replay a step seeks. Checks: `WIDETEST_PHOTO=1 widetest` on all five games (same frame
   hashes, picture and sound as a machine that was never photographed), `viewtest --rects` (the
   camera), `uitest` (the bar on every device).
+* **W7.3:** while an offline game runs, `past_frames` keeps the inputs of the last ten seconds and a
+  machine state every 15 frames. Going back loads the state before the wanted frame and runs up to
+  it. Checks: scripted runs of NBA JAM and Hangtime, where every kept state that was reached
+  again had the same hash, and the game was unchanged after leaving.
+* **W7.4:** `court_view_for` in `view.cpp` turns 0 to 100 into columns and lines of the wide view. A
+  closer view cuts rows: it shows the floor and goes up after the ball, and on-screen text is
+  drawn last, at the edges of what is seen. Never under the game's own 400 columns, so a 4:3
+  window has nothing closer. Checks: `WIDETEST_CROP=64 WIDETEST_COLS=400 widetest` and four other
+  settings on all five games (same frame hashes, no empty column).
+* **W7.5:** `double_tap.h` turns one press into off, on, off, on. Checks: `dribbletest` on all five
+  games. A press gives elbows (or Hangtime's spin) when the game would take the double tap: about
+  two thirds of the presses in the test, which also presses when he cannot (right after the
+  tip-off, no turbo left).
+* **W7.6:** `uitest` walks every screen: each box that overflows is scrolled to its end by wheel,
+  marks and directions, and each arrow is clicked.
 
 ## Phase W6: release
 

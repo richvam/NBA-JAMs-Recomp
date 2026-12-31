@@ -25,6 +25,7 @@
 #include "wide_view.h"
 #include "miniz.h"
 #include <algorithm>
+#include <map>
 #include <memory>
 #include <cstdio>
 #include <cstring>
@@ -89,6 +90,8 @@ int main(int argc, char **argv)
 	// WIDETEST_COLS=full: the whole court, as wide as each game needs
 	bool const full = getenv("WIDETEST_COLS") && !strcmp(getenv("WIDETEST_COLS"), "full");
 	int cols = getenv("WIDETEST_COLS") && !full ? atoi(getenv("WIDETEST_COLS")) : 533;
+	// WIDETEST_CROP=<rows>: a closer view, without that many rows at the top (W7.4)
+	int const crop = getenv("WIDETEST_CROP") ? std::clamp(atoi(getenv("WIDETEST_CROP")), 0, 127) : 0;
 	std::vector<std::string> want(argv + 4, argv + argc);
 	game_catalog cat(base);
 	int pass = 0, fail = 0;
@@ -130,12 +133,13 @@ int main(int argc, char **argv)
 		wide_symbols ws;
 		ws.display = display; ws.objlst = objlst;
 		ws.worldtlx = symbol(sym, "WORLDTLX"); ws.worldtly = symbol(sym, "WORLDTLY");
-		ws.gndx = symbol(sym, "gndx"); ws.gndpos_t = symbol(sym, "gndpos_t"); ws.dtype = symbol(sym, "dtype"); ws.dpage = symbol(sym, "dpage"); ws.pcnt = symbol(sym, "PCNT"); ws.scrntl = symbol(sym, "SCRNTL"); ws.scrnlr = symbol(sym, "SCRNLR");
+		ws.gndx = symbol(sym, "gndx"); ws.gndpos_t = symbol(sym, "gndpos_t"); ws.dtype = symbol(sym, "dtype"); ws.dpage = symbol(sym, "dpage"); ws.pcnt = symbol(sym, "PCNT"); ws.scrntl = symbol(sym, "SCRNTL"); ws.scrnlr = symbol(sym, "SCRNLR"); ws.ballobj = symbol(sym, "ballobj_p");
 		std::unique_ptr<wide_view> view;
 		// the games wide_game_for knows: T.E. (W3.2), Hangtime and Maximum Hangtime (W4.2)
 		const wide_game *wg = wide_game_for(g.id);
 		if (wg && full) cols = wide_view::full_court_columns(*wg);
 		if (wg && ws.complete()) view = std::make_unique<wide_view>(*c, ws, cols, *wg);
+		if (view) view->set_crop(crop);
 		long own_total = 0, play = 0, play_full = 0, play_same_cam = 0, same400 = 0, ref_frames = 0;
 		// the wide view at the game camera's furthest left and right (the court's ends, W5.1)
 		int cam_lo = 1 << 30, cam_hi = -(1 << 30), lo_frame = 0, hi_frame = 0;
@@ -146,6 +150,8 @@ int main(int argc, char **argv)
 		int view_bad = -1;
 		long camera_moved = 0;         // full court: frames in play whose camera was not at mid-court
 		bool const photo = getenv("WIDETEST_PHOTO") != nullptr;
+		int last_top = crop, most_up = 0, fastest = 0;
+		long ups = 0;
 		long photos = 0, photo_wide = 0, photo_bad = 0;
 		long to_wide = 0, to_fixed = 0;
 		bool was_wide = false;
@@ -170,7 +176,8 @@ int main(int argc, char **argv)
 		});
 
 		const char *pngdir = getenv("WIDETEST_PNG");
-		auto shot = [&](int f) { return pngdir && (f == 600 || f == 1500 || f == frames * 3 / 4 || f == frames); };
+		const int at = getenv("WIDETEST_AT") ? atoi(getenv("WIDETEST_AT")) : -1;      // another frame to write
+		auto shot = [&](int f) { return pngdir && (f == at || f == 600 || f == 1500 || f == frames * 3 / 4 || f == frames); };
 		int first_bad = -1, pix_bad_frames = 0;
 		for (int f = 1; f <= frames; f++)
 		{
@@ -223,8 +230,8 @@ int main(int argc, char **argv)
 			if (view && view->show_wide() && getenv("WIDETEST_PNG") && (view->game_centre() < cam_lo || view->game_centre() > cam_hi))
 			{
 				const u32 *pens = c->pens();
-				std::vector<u32> v(size_t(view->columns()) * wide_view::HEIGHT);
-				for (int y = 0; y < wide_view::HEIGHT; y++)
+				std::vector<u32> v(size_t(view->columns()) * view->lines());
+				for (int y = 0; y < view->lines(); y++)
 					for (int x = 0; x < view->columns(); x++)
 						v[size_t(y) * view->columns() + x] = pens[view->picture()[size_t(y) * view->pitch() + x] & 0x7fff];
 				if (view->game_centre() < cam_lo) { cam_lo = view->game_centre(); lo_pic = v; lo_frame = f; }
@@ -233,13 +240,14 @@ int main(int argc, char **argv)
 			if (view && view->is_wide() && view->floor_lines() > 0)
 			{
 				play++;
+				if (view->top() != last_top) { ups++; most_up = std::max(most_up, crop - view->top()); fastest = std::max(fastest, std::abs(view->top() - last_top)); last_top = view->top(); }
 				own_total += view->own_objects();
 				// every column of the view holds something drawn (no empty strip at a side)
 				int empty = 0;
 				for (int x = 0; x < view->columns(); x++)
 				{
 					bool any = false;
-					for (int y = 0; y < wide_view::HEIGHT && !any; y++) any = view->picture()[size_t(y) * view->pitch() + x] != 0;
+					for (int y = 0; y < view->lines() && !any; y++) any = view->picture()[size_t(y) * view->pitch() + x] != 0;
 					if (!any) empty++;
 				}
 				if (!empty) play_full++;
@@ -247,7 +255,7 @@ int main(int argc, char **argv)
 				if (full && (!view->full_court() || view->render_centre() != 0)) camera_moved++;
 				// at 400 columns, wherever the wide camera is the game's, the view must hold exactly what the
 				// game drew in the same display pass (machine b draws the game's own commands of each pass)
-				if (cols == 400 && view->render_centre() == view->game_centre() && view->frames() == ref_frames)
+				if (cols == 400 && !crop && view->render_centre() == view->game_centre() && view->frames() == ref_frames)
 				{
 					bool same = true;
 					for (int y = 0; y < wide_view::HEIGHT && same; y++)
@@ -289,29 +297,31 @@ int main(int argc, char **argv)
 				write_png(stem + "_wide.png", 1024, 512, w);
 				if (view)
 				{
-					std::vector<u32> v(size_t(view->columns()) * wide_view::HEIGHT);
-					for (int y = 0; y < wide_view::HEIGHT; y++)
+					std::vector<u32> v(size_t(view->columns()) * view->lines());
+					for (int y = 0; y < view->lines(); y++)
 						for (int x = 0; x < view->columns(); x++)
 							v[size_t(y) * view->columns() + x] = pens ? pens[view->picture()[size_t(y) * view->pitch() + x] & 0x7fff] : 0;
-					write_png(stem + "_view.png", view->columns(), wide_view::HEIGHT, v);
+					write_png(stem + "_view.png", view->columns(), view->lines(), v);
 				}
 			}
 		}
 		if (view && !lo_pic.empty())
 		{
 			std::string const stem = std::string(getenv("WIDETEST_PNG")) + "/" + g.id + "_" + std::to_string(view->columns());
-			write_png(stem + "_left_end.png", view->columns(), wide_view::HEIGHT, lo_pic);
-			write_png(stem + "_right_end.png", view->columns(), wide_view::HEIGHT, hi_pic);
+			write_png(stem + "_left_end.png", view->columns(), view->lines(), lo_pic);
+			write_png(stem + "_right_end.png", view->columns(), view->lines(), hi_pic);
 			printf("     %s camera from %d (frame %d) to %d (frame %d) from mid-court\n", g.id, cam_lo, lo_frame, cam_hi, hi_frame);
 		}
-		bool ok = first_bad < 0 && pix_bad_frames == 0 && dmas > 0 && (!display || watched > 0) && view_bad < 0 && play_full == play && !camera_moved && (!full || play > 0) && !photo_bad && (!photo || !view || photo_wide > 0) && (cols != 400 || same400 == play_same_cam);
+		bool ok = first_bad < 0 && pix_bad_frames == 0 && dmas > 0 && (!display || watched > 0) && view_bad < 0 && play_full == play && !camera_moved && (!full || play > 0) && !photo_bad && (!photo || !view || photo_wide > 0) && (cols != 400 || crop || same400 == play_same_cam);
 		if (photo) printf("     %s photos: %ld taken, %ld of the court, %ld did not put the game back\n", g.id, photos, photo_wide, photo_bad);
+		if (view && crop)
+			printf("     %s closer view: %d rows, went up to %d rows after the ball, %d a picture at most, in %ld pictures\n", g.id, view->lines(), most_up, fastest, ups);
 		if (view)
 			printf("     %s switches: %ld to the wide view, %ld back to 4:3 (%s)\n", g.id, to_wide, to_fixed, switches.c_str());
 		if (view)
 			printf("     %s wide view %d columns: hashes %s, %ld frames in play, %ld with no empty column, %ld 3D objects drawn whole by the view%s\n", g.id, cols,
 			       view_bad < 0 ? "equal" : ("differ from frame " + std::to_string(view_bad)).c_str(), play, play_full, own_total,
-			       cols == 400 ? (", " + std::to_string(same400) + " of " + std::to_string(play_same_cam) + " with the game's camera the same as the game's own picture").c_str() : "");
+			       cols == 400 && !crop ? (", " + std::to_string(same400) + " of " + std::to_string(play_same_cam) + " with the game's camera the same as the game's own picture").c_str() : "");
 		printf("%s %s: %d frames, hashes %s, %ld blitter commands drawn again (%s), display routine %s\n",
 		       ok ? "ok  " : "FAIL", g.id, frames, first_bad < 0 ? "equal" : ("differ from frame " + std::to_string(first_bad)).c_str(), dmas,
 		       pix_bad_frames ? (std::to_string(pix_bad_frames) + " frames with different pixels").c_str() : "same pixels in 512 and 1024 wide",

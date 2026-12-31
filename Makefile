@@ -161,6 +161,9 @@ $(BUILD)/statebench: tools/headless/statebench.cpp src/app/games.cpp src/app/rom
 # widetest: the widescreen engine hooks change nothing (W3.1); needs the ROMs
 $(BUILD)/widetest: tools/headless/widetest.cpp src/app/games.cpp src/app/romload.cpp $(BUILD)/libcore.a $(BUILD)/miniz.o
 	$(CXX) $(CXXFLAGS) $(APP_INC) $< src/app/games.cpp src/app/romload.cpp $(BUILD)/miniz.o $(BUILD)/libcore.a -o $@
+# dribbletest: the dribble move button in the real games (W7.5); needs the ROMs
+$(BUILD)/dribbletest: tools/headless/dribbletest.cpp src/app/games.cpp src/app/romload.cpp $(BUILD)/libcore.a $(BUILD)/miniz.o
+	$(CXX) $(CXXFLAGS) $(APP_INC) $< src/app/games.cpp src/app/romload.cpp $(BUILD)/miniz.o $(BUILD)/libcore.a -o $@
 .PHONY: win linux-app
 
 print-version:

@@ -41,6 +41,14 @@ view_rect compute_view(int win_w, int win_h, int src_w, int src_h, view_shape sh
 // edge, for TVs that cut their edges off.
 view_rect menu_view(int win_w, int win_h, int menu_w, int menu_h, bool tv_margins);
 
+// How much of the court Widescreen shows (each game's own setting): 50 is what the window's shape
+// gives (`base` columns), 100 the whole court (`full` columns), 0 the closest. Closer shows fewer
+// columns, never under the game's own 400, and as many lines fewer (from the top), so the picture
+// still fills the window; at 4:3 there is nothing closer.
+struct court_view { int columns = 400, lines = 254; };
+constexpr int kCourtNormal = 50;
+court_view court_view_for(int zoom, int base, int full);
+
 const char *view_shape_name(view_shape s);       // for messages and the settings file
 const char *view_scaling_name(view_scaling s);
 const char *view_shape_id(view_shape s);         // "original", "widescreen", "stretch", "fullcourt"

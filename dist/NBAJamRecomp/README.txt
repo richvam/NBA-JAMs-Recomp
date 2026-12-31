@@ -73,7 +73,10 @@ CONTROLS
   "Export profile" writes it to controller_profiles\export\; to import, copy
   .ini profiles to controller_profiles\import\ and choose "Import", or drop
   the file onto the window. "About and help" -> Controls lists what every
-  action is on right now. Keyboard keys are changed in nbajam_recomp.ini.
+  action is on right now. Keyboard keys are changed in "Controls" too: choose
+  the action and press the key.
+  Dribble move: turbo twice quickly on one button or key of your choice (with
+  the ball: elbows; in the Hangtime games a spin on the run).
 
   Settings (main menu, or "Video and sound" in the pause menu): the picture,
   the TV safe area, the volume, the menus' own music and sounds (played from
@@ -86,12 +89,14 @@ CONTROLS
   F5   scaling: Fit -> Smooth -> Integer
   F6   scanline strength
   F7   shape: Original 4:3 -> Widescreen -> Full court -> Stretch
+  [ ]  court view: closer, wider (a slider for each game in Settings)
   F8   around the 4:3 picture on a wide screen: black -> blurred picture -> overlays
   F10  frame times: frame rate, frame time and a graph (Settings, Video too)
   F11  fullscreen (or Alt+Enter; on a Mac also Ctrl+Cmd+F or Cmd+Return)
   F12  screenshot (PNG in the screenshots\ folder; Print Screen works too)
   Photo mode is in the pause menu (offline) and in a replay's menu: move and zoom
-       over the whole court, hide the score, step frame by frame, save a picture
+       over the whole court, hide the score, step frame by frame, go
+       back up to 10 seconds, save a picture
   P    pause without the menu        - / +  volume
   9    service button (credit)
 

@@ -12,6 +12,10 @@ Sections, in this order: **Added**, **Changed**, **Fixed**, **Online**, **Known 
 ## Unreleased
 
 ### Added
+- Photo mode goes back: up to 10 seconds before you paused, frame by frame, a second at a time (Shift with , and .) or anywhere on a new timeline at the bottom. LB and RB can be held down. Replays have the timeline too.
+- Court view: a slider for each game for how much of the court you see, from closer than Widescreen to the whole court. In Settings, in the pause menu, and on [ and ] while you play. Only your own picture changes, also online.
+- Controls, "Dribble move": one button or key for turbo pressed twice quickly, which throws elbows and in the Hangtime games spins past your man on the run.
+- Keyboard keys can be changed in Controls, like the buttons of a controller.
 - Photo mode, in the pause menu of an offline game and in a replay's menu: the moment stands still while you slide and zoom to any point of the court, also outside the game's camera. Hide the score and names, step frame by frame, choose a look, and save the picture as large as your window. The game goes on from exactly where it was.
 - Full court: a fourth picture shape (F7, or Settings, Video, Shape) that shows the whole court at once during play, both baskets included, with a camera that stands still. All five games. It keeps its true shape, so a 16:9 screen has bars above and below; Settings, Video, "Full court height" stretches it to the full height instead. Online, each player can use it without the others.
 - Fantasy draft (T.E. and SE), "Whole league drafts": the other teams draft too, two players each, and the computer's team you meet plays with the pair it drafted, also through a ladder. Off by default.
@@ -214,6 +218,7 @@ Sections, in this order: **Added**, **Changed**, **Fixed**, **Online**, **Known 
 - The README files describe the menus and the pause menu first; the F-keys are shortcuts.
 
 ### Fixed
+- Menus: the mouse wheel scrolls the box under the pointer (it scrolled the one last used), the small arrows of a box can be clicked, a click on < or > of a setting goes the way it points, sliders follow the mouse and a finger, and long texts can be read to the end with the keys or a controller.
 - Maximum Hangtime 1.3 from a pre-built program.bin and gfx.bin, without the sound ROMs (no nbahangt.zip in roms/), did not start the same way every time: the sound board ran leftover memory as its program. An online game could go out of sync and a replay could stop matching. Now every start is the same. With the sound ROMs nothing changes.
 - Windows (installed copies): an update now really replaces the included Lua mods you did not edit, and the game symbol tables. Until now the old files stayed, without a message. What was updated, or could not be, is in the log file. Also when the Windows user name has letters such as é or ñ.
 - Fantasy draft (T.E. and SE): when you picked your team quickly the match started behind the draft, and the drafted players did not play. The game now waits on team select until the draft is over. When both sides play as the same team, each has its own drafted players.

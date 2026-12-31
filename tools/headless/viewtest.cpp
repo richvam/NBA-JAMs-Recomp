@@ -203,6 +203,26 @@ static int rects()
 	check(full.w == 1920 && full.h == 565 && full.y == (1080 - 565) / 2, "full court keeps its shape on a 16:9 window, with bars above and below");
 	check(compute_view(1920, 1080, kW, kH, view_shape::full_court, view_scaling::fit).w == 1440, "fixed screens are 4:3 in full court");
 
+	// how much of the court (court_view_for): 50 is the window's own width, 100 the whole court
+	{
+		auto cv = [](int z, int base) { return court_view_for(z, base, 1020); };
+		check(cv(50, 533).columns == 533 && cv(50, 533).lines == kH && cv(100, 533).columns == 1020 && cv(100, 400).columns == 1020, "court view 50 is as wide as the window, 100 the whole court");
+		bool grows = true, even = true, never = true;
+		for (int base : { 400, 480, 534, 640, 712, 1000 })
+			for (int z = 0; z <= 100; z++)
+			{
+				const court_view a = cv(z, base), b = cv(std::min(100, z + 1), base);
+				grows = grows && b.columns >= a.columns && b.lines >= a.lines;
+				even = even && !(a.columns & 1) && (a.columns <= 1000 || !(a.columns & 3));
+				never = never && a.columns >= 400 && a.lines >= 190 && a.lines <= kH;
+			}
+		check(grows && even && never, "court view: each step shows as much or more, always the game's own 400 columns, and widths the view can draw");
+		check(cv(0, 400).columns == 400 && cv(0, 400).lines == kH, "court view: on a 4:3 window there is nothing closer");
+		const court_view near = cv(0, 534);
+		const view_rect r = compute_view(1920, 1080, near.columns, near.lines, view_shape::widescreen, view_scaling::fit, true);
+		check(near.columns == 400 && r.h == 1080 && r.w >= 1905 && r.w <= 1920, "court view: the closest still fills a 16:9 window, " + std::to_string(near.columns) + " x " + std::to_string(near.lines) + " in " + std::to_string(r.w) + " x " + std::to_string(r.h));
+	}
+
 	view_shape s; view_scaling c;
 	check(view_shape_from_id("widescreen", s) && s == view_shape::widescreen && !view_shape_from_id("16:9", s), "shape ids");
 	check(view_shape_from_id("fullcourt", s) && s == view_shape::full_court && !strcmp(view_shape_id(s), "fullcourt"), "the full court's id");

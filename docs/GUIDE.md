@@ -100,11 +100,24 @@ Each controller is one player: the first connected is player 1, and so on. To pl
 another player (for example players 1 and 3, on the same team), open **Controls**, choose
 the controller and set **Plays as**; this is kept for that controller (offline games; online
 the host gives each computer its seat). To change its buttons, open **Controls** in the main menu:
-choose the controller, choose or create a profile, choose an action and press the button for
-it. Any game can have its own profile. One button can hold several arcade buttons at once
+choose the controller, choose or create a profile, choose an action and press the button, or
+the key on the keyboard, for it. Any game can have its own profile. One button can hold several arcade buttons at once
 (shove, turbo shot and two shortcuts of your choice). Profiles can be exported and imported
 as `.ini` files. **About and help**, tab Controls, lists what every action is on right now.
-Keyboard keys are changed in `nbajam_recomp.ini`.
+Keys belong to the player with the number chosen under Controller. A key that one of his other
+actions has changes places with it; keys of another player and the program's own keys are
+refused. They are kept in `nbajam_recomp.ini`.
+
+**Dribble move** puts turbo pressed twice quickly on one button or key. It is on nothing until
+you choose one (`dribble=` in a controller profile, `p1_dribble=` in the ini). What happens is
+the game's own double tap: with the ball and some turbo left the player throws elbows, and in
+NBA Hangtime and Maximum Hangtime he spins past his man when he is on the run. The NBA JAM games
+have no spin of their own; the Lua mod `spin_move.lua` adds it. None of the games takes it in the
+first seconds after the tip-off, and it does not work without the ball. Online it is sent like
+the two presses it stands for.
+
+Where a box holds more than fits, small arrows at its right edge say so: scroll it with the
+wheel, a finger or a click on the arrows, or go into it with the directions.
 
 **Settings** (main menu, or "Video and sound" in the pause menu) has the picture (shape,
 scaling, look, scanlines, what fills the sides of a 4:3 picture, fullscreen, the TV safe
@@ -261,6 +274,26 @@ Press F7 until it says "Full court" (or choose it in Settings, Video, Shape). Du
 
 The whole court is 1020 game columns wide in NBA JAM, T.E. and SE and 1148 in the two Hangtime games, against 400 on the arcade screen. In its true shape it fills the width of a 16:9 screen and a little over half its height, so the players are small. "Full court height" in Settings, Video (`full_court_height` in the ini) chooses between **True shape** and **Stretched**, which uses the whole height of the window but makes everybody look tall and thin. With F8 on "blurred picture" the bars are filled. The arrows that point to a player off the screen are left out, since nobody is.
 
+### Court view: closer or wider
+
+**Court view** in Settings has a slider for each game, and the pause menu has one for the game you
+are in. On the keyboard, [ goes closer and ] wider while you play. It is a part of the Widescreen
+shape: moving it in another shape switches to that. It changes only your own picture, so everybody
+online can have his own.
+
+| Setting | What you see |
+|---|---|
+| 100 | the whole court, as in Full court |
+| 60 to 90 | more of the court to both sides, with bars above and below |
+| 50 (as before) | as much as fills your window |
+| 10 to 40 | closer: larger players, less at the sides and at the top |
+| 0 | the closest: the arcade's own width on a 16:9 screen, a third larger |
+
+A closer view keeps the floor in sight and goes up with the ball when it is shot, so in the closest
+ones the basket is out of the picture until then. It never shows less to the sides than the arcade
+screen did, so in a 4:3 window there is nothing closer than 50. Names and turbo bars stay at the
+top, the score at the bottom. Saved as `court_view_<game>` in the ini, 0 to 100.
+
 ### Photo mode
 
 **Photo mode** in the pause menu of an offline game, and in the menu of a replay (Esc, Start), stops the moment and lets you look at any point of the court, also where the game's camera is not. The picture stays flat, as the game draws it: you slide it and go nearer or further. For a moment from an online game, open its replay.
@@ -269,7 +302,9 @@ The whole court is 1020 game columns wide in NBA JAM, T.E. and SE and 1148 in th
 |---|---|---|---|
 | Move | arrows, W A S D, drag | left stick, d-pad | drag |
 | Nearer, further | + and -, wheel | right and left trigger | two fingers, bar |
-| A frame on, or back | . and , | RB, LB | bar |
+| A frame on, or back; held, on and on | . and , | RB, LB | bar |
+| A second on, or back | Shift with . and , | hold RB, LB | |
+| Any moment on the timeline | click, drag | | drag |
 | Hide the score and names | N | Y | bar |
 | Look (the F4 looks, for the photo only) | L | X | bar |
 | Save | Space, F12 | A | bar |
@@ -279,7 +314,7 @@ The whole court is 1020 game columns wide in NBA JAM, T.E. and SE and 1148 in th
 
 The photo is saved in `screenshots`, as large as the window, without the bar. Hiding the score takes out the names, turbo bars, messages and the numbers over the players; the scoreboard on the table is part of the arena and stays.
 
-In a game, stepping looks ahead at what would happen with nothing new pressed, up to 600 frames; you cannot step back past the moment you paused. When you leave, the game goes on from exactly that moment. In a replay, stepping moves the replay, both ways. Lua mods' drawings are not in the picture, and their effects do not act while a game looks ahead. On fixed screens (team select, halftime) there is only the game's own screen.
+In a game you can go back through the last 10 seconds, which show what really happened: step back, or use the timeline at the bottom, where the yellow mark is the moment you paused. The picture follows the game's own camera until you move it. The program keeps those seconds while you play offline, in up to 200 MB of memory (half of that on Android); after a reset or a loaded state they start again. Stepping on from the moment you paused looks ahead at what would happen with nothing new pressed, up to 600 frames. When you leave, the game goes on from exactly that moment. In a replay, stepping moves the replay, both ways. Lua mods' drawings are not in the picture, and their effects do not act while a game looks ahead; between two of the moments kept while going back (15 frames apart, 30 on Android) they are left out too. On fixed screens (team select, halftime) there is only the game's own screen.
 
 ### Frame rate
 
