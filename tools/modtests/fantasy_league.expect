@@ -1,5 +1,6 @@
 # fantasy_draft.lua, "Whole league drafts" in ladder mode, with ladder_probe.lua as player 1.
-# league_seed.lua saves a ladder in slot 1 whose league has Pippen and Stockton in Detroit, the
+# league_seed.lua saves a ladder in slot 1 whose league has places 9 and 86 (Pippen and Stockton;
+# on SE, whose list is another, Jordan and Karl Malone) in Detroit, the
 # next opponent: they are on court for the computer (places 9 86), also with the option off,
 # since a ladder keeps the league it was drafted with.
 # slot=2 is empty: the whole league drafts, and the computer's team plays with drafted players.
@@ -12,7 +13,8 @@ run mode=1 timer=10 slot=1
 run mode=1 timer=10 slot=2 league=1
 nolog error
 slot=1: once fantasy draft: ladder slot 1, game 2 for team 1, 1 of 27 teams beaten
-slot=1: once fantasy draft: the computer plays Detroit with Scottie Pippen and John Stockton
+slot=1: nbajamte: once fantasy draft: the computer plays Detroit with Scottie Pippen and John Stockton
+slot=1: nbajamse: once fantasy draft: the computer plays Detroit with Michael Jordan and Karl Malone
 slot=1: once tipoff 1 places 1 0 9 86
 slot=2: once fantasy draft: 1 drafters, 54 picks, order 1 1
 slot=2: once fantasy draft: the league has drafted, 26 other teams with two players each

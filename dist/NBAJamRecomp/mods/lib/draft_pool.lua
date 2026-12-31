@@ -1,8 +1,9 @@
 -- lib/draft_pool.lua - the players of T.E. 4.0 and SE 5.02 in the order of the game's name_sort
--- table (SELECT.ASM; the same 90 on both). The place in this list is the place the game uses to find
+-- table (SELECT.ASM; 92 on each, not the same ones: SE has Jordan, Lewis, Laimbeer, Petrovic and
+-- O'Neal in place of Gamble, Kukoc, Hunter, Benjamin and Nick Anderson). The place in this list is the place the game uses to find
 -- a player's attribute table (ATL_t + place x 368 bits) and name calls (roadmap 6.F1). The game
 -- itself has the names only as pictures; the labels are SELECT.ASM's.
-return {
+local TE = {
   { place = 0, label = "MANNING", name = "Danny Manning" },
   { place = 1, label = "AUGMON", name = "Stacey Augmon" },
   { place = 2, label = "WILLIS", name = "Kevin Willis" },
@@ -96,3 +97,21 @@ return {
   { place = 90, label = "ELLISON", name = "Pervis Ellison" },
   { place = 91, label = "CHEANEY", name = "Calbert Cheaney" },
 }
+if nba.game ~= "nbajamse" then return TE end
+
+-- SE's own players and the order of its list
+local name = { LEWIS = "Reggie Lewis", JORDAN = "Michael Jordan", LAIMBEER = "Bill Laimbeer",
+  PETROVIC = "Drazen Petrovic", ONEAL = "Shaquille O'Neal" }
+for _, p in ipairs(TE) do name[p.label] = p.name end
+local SE = {}
+for label in ([[
+  MANNING AUGMON WILLIS LEWIS MCDAN BROWN JOHNSN_L HAWKINS MOURN JORDAN PIPPEN ARMSTR GRANT_HC
+  PRICE DAUGHRTY NANCE JACK MASH HARPER_D MUTUMBO LELLIS ROGERS THOMAS LAIMBEER DUMARS ELLIOT
+  THARDAWAY MULLIN WEBBER OLAJUWON MAXWELL HORRY SMITH MILLER SEALY SMITS WILKINS HARPER_R
+  ROBERTS PEELER DIVAC CAMPBELL WORTHY RICE SEIKALY MINER BAKER EDWARDS DAY LOHAUS LAETNER PERSON
+  RIDER COLEMAN PETROVIC KANDERSON CMORRIS EWING MASON STARKS OAKLEY ONEAL AHARDAWAY SKILES WEATH
+  BRAD HORNACEK BARKLEY MAJERLE KJOHNSON DREXLER PORTER CROBINSON GRANT_HV SIMM HURL RICH TISDALE
+  WEBB DROBINSON RODMAN DELLIS KEMP PAYTON GILL SCHREMPF MALONE_K STOCKTON BENOIT GUGLI ELLISON
+  CHEANEY
+]]):gmatch("%S+") do SE[#SE + 1] = { place = #SE, label = label, name = name[label] } end
+return SE

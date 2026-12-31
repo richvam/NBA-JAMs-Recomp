@@ -1,5 +1,5 @@
 # roadmap 6.F6: ladder slots. ladder_seed.lua saves two ladders left in the middle (slot 1:
-# Malone and Stockton, nothing beaten; slot 2: Augmon and Manning, Dallas beaten), and
+# Malone and Stockton (on SE the same places are Schrempf and Malone), nothing beaten; slot 2: Augmon and Manning, Dallas beaten), and
 # ladder_probe.lua plays as player 1 (and wins). Each slot goes on where it was left:
 # slot 2 resumes at its second game against Detroit, the stock game's next pick after Dallas,
 # with its own pair on court, and its win is added to its own teams beaten; slot 1 starts its
@@ -18,7 +18,8 @@ slot=2: once fantasy draft: ladder opponent Detroit, the stock game's next: Detr
 slot=2: once tipoff 1 places 1 0
 slot=2: once fantasy draft: ladder: beat Detroit
 slot=2: once fantasy draft: ladder slot 2, game 3 for team 1, 2 of 27 teams beaten
-slot=1: log fantasy draft: replaying the last draft, P1 Karl Malone, P2 John Stockton
+slot=1: nbajamte: log fantasy draft: replaying the last draft, P1 Karl Malone, P2 John Stockton
+slot=1: nbajamse: log fantasy draft: replaying the last draft, P1 Detlef Schrempf, P2 Karl Malone
 slot=1: once fantasy draft: ladder slot 1, game 1 for team 1, 0 of 27 teams beaten
 slot=1: once fantasy draft: ladder opponent Dallas, the stock game's next: Dallas
 slot=1: once tipoff 1 places 85 86
