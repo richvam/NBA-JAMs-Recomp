@@ -11,7 +11,7 @@
 #include <cmath>
 #include <cstdlib>
 
-inline void draw_mod_overlay(canvas &cv, const std::vector<mod_draw> &list, int left = 0, int age = 2, int pan = 0)
+inline void draw_mod_overlay(canvas &cv, const std::vector<mod_draw> &list, int left = 0, int age = 2, int pan = 0, int crop = 0, int top = 0)
 {
 	auto plot = [&](int x, int y, u32 c) {
 		if (x < 0 || y < 0 || x >= cv.w || y >= cv.h) return;
@@ -23,6 +23,14 @@ inline void draw_mod_overlay(canvas &cv, const std::vector<mod_draw> &list, int 
 	{
 		if (d.age && d.age != age) continue;
 		d.x += left - int(std::lround(double(d.depth) * pan));
+		if (crop)
+		{
+			// a closer view starts at the game's row `top`; what is not in the arena stays where the
+			// game's own text does (wide_view::hud_drop)
+			const int up = d.y < 48 ? 0 : d.y >= 174 ? crop : crop / 2;
+			d.y -= d.depth != 0 ? top : up;
+			if (d.type == mod_draw::line) d.y2 -= d.depth2 != 0 ? top : up;
+		}
 		if (d.type == mod_draw::line) d.x2 += left - int(std::lround(double(d.depth2) * pan));
 		int a = int(d.color >> 24);
 		switch (d.type)

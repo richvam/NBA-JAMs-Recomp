@@ -90,8 +90,11 @@ void wide_view::frame_start()
 	{
 		if (!m_floor_done) draw_flat();
 		draw_skipped(m_objs.size());
+		blit_kept(m_back);
+		blit_kept(m_late);
 		m_done.swap(m_work);
 		m_done_page = m_page;
+		m_done_top = m_top;
 		m_done_wide = m_wide;
 		m_steady = m_wide ? m_steady + 1 : 0;
 		m_done_rc = m_rc;
@@ -113,6 +116,7 @@ void wide_view::frame_start()
 	// DISPLAY draws page 1 (256 rows down) when dpage is 0
 	m_page = r16(s.dpage) ? 0 : 256;
 	m_wide = s16(r16(s.dtype)) > 0;
+	follow_ball();
 	m_gndx = s32(r32(s.gndx));
 	m_gc = m_gndx >> 16;
 	int const half = m_cols / 2;
@@ -129,6 +133,8 @@ void wide_view::frame_start()
 	m_own = 0;
 	m_floor_done = false;
 	m_objs.clear();
+	m_back.clear();
+	m_late.clear();
 	m_next = 0;
 	if (!m_wide) return;
 
@@ -183,6 +189,11 @@ void wide_view::frame_start()
 		bool const sign = (flags & (M_NOCOLL | M_3D | M_NOSCALE)) == (M_NOCOLL | M_3D | M_NOSCALE) && !(flags & M_SHAD);
 		if (m_clean && ((flags & (M_SCRNREL | M_CHARGEN)) || sign)) k.skip = true;
 		int q = -1;                    // quick perspective: the gndpos_t entry
+		k.text = flags & M_SCRNREL;
+		k.back = k.text && w >= 36 && h >= 36 && s16(r16(o + OYPOS)) + h <= HUD_TOP;
+		k.solid = (flags & (M_3D | M_NOSCALE | M_SHAD)) == M_3D;
+		if (k.text && w == 28 && h == 16) k.drop = std::max(0, m_top + 1 - int(s16(r16(o + OYPOS))));
+		else if (k.text) k.drop = hud_drop(s16(r16(o + OYPOS)) - (ctrl & M_FLIPV ? h - 1 : 0), s16(r16(o + OYPOS)) + (ctrl & M_FLIPV ? 0 : h - 1));   // an arrow stays beside its player
 		if (flags & M_SCRNREL)
 			k.shift = hud_shift(s16(r16(o + OXPOS)) + (ctrl & M_FLIPH ? 0 : w / 2), s16(r16(o + OYPOS)) + (ctrl & M_FLIPV ? 0 : h - 1));   // names, turbo bars, messages
 		else if (flags & M_3DQ)
@@ -434,6 +445,7 @@ bool wide_view::draw_object(u16 *regs)
 		    (regs[R_WIDTH] & 0x3ff) == k.w && at >= k.img && at < k.img_end &&
 		    (!k.known || place_matches(k, regs)))
 		{
+			for (size_t j = m_next; j <= i && !m_back.empty(); j++) if (m_objs[j].solid) blit_kept(m_back);
 			draw_skipped(i);
 			m_next = i + 1;
 			if (k.skip) return true;   // nothing of it is in the view
@@ -446,17 +458,29 @@ bool wide_view::draw_object(u16 *regs)
 				return true;
 			}
 			regs[R_XSTART] = u16(game_x(regs[R_XSTART]) + k.shift);
-			blit(regs);
+			regs[R_YSTART] = u16((regs[R_YSTART] + k.drop) & 0x1ff);
+			if (k.text) blit_text(regs, k.back); else blit(regs);
 			return true;
 		}
 	}
 	if (m_clean) return false;
 	// the game's extra queue (messages, arrows): placed like the on-screen text
 	int const x = int(regs[R_XSTART] & 0x3ff) - LEFT, w = regs[R_WIDTH] & 0x3ff;
-	regs[R_XSTART] = u16(game_x(regs[R_XSTART]) + hud_shift(regs[R_COMMAND] & M_FLIPH ? x - w / 2 : x + w / 2,
-	                                                         int(regs[R_YSTART] & 0x1ff) - m_page + (regs[R_COMMAND] & M_FLIPV ? 0 : (regs[R_HEIGHT] & 0x3ff) - 1)));
-	blit(regs);
+	int const bottom = int(regs[R_YSTART] & 0x1ff) - m_page + (regs[R_COMMAND] & M_FLIPV ? 0 : (regs[R_HEIGHT] & 0x3ff) - 1);
+	regs[R_XSTART] = u16(game_x(regs[R_XSTART]) + hud_shift(regs[R_COMMAND] & M_FLIPH ? x - w / 2 : x + w / 2, bottom));
+	regs[R_YSTART] = u16((regs[R_YSTART] + hud_drop(bottom - (regs[R_HEIGHT] & 0x3ff) + 1, bottom)) & 0x1ff);
+	blit_text(regs);
 	return false;
+}
+
+// On-screen text. In a closer view it is where the crowd stands, which the game draws after it, so
+// it is kept and drawn over everything
+void wide_view::blit_text(u16 *regs, bool back)
+{
+	if (!m_crop) { blit(regs); return; }
+	std::array<u16, 18> r;
+	std::copy_n(regs, r.size(), r.begin());
+	(back ? m_back : m_late).push_back(r);
 }
 
 void wide_view::draw_skipped(size_t upto)
@@ -485,6 +509,31 @@ int wide_view::hud_shift(int centre, int bottom) const
 	int const x = std::clamp(centre, 0, 399);
 	int const c = x < 100 ? 50 : x < 150 ? 150 : x < 250 ? 200 : x < 300 ? 250 : 350;
 	return m_base + (c - 200) * (m_cols - 400) / 400;
+}
+
+// In a closer view the names, bars and score at the top stay at its top, the clock and the pictures
+// that stand on the bottom at its bottom, and messages in the middle.
+int wide_view::hud_drop(int top, int bottom) const
+{
+	constexpr int HUD_LOW = 174;       // on-screen pieces that start below this belong to the bottom
+	return m_top - (bottom < HUD_TOP ? 0 : top >= HUD_LOW ? m_crop : m_crop / 2);
+}
+
+// The floor to its front edge, except while the ball is so high that it would be out of sight, or
+// behind the names: then the view goes up as far as it needs, a few rows a frame
+void wide_view::follow_ball()
+{
+	if (!m_crop) return;
+	int want = m_crop;
+	u32 const o = m_wide && s.ballobj ? u32(m.peek16(s.ballobj)) | u32(m.peek16(s.ballobj + 16)) << 16 : 0;
+	if (o)
+	{
+		int const zr = std::max(0, int(s16(m.peek16(o + OZPOS))) + int(s16(m.peek16(o + OMISC))) - g.gzbase);
+		int const y = int(s16(m.peek16(o + OYPOS))) - int(s16(m.peek16(s.worldtly + 16))) + (zr >> 1) - (zr >> 3) + (g.gndi_y - 40);
+		want = std::clamp(y - 44, 0, m_crop);
+	}
+	int const by = want - m_top;
+	m_top += std::clamp(by / 4 + (by > 0) - (by < 0), -6, 6);
 }
 
 void wide_view::on_dma(const u16 *in)

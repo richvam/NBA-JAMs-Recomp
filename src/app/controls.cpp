@@ -10,7 +10,7 @@
 namespace fs = std::filesystem;
 
 const char *const kActionNames[kNumActions] = { "up", "down", "left", "right", "shoot", "pass", "turbo", "start", "coin",
-                                                 "shove", "turbo_shot", "custom1", "custom2" };
+                                                 "shove", "turbo_shot", "custom1", "custom2", "dribble" };
 
 std::string combo_mask_text(unsigned mask)
 {
@@ -107,7 +107,7 @@ unsigned pad_profile::buttons(SDL_GameController *c) const
 {
 	unsigned m = 0;
 	for (int a = 0; a < kNumActions; a++)
-		if (pressed(c, a)) m |= a < kNumButtons ? 1u << a : combo[a - kNumButtons];
+		if (pressed(c, a)) m |= a < kNumButtons || a == A_DRIBBLE ? 1u << a : combo[a - kNumButtons];
 	return m;
 }
 
@@ -134,7 +134,8 @@ std::string pad_profile::serialize() const
 	  << "# leftshoulder rightshoulder dpup dpdown dpleft dpright misc1 paddle1-4 touchpad) or an\n"
 	  << "# axis with a direction (+leftx -leftx +lefty -lefty +rightx ... +lefttrigger +righttrigger),\n"
 	  << "# several separated by commas. Shortcuts (shove, turbo_shot, custom1, custom2) hold several\n"
-	  << "# cabinet buttons at once; <name>_buttons lists them, e.g. custom1_buttons=turbo+pass+shoot\n[profile]\nname=" << name << "\ndeadzone=" << deadzone << "\n";
+	  << "# cabinet buttons at once; <name>_buttons lists them, e.g. custom1_buttons=turbo+pass+shoot\n"
+	  << "# dribble presses turbo twice quickly (elbows; in Hangtime a spin on the run)\n[profile]\nname=" << name << "\ndeadzone=" << deadzone << "\n";
 	for (int i = 0; i < kNumActions; i++)
 	{
 		f << kActionNames[i] << "=";

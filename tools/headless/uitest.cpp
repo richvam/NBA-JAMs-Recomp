@@ -258,7 +258,7 @@ int main(int argc, char **argv)
 		// slider by click
 		screen sl = make_gallery();
 		rectf rv = slot_of(sl, g_volume);
-		result sr = sl.handle(ptr(event::click, rv.x + rv.w * 0.55f + 1, rv.y + 5));
+		result sr = sl.handle(ptr(event::click, sl.slider_bar(rv).x + 1, rv.y + 5));
 		CHECK(sr.what == result::changed && sl.find(g_volume)->value == 0.0f, "mouse: clicking the left end of a slider sets its minimum");
 
 		// touch
@@ -277,6 +277,118 @@ int main(int argc, char **argv)
 		bool pressed = false;
 		while (ti.next(e)) pressed = (tt.handle(e).what == result::activated) || pressed;
 		CHECK(tt.tabs[2].panels[0].scroll == 5 && !pressed, "touch: dragging 60 pixels scrolls 5 rows and presses nothing");
+	}
+
+	// ---------------- every box scrolls, every arrow works ----------------
+	{
+		auto lines = [](int n) { panel p; for (int i = 0; i < n; i++) p.items.push_back(label("line " + std::to_string(i))); return p; };
+		auto wheel = [](float x, float y, float rows) { event e; e.ptr = event::scroll; e.x = x; e.y = y; e.amount = rows; return e; };
+		auto mid = [](const rectf &r) { return std::make_pair(r.x + r.w / 2, r.y + r.h / 2); };
+		auto two = [&](panel left, panel right)
+		{
+			screen s;
+			tab t;
+			t.name = "T";
+			left.r = { 0, 0, 0.5f, 1 }; right.r = { 0.52f, 0, 0.48f, 1 };
+			t.panels = { left, right };
+			s.tabs = { t };
+			s.fix_focus();
+			return s;
+		};
+		panel few;
+		few.items = { button(1, "One"), button(2, "Two") };
+
+		// the wheel goes to the box under the pointer, through the real input path
+		screen s = two(few, lines(60));
+		panel &text = s.tabs[0].panels[1];
+		input in;
+		event e;
+		raw_event m; m.kind = raw_event::mouse_move;
+		std::tie(m.x, m.y) = mid(s.panel_rect(1));
+		in.feed(m, 0); in.feed(m, 10);
+		raw_event w; w.kind = raw_event::wheel; w.y = -1;
+		in.feed(w, 20);
+		while (in.next(e)) s.handle(e);
+		CHECK(text.scroll == 3 && s.cur_panel == 0 && s.focused()->id == 1, "wheel: it scrolls the box under the pointer, also a box of text beside the buttons");
+
+		// the marks at the right of a box
+		const bool only_down = !s.more(0, true) && s.more(1, true) && s.more(1, false);
+		auto [dx, dy] = mid(s.scroll_mark(1, true));
+		auto [ux, uy] = mid(s.scroll_mark(1, false));
+		s.handle(ptr(event::click, dx, dy));
+		const bool down = text.scroll == 6;
+		for (int i = 0; i < 40; i++) s.handle(ptr(event::click, dx, dy));
+		const bool bottom = text.scroll == 60 - s.rows_visible(1) && !s.more(1, true);
+		for (int i = 0; i < 40; i++) s.handle(ptr(event::click, ux, uy));
+		CHECK(only_down && down && bottom && text.scroll == 0 && !s.more(1, false), "marks: a click on the arrow of a box scrolls it, to both ends");
+
+		// a box of text is reached and read without a mouse
+		s.handle(ev(act::right));
+		const bool there = s.cur_panel == 1 && s.focus_ok();
+		s.fix_focus();
+		for (int i = 0; i < 5; i++) s.handle(ev(act::down));
+		const bool read = s.cur_panel == 1 && text.scroll == 5;
+		s.handle(ev(act::left));
+		CHECK(there && read && s.cur_panel == 0 && s.focused()->id == 1, "directions: Right goes into a long text, Up and Down read it, Left comes back");
+		screen shorter = two(few, lines(5));
+		shorter.handle(ev(act::right));
+		CHECK(shorter.cur_panel == 0, "directions: a text that is all in sight is not gone into");
+
+		// text before, between and after the things to select
+		panel mixed = lines(20);
+		mixed.items.push_back(button(3, "Middle"));
+		for (auto &i : lines(40).items) mixed.items.push_back(i);
+		mixed.items.push_back(button(4, "Last"));
+		for (auto &i : lines(25).items) mixed.items.push_back(i);
+		screen x = two(mixed, few);
+		panel &mp = x.tabs[0].panels[0];
+		std::set<int> seen;
+		auto look = [&] { for (int i = 0; i < x.rows_visible(0); i++) seen.insert(mp.scroll + i); };
+		for (int i = 0; i < 100; i++) { x.handle(ev(act::up)); x.fix_focus(); look(); }
+		const bool top = mp.scroll == 0;
+		bool stuck = false, jumped = false;
+		for (int i = 0; i < 200; i++) { const int was = mp.scroll; x.handle(ev(act::down)); x.fix_focus(); look(); jumped = jumped || mp.scroll > was + 1; }
+		stuck = mp.scroll != int(mp.items.size()) - x.rows_visible(0);
+		CHECK(top && !stuck && !jumped && seen.size() == mp.items.size() && mp.focus == 61, "directions: every line of a box with text and buttons comes into sight, line by line");
+		mp.scroll = 0;
+		const result hidden = x.handle(ev(act::confirm));
+		const bool shown = mp.focus >= mp.scroll && mp.focus < mp.scroll + x.rows_visible(0);
+		CHECK(hidden.what == result::none && shown && x.handle(ev(act::confirm)).id == 4, "directions: a button out of sight is shown first, then pressed");
+		std::tie(m.x, m.y) = mid(x.panel_rect(0));
+		mp.scroll = 0; mp.focus = 20;
+		for (int i = 0; i < 40; i++) { x.handle(wheel(m.x, m.y, 3)); x.fix_focus(); }
+		CHECK(!x.more(0, true), "wheel: it does not stop at a long text between buttons");
+
+		// pickers and sliders with the mouse, where they are really drawn
+		theme th;
+		canvas cv(screen::kW, screen::kH);
+		panel set;
+		set.items = { picker(5, "Short", { "A", "B", "C" }, 1), picker(6, "Long", { "One", "A value that is far too long for its place", "Three" }, 1), slider(7, "Level", 0.5f, 0, 1, 0.1f) };
+		screen y = two(set, few);
+		y.draw(cv, th, device::mouse, 0);
+		auto row_of = [&](int id) { for (auto &sl : y.slots()) if (y.tabs[0].panels[size_t(sl.panel)].items[size_t(sl.index)].id == id) return sl.r; return rectf{}; };
+		const float right = row_of(5).x + row_of(5).w - 15;
+		y.handle(ptr(event::click, right - float(text_w("< B", face::list)), row_of(5).y + 5));
+		const bool back = y.find(5)->choice == 0;
+		y.handle(ptr(event::click, right, row_of(5).y + 5)); y.handle(ptr(event::click, right, row_of(5).y + 5));
+		const bool on = y.find(5)->choice == 2;
+		y.handle(ptr(event::click, row_of(6).x + row_of(6).w / 2 + 2, row_of(6).y + 5));
+		const bool lb = y.find(6)->choice == 0;
+		CHECK(back && on && lb, "pickers: a click on < goes back and on > goes on, for short and long values");
+		y.handle(ptr(event::click, row_of(7).x + 20, row_of(7).y + 5));
+		const bool name = y.find(7)->value == 0.5f;
+		const rectf bar = y.slider_bar(row_of(7));
+		input di;
+		raw_event d; d.kind = raw_event::mouse_down; d.x = bar.x + bar.w / 2; d.y = bar.y + 5; di.feed(d, 0);
+		d.kind = raw_event::mouse_move; d.x = bar.x + bar.w + 30; di.feed(d, 10); d.x += 1; di.feed(d, 20);
+		d.kind = raw_event::mouse_up; di.feed(d, 30);
+		while (di.next(e)) y.handle(e);
+		const bool drag = y.find(7)->value == 1.0f;
+		d.kind = raw_event::touch_down; d.x = bar.x + bar.w; d.y = bar.y + 5; di.feed(d, 100);
+		d.kind = raw_event::touch_move; d.x = bar.x - 20; di.feed(d, 110);
+		d.kind = raw_event::touch_up; di.feed(d, 120);
+		while (di.next(e)) y.handle(e);
+		CHECK(name && drag && y.find(7)->value == 0.0f, "sliders: the bar follows the mouse and a finger, and a click on the name changes nothing");
 	}
 
 	// ---------------- U1.4: prompts ----------------
@@ -653,7 +765,8 @@ int main(int argc, char **argv)
 				auto key = std::make_tuple(s.cur_tab, s.cur_panel, s.tabs[size_t(s.cur_tab)].panels[size_t(s.cur_panel)].focus);
 				if (seen.count(key)) continue;
 				seen.insert(key);
-				ok = ok && s.focus_ok() && (!s.focused() || s.focused()->focusable());
+				// on an item that can be used, or in a text longer than its box, to read it
+				ok = ok && s.focus_ok() && (!s.focused() || s.focused()->focusable() || s.rows_total(s.cur_panel) > s.rows_visible(s.cur_panel));
 				{ screen b = s; back = back && b.handle(ev(act::back)).what == result::back; }
 				for (act m : moves) { screen n = s; n.handle(ev(m)); todo.push_back(n); }
 			}
@@ -720,7 +833,25 @@ int main(int argc, char **argv)
 		show_settings(se, ss);
 		read_settings(se, back2);
 		CHECK(back2.shape == 3 && back2.full_height == 1, "settings: four shapes and the full court's height go to their widgets and back");
-		CHECK(se.tabs.size() == 5 && se.tabs[0].name == "Video" && se.tabs[1].name == "Sound" && se.tabs[2].name == "Game" && se.tabs[4].name == "Touch", "settings: Video, Sound, Game, Program and Touch tabs");
+		CHECK(se.tabs.size() == 6 && se.tabs[0].name == "Video" && se.tabs[1].name == "Court view" && se.tabs[2].name == "Sound" && se.tabs[3].name == "Game" && se.tabs[5].name == "Touch", "settings: Video, Court view, Sound, Game, Program and Touch tabs");
+		{
+			settings_state cs = ss, cb;
+			cs.courts = { { "NBA Jam", 50 }, { "NBA Jam TE", 0 }, { "NBA Jam SE", 100 }, { "NBA Hangtime", 70 }, { "NBA Maximum Hangtime", 30 } };
+			cb.courts = cs.courts;
+			screen cv5 = make_settings(cs);
+			walk(cv5, "settings with five court views");
+			cv5.handle(ev(act::tab_next));
+			cv5.handle(ev(act::down));
+			const bool on = settings_court(cv5) == 1;
+			cv5.handle(ev(act::right));
+			read_settings(cv5, cb);
+			CHECK(on && cb.courts[1].zoom == 10 && cb.courts[0].zoom == 50 && cb.courts[2].zoom == 100 && cb.courts[3].zoom == 70 && cb.courts[4].zoom == 30, "settings: each game has its own court view");
+			canvas c(screen::kW, screen::kH);
+			theme cth;
+			cv5.draw(c, cth, device::keyboard, 0);
+			draw_court_view(c, cv5, cth, 480, 230, 1020);
+			write_png(out, "settings_court.png", c);
+		}
 		ss.touch_mode = 1; ss.touch_size = 1.3f; ss.touch_opacity = 0.7f;
 		show_settings(se, ss);
 		read_settings(se, back2);
@@ -777,7 +908,8 @@ int main(int argc, char **argv)
 				auto key = std::make_tuple(s.cur_tab, s.cur_panel, s.tabs[size_t(s.cur_tab)].panels[size_t(s.cur_panel)].focus);
 				if (seen.count(key)) continue;
 				seen.insert(key);
-				ok = ok && s.focus_ok() && (!s.focused() || s.focused()->focusable());
+				// on an item that can be used, or in a text longer than its box, to read it
+				ok = ok && s.focus_ok() && (!s.focused() || s.focused()->focusable() || s.rows_total(s.cur_panel) > s.rows_visible(s.cur_panel));
 				{ screen b = s; back = back && b.handle(ev(act::back)).what == result::back; }
 				for (act m : moves) { screen n = s; n.handle(ev(m)); todo.push_back(n); }
 			}
@@ -862,8 +994,8 @@ int main(int argc, char **argv)
 		cs.games = { "All games", "NBA JAM", "NBA Hangtime" };
 		cs.profiles = { "Default", "Fight stick" };
 		cs.pad = "Xbox Wireless Controller";
-		static const char *names[13] = { "Up", "Down", "Left", "Right", "Shoot", "Pass", "Turbo", "Start", "Coin", "Shove", "Turbo shot", "Shortcut 1", "Shortcut 2" };
-		for (int i = 0; i < 13; i++) cs.actions.push_back({ names[i], i == 4 ? "a, y" : "dpup", i == 4 });
+		static const char *names[14] = { "Up", "Down", "Left", "Right", "Shoot", "Pass", "Turbo", "Start", "Coin", "Shove", "Turbo shot", "Shortcut 1", "Shortcut 2", "Dribble move" };
+		for (int i = 0; i < 14; i++) cs.actions.push_back({ names[i], i == 4 ? "a, y" : "dpup", i == 4 });
 		cs.shortcut_sets = { "-", "Shoot", "Pass", "Turbo + Pass" };
 		cs.shortcut[1] = 3;
 		screen ct = make_controls(cs);
@@ -879,8 +1011,12 @@ int main(int argc, char **argv)
 			      "Controls: Plays as shows the controller's player, is greyed without a controller, and the right panel fits");
 		}
 		CHECK(ct.find(ct_act0 + 4)->value_text == "* a, y" && ct.find(ct_act0)->value_text == "dpup" && ct.find(ct_short0 + 1)->choice == 3 && ct.find(ct_profile)->choices.size() == 2 &&
-		      ct.tabs[0].panels[1].title == "Buttons: Xbox Wireless Controller" && ct.rows_visible(1) >= 13,
-		      "Controls: every action shows its binding, a held one is marked, and all thirteen fit without scrolling");
+		      ct.tabs[0].panels[1].title == "Buttons: Xbox Wireless Controller" && ct.rows_visible(1) >= 13 && ct.more(1, true) && ct.tabs[0].panels[1].items[7].label == "Dribble move",
+		      "Controls: every action shows its binding, a held one is marked, the dribble move is under Turbo, and the one row that does not fit has the scroll mark");
+		cs.actions[13].key = "Left Shift"; cs.actions[13].binding = "-";
+		update_controls(ct, cs);
+		CHECK(ct.find(ct_act0 + 13)->value_text == "Left Shift | -", "Controls: an action shows its key and its button");
+		walk(ct, "Controls with a key");
 		cs.capturing = 5; cs.seconds = 4; cs.pad.clear(); cs.game = 2; cs.profiles = { "As all games: Default", "Default", "Fight stick" };
 		update_controls(ct, cs);
 		CHECK(ct.find(ct_act0 + 5)->value_text == "Press it... 4" && ct.tabs[0].panels[1].title == "Buttons (no controller)" && ct.find(ct_game)->choice == 2 &&
@@ -1124,6 +1260,7 @@ int main(int argc, char **argv)
 		static const char *an[13] = { "Up", "Down", "Left", "Right", "Shoot", "Pass", "Turbo", "Start", "Coin", "Shove", "Turbo shot", "Shortcut 1", "Shortcut 2" };
 		static const char *ak[9] = { "Up", "Down", "Left", "Right", "Z", "X", "C", "1", "5" };
 		for (int i = 0; i < 13; i++) as.controls.push_back({ an[i], i < 9 ? ak[i] : "", i == 9 ? "x" : i > 10 ? "-" : "a" });
+		as.controls.push_back({ "Dribble move", "", "y" });
 		as.controls[11].action = "Shortcut 1 = pass";
 		screen ab = make_about(as);
 		walk(ab, "About and help");
@@ -1487,7 +1624,7 @@ int main(int argc, char **argv)
 				write_png(out, "replays_3_bar.png", sheet);
 				// photo mode's bar (W7.2): the same checks, at the narrowest and wider
 				{
-					canvas ph(400, 40 * 5);
+					canvas ph(400, 48 * 5);
 					bool there = true, inside = true;
 					int room = 99, at = 0;
 					for (device d : { device::keyboard, device::xbox, device::playstation, device::nintendo, device::touch })
@@ -1497,17 +1634,17 @@ int main(int argc, char **argv)
 							{
 								canvas c(wide, 270);
 								photo_bar b;
-								b.moment = score ? "1:01:40.33" : "+600 frames"; b.look = "Curved CRT";
+								b.moment = score ? "1:01:40.33" : "+600 frames"; b.look = "Curved CRT"; b.at = 0.4; b.now = 0.8;
 								if (wide == 400) room = std::min(room, photo_bar_gap(d, wide));
 								const std::vector<bar_spot> sp = draw_photo_bar(c, b, d);
-								for (int id = pb_zoom_out; id <= pb_back; id++) there = there && std::count_if(sp.begin(), sp.end(), [&](const bar_spot &s) { return s.id == id; }) == 1;
+								for (int id = pb_zoom_out; id <= pb_line; id++) there = there && std::count_if(sp.begin(), sp.end(), [&](const bar_spot &s) { return s.id == id; }) == 1;
 								for (size_t i = 0; i < sp.size(); i++)
 								{
 									const rectf &r = sp[i].r;
 									inside = inside && r.x >= 0 && r.x + r.w <= float(wide) + 0.5f && r.y >= 270 - kPhotoBarH && r.y + r.h <= 270 && r.w >= 9 && r.h >= 9;
 									for (size_t k = 0; k < i; k++) inside = inside && (sp[k].r.x + sp[k].r.w <= r.x + 0.01f || r.x + r.w <= sp[k].r.x + 0.01f || sp[k].r.y + sp[k].r.h <= r.y + 0.01f || r.y + r.h <= sp[k].r.y + 0.01f);
 								}
-								if (wide == 400 && score) for (int y = 0; y < 36; y++) for (int x = 0; x < 400; x++) ph.px[size_t(at * 40 + y) * 400 + size_t(x)] = 0xff000000 | c.px[size_t(234 + y) * 400 + size_t(x)];
+								if (wide == 400 && score) for (int y = 0; y < 44; y++) for (int x = 0; x < 400; x++) ph.px[size_t(at * 48 + y) * 400 + size_t(x)] = 0xff000000 | c.px[size_t(226 + y) * 400 + size_t(x)];
 							}
 						at++;
 					}

@@ -70,6 +70,7 @@ void update_picker(screen &s, const picker_state &st, int game)
 	// the side panel: room for the large name, then what the game is and whether it can be played
 	panel &info = s.tabs[0].panels[2];
 	const int px = int(s.panel_rect(2).w) - 30;
+	info.turn_to(game);
 	info.items.clear();
 	auto lines = [&](const std::string &text) { for (auto &l : wrap_px(text, px, face::list, 6)) info.items.push_back(label(l)); };
 	for (int i = 0; i < kNameRows; i++) info.items.push_back(label(""));
@@ -138,6 +139,8 @@ void draw_picker_name(canvas &cv, const screen &s, const theme &th, const picker
 }
 
 // ---------------------------------------------------------------- settings (U3.2)
+static void add_text(std::vector<item> &items, const std::string &text, int px, int most = 40);
+
 screen make_settings(const settings_state &st)
 {
 	screen s;
@@ -169,6 +172,24 @@ screen make_settings(const settings_state &st)
 #else
 	video.panels = { v, vk };
 #endif
+
+	tab court;
+	court.name = "Court view";
+	panel cz;
+	cz.title = "How much of the court you see";
+	cz.r = { 0.02f, 0.0f, 0.96f, 0.45f };
+	for (size_t i = 0; i < st.courts.size(); i++) cz.items.push_back(slider(st_zoom0 + int(i), st.courts[i].game, float(st.courts[i].zoom), 0, 100, 10));
+	panel cn;
+	cn.r = { 0.02f, 0.49f, 0.48f, 0.47f };
+	add_text(cn.items, "0 is the closest, 50 fills the window, 100 is the whole court. In the Widescreen shape. In a 4:3 window 50 is the closest."
+#ifndef __ANDROID__
+	         " In a game: [ closer, ] wider."
+#endif
+	         , int((screen::kW - 16) * 0.48f) - 30);
+	panel cd;
+	cd.title = "What you see";
+	cd.r = { 0.52f, 0.49f, 0.46f, 0.47f };
+	court.panels = { cz, cn, cd };
 
 	tab sound;
 	sound.name = "Sound";
@@ -243,9 +264,9 @@ screen make_settings(const settings_state &st)
 	             picker(st_dual_screen, "Game on", { "Larger screen", "This screen", "Other screen", "One screen only" }, st.dual_screen),
 	             label("The other screen gets the panel."), label("A new screen for the game is used"), label("the next time the app starts.") };
 	screens.panels = { ds };
-	s.tabs = { video, sound, game, prog, touch, screens };
+	s.tabs = { video, court, sound, game, prog, touch, screens };
 #else
-	s.tabs = { video, sound, game, prog, touch };
+	s.tabs = { video, court, sound, game, prog, touch };
 #endif
 	s.fix_focus();
 	return s;
@@ -260,6 +281,7 @@ void show_settings(screen &s, const settings_state &st)
 	pick(st_shape, st.shape); pick(st_max_wide, st.max_wide); pick(st_full_height, st.full_height); pick(st_scaling, st.scaling); pick(st_shader, st.shader); pick(st_sides, st.sides); pick(st_country, st.country); pick(st_chat, st.chat); pick(st_quick_pad, st.quick_pad); pick(st_pause, st.pause_buttons); pick(st_frame_rate, st.frame_rate); pick(st_mht_version, st.mht_version); pick(st_names, st.player_names);
 	tog(st_fullscreen, st.fullscreen); tog(st_tv, st.tv_margins); tog(st_frame_log, st.frame_log); tog(st_perf_hud, st.perf_hud); tog(st_mod_messages, st.mod_messages); tog(st_chat_filter, st.chat_filter); tog(st_free_play, st.free_play); tog(st_players, st.four_players); tog(st_clips, st.video_clips); tog(st_news, st.news); tog(st_save_states, st.save_states);
 	sli(st_scanlines, st.scanlines); sli(st_volume, st.volume); sli(st_menu_volume, st.menu_volume);
+	for (size_t i = 0; i < st.courts.size(); i++) sli(st_zoom0 + int(i), float(st.courts[i].zoom));
 	tog(st_menu_music, st.menu_music); tog(st_menu_sounds, st.menu_sounds);
 	pick(st_touch, st.touch_mode); sli(st_touch_size, st.touch_size); sli(st_touch_opacity, st.touch_opacity);
 	pick(st_dual_screen, st.dual_screen);
@@ -274,9 +296,45 @@ void read_settings(const screen &s, settings_state &st)
 	pick(st_shape, st.shape); pick(st_max_wide, st.max_wide); pick(st_full_height, st.full_height); pick(st_scaling, st.scaling); pick(st_shader, st.shader); pick(st_sides, st.sides); pick(st_country, st.country); pick(st_chat, st.chat); pick(st_quick_pad, st.quick_pad); pick(st_pause, st.pause_buttons); pick(st_frame_rate, st.frame_rate); pick(st_mht_version, st.mht_version); pick(st_names, st.player_names);
 	tog(st_fullscreen, st.fullscreen); tog(st_tv, st.tv_margins); tog(st_frame_log, st.frame_log); tog(st_perf_hud, st.perf_hud); tog(st_mod_messages, st.mod_messages); tog(st_chat_filter, st.chat_filter); tog(st_free_play, st.free_play); tog(st_players, st.four_players); tog(st_clips, st.video_clips); tog(st_news, st.news); tog(st_save_states, st.save_states);
 	sli(st_scanlines, st.scanlines); sli(st_volume, st.volume); sli(st_menu_volume, st.menu_volume);
+	for (size_t i = 0; i < st.courts.size(); i++) if (const item *z = m.find(st_zoom0 + int(i))) st.courts[i].zoom = int(std::lround(z->value));
 	tog(st_menu_music, st.menu_music); tog(st_menu_sounds, st.menu_sounds);
 	pick(st_touch, st.touch_mode); sli(st_touch_size, st.touch_size); sli(st_touch_opacity, st.touch_opacity);
 	pick(st_dual_screen, st.dual_screen);
+}
+
+int settings_court(const screen &s)
+{
+	const item *f = s.focused();
+	const int game = f ? f->id - st_zoom0 : -1;
+	return s.cur_tab == 1 && game >= 0 && game < int(s.tabs[1].panels[0].items.size()) ? game : -1;
+}
+
+void draw_court_view(canvas &cv, const screen &s, const theme &th, int columns, int lines, int full)
+{
+	const rectf r = s.panel_rect(2);
+	const int w = int(r.w) - 16, h = w * 254 * 6 / (full * 5);          // the game's pixels are taller than wide (4:3 from 400 x 254)
+	const int x = int(r.x) + 8, y = int(r.y) + 14 + std::max(0, (int(r.h) - 14 - h) / 2);
+	const int floor = y + h * 45 / 100, bottom = y + h, mid = x + w / 2;
+	auto px = [&](int a, int b, uint32_t c) { if (a >= x && a < x + w && b >= y && b < bottom) cv.fill(a, b, 1, 1, c); };
+	// the stands, and the floor with its lines, wider towards the front as the games draw it
+	cv.fill(x, y, w, floor - y, 0xff30304a);
+	cv.fill(x, floor, w, bottom - floor, 0xffb8783c);
+	const uint32_t paint = 0xfff0e0c0;
+	for (int b = floor + 2; b < bottom - 2; b++)
+	{
+		const int half = w * 42 / 100 + (b - floor) * w * 5 / 100 / std::max(1, bottom - floor);
+		px(mid - half, b, paint); px(mid + half, b, paint); px(mid, b, paint);
+		if (b == floor + 2 || b == bottom - 3) for (int a = mid - half; a <= mid + half; a++) px(a, b, paint);
+	}
+	for (int a = 0; a < 360; a += 4) px(mid + int(std::lround(std::cos(a * 0.0174533) * w * 0.05)), (floor + bottom) / 2 + int(std::lround(std::sin(a * 0.0174533) * h * 0.13)), paint);
+	for (int side : { -1, 1 }) { const int a = mid + side * w * 40 / 100; cv.fill(a, floor - h / 4, 2, h / 4 + 3, 0xffe8e8f0); cv.fill(a - (side > 0 ? 5 : -2), floor - h / 5, 5, 2, 0xffff7030); }
+	// what is outside the view is dark
+	const int vw = std::min(w, int(std::lround(double(w) * columns / full))), vh = int(std::lround(double(h) * lines / 254)), vx = mid - vw / 2, vy = bottom - vh;
+	cv.blend(x, y, w, vy - y, 0xff000000, 170);
+	cv.blend(x, vy, vx - x, vh, 0xff000000, 170);
+	cv.blend(vx + vw, vy, x + w - vx - vw, vh, 0xff000000, 170);
+	const uint32_t edge = th.title_top | 0xff000000u;
+	cv.fill(vx, vy, vw, 1, edge); cv.fill(vx, bottom - 1, vw, 1, edge); cv.fill(vx, vy, 1, vh, edge); cv.fill(vx + vw - 1, vy, 1, vh, edge);
 }
 
 const std::vector<std::string> &quick_pad_names()
@@ -344,6 +402,7 @@ void update_mods(screen &s, const mods_state &st, int mod)
 	{
 		const mod_view &m = st.mods[size_t(std::clamp(mod, 0, int(st.mods.size()) - 1))];
 		page.title = m.name;
+		page.turn_to(std::clamp(mod, 0, int(st.mods.size()) - 1));
 		if (!m.error.empty())
 		{
 			items.push_back(header("THIS SCRIPT HAS AN ERROR"));
@@ -415,7 +474,12 @@ screen make_controls(const controls_state &st)
 	              picker(ct_profile, "Profile", st.profiles, st.profile) };
 	panel acts;
 	acts.r = { 0.0f, 0.25f, 0.52f, 0.75f };
-	for (size_t i = 0; i < st.actions.size(); i++) acts.items.push_back(button(ct_act0 + int(i), st.actions[i].name));
+	for (size_t i = 0; i < st.actions.size(); i++)
+	{
+		// the last one, the dribble move, right under the turbo it is made of
+		const item b = button(ct_act0 + int(i), st.actions[i].name);
+		if (i == 13) acts.items.insert(acts.items.begin() + 7, b); else acts.items.push_back(b);
+	}
 	panel prof;
 	prof.title = "This controller";
 	prof.r = { 0.54f, 0.25f, 0.46f, 0.75f };
@@ -454,7 +518,7 @@ void update_controls(screen &s, const controls_state &st)
 		if (item *i = s.find(ct_act0 + int(a)))
 		{
 			if (st.capturing == int(a)) i->value_text = "Press it... " + std::to_string(st.seconds);
-			else i->value_text = (st.actions[a].held ? "* " : "") + st.actions[a].binding;
+			else i->value_text = (st.actions[a].held ? "* " : "") + (st.actions[a].key.empty() ? "" : st.actions[a].key + " | ") + st.actions[a].binding;
 		}
 	if (item *i = s.find(ct_new)) i->label = st.naming ? "Name: " + st.name + "_" : "New profile (a copy)";
 	if (item *i = s.find(ct_export_setup)) i->label = st.game > 0 ? "Export this game's setup" : "Export all-games setup";
@@ -462,7 +526,7 @@ void update_controls(screen &s, const controls_state &st)
 
 // ---------------------------------------------------------------- shared by the screens below
 // text wrapped to a panel's width, one label a line
-static void add_text(std::vector<item> &items, const std::string &text, int px, int most = 40)
+static void add_text(std::vector<item> &items, const std::string &text, int px, int most)
 {
 	for (auto &l : wrap_px(text, px, face::list, most)) items.push_back(label(l));
 }
@@ -735,13 +799,13 @@ screen make_about(const about_state &st)
 	tab ctl;
 	ctl.name = "Controls";
 	panel who;
-	who.r = { 0.0f, 0.0f, 1.0f, 0.19f };
+	who.r = { 0.0f, 0.0f, 1.0f, 0.135f };
 	who.items = { picker(ab_player, "Player", { "Player 1", "Player 2", "Player 3", "Player 4" }, st.player), label("") };
 	panel keys;
 	keys.title = "Keyboard";
-	keys.r = { 0.0f, 0.21f, 0.4f, 0.79f };
+	keys.r = { 0.0f, 0.153f, 0.4f, 0.847f };
 	panel pad;
-	pad.r = { 0.42f, 0.21f, 0.58f, 0.79f };
+	pad.r = { 0.42f, 0.153f, 0.58f, 0.847f };
 	ctl.panels = { who, keys, pad };
 
 	tab prog;
@@ -756,9 +820,9 @@ screen make_about(const about_state &st)
 	static const char *const kFull = "F11 or Alt+Enter", *const kShot = "F12 or Print Screen";
 #endif
 	static const char *const kKeys[][2] = {
-		{ "Pause menu, in a game", "Esc" }, { "Pause without the menu", "P" }, { "Help over the game", "F1" }, { "TEST switch (service menu)", "F2" },
-		{ "Reset the game", "F3" }, { "Service credit", "9" }, { "Picture look", "F4" }, { "Scaling", "F5" },
-		{ "Scanline strength", "F6" }, { "Picture shape", "F7" }, { "Sides of a 4:3 picture", "F8" },
+		{ "Pause menu, in a game", "Esc" }, { "Pause without the menu", "P" }, { "Court view: closer, wider", "[ and ]" }, { "Help over the game", "F1" }, { "TEST switch (service menu)", "F2" },
+		{ "Reset the game", "F3" }, { "Service credit", "9" }, { "Picture look", "F4" }, { "Scaling, scanline strength", "F5, F6" },
+		{ "Picture shape", "F7" }, { "Sides of a 4:3 picture", "F8" },
 		{ "Fullscreen", kFull }, { "Screenshot", kShot }, { "Volume", "- and +" }, { "Online game, chat in it", "N in the menu, T or /" },
 	};
 #ifdef __ANDROID__
@@ -817,7 +881,7 @@ void update_about(screen &s, const about_state &st)
 	}
 	const int px = int((screen::kW - 16) * 0.4f) - 30;       // the width of the keyboard's list
 	keys.items.push_back(label(""));
-	add_text(keys.items, "The keys are in the settings file, nbajam_recomp.ini.", px, 3);
+	add_text(keys.items, "Changed in Controls, like the buttons.", px, 3);
 	// which profile that is, under the player
 	panel &who = s.tabs[1].panels[0];
 	if (who.items.size() > 1) who.items[1] = row("Profile, set in Controls", st.profile);
@@ -903,6 +967,7 @@ void update_replays(screen &s, const replays_state &st, int sel)
 	if (st.rows.empty()) { s.fix_focus(); return; }
 	const replays_state::row &r = st.rows[size_t(std::clamp(sel, 0, int(st.rows.size()) - 1))];
 	const int px = int(s.panel_rect(2).w) - 30;
+	page.turn_to(sel);
 	page.title = r.imported ? "Imported replay" : "Your game";
 	page.items = { button(rp_watch, "Watch"), button(rp_export, "Export"), button(rp_delete, "Delete"), header("") };
 	page.items[0].disabled = !r.why.empty();
@@ -1373,7 +1438,16 @@ std::vector<bar_spot> draw_photo_bar(canvas &cv, const photo_bar &b, device d)
 			draw_text(cv, px + arrows.width() + 3, top + 4, "Move", face::note, white);
 		}
 	}
-	draw_controls(cv, photo_controls(d), float(top + 14), spots);
+	if (b.at >= 0)
+	{
+		const int w = cv.w - 2 * x, ly = top + 16, now = int(std::clamp(b.now, 0.0, 1.0) * w), at = int(std::clamp(b.at, 0.0, 1.0) * w);
+		cv.fill(x, ly, w, 3, 0xff585868);
+		cv.fill(x, ly, at, 3, 0xffffa020);
+		cv.fill(x + std::min(now, w - 2), ly - 1, 2, 5, 0xffffe080);       // where the game was paused
+		cv.fill(x + std::clamp(at - 1, 0, w - 3), ly - 2, 3, 7, 0xffffffff);
+		spots.push_back({ { float(x), float(ly - 2), float(w), 9 }, pb_line });
+	}
+	draw_controls(cv, photo_controls(d), float(top + 23), spots);
 	return spots;
 }
 
@@ -1598,6 +1672,7 @@ screen make_pause(const pause_state &st)
 	               header("SETTINGS"), button(ps_video, "Video and sound"), button(ps_controls, "Controls"), button(ps_help, "Help: the controls"),
 	               header(""), button(ps_quit, st.online ? "Leave the lobby" : "Quit to the game list") };
 	if (!st.online) game.items.insert(game.items.begin() + 3, button(ps_photo, "Photo mode"));
+	if (st.zoom >= 0) game.items.insert(game.items.begin() + 2, slider(ps_zoom, "Court view", float(st.zoom), 0, 100, 10));
 	if (st.online) game.items.insert(game.items.begin() + 3, picker(ps_names, "Player names", names_choices(), st.names));
 	if (st.online && st.chat) game.items.insert(game.items.begin() + 1, button(ps_say, "Say something", "T"));
 	if (st.online && st.can_kick) game.items.insert(game.items.end() - 1, button(ps_lobby, "Back to the lobby"));
@@ -1651,6 +1726,7 @@ void update_pause(screen &s, const pause_state &st)
 	if (item *i = s.find(ps_service)) i->value_text = st.service ? "+" + std::to_string(st.service) : "";
 	if (item *i = s.find(ps_test)) i->on = st.test;
 	if (item *i = s.find(ps_volume)) i->value = st.volume;
+	if (item *i = s.find(ps_zoom)) i->value = float(st.zoom);
 	if (item *i = s.find(ps_names)) i->choice = st.names;
 	const bool states = st.states && !st.online && s.find(ps_slot);
 	if (states)

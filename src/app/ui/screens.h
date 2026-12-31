@@ -62,6 +62,9 @@ struct settings_state
 	int shape = 0;                       // 0 original 4:3, 1 widescreen, 2 full court, 3 stretch
 	int max_wide = 0;                    // the widest Widescreen view: 0 widest, 1 16:9, 2 21:9 (W5.2)
 	int full_height = 0;                 // Full court: 0 its true shape, 1 stretched to the window's height
+	// how much of the court each game shows: 0 the closest, 50 as wide as the window, 100 all of it
+	struct court { std::string game; int zoom = 50; };
+	std::vector<court> courts;
 	int scaling = 1;                     // 0 integer, 1 fit, 2 smooth
 	int shader = 3;
 	std::vector<std::string> shaders;
@@ -93,7 +96,7 @@ struct settings_state
 	std::string dual_status;             // what the activity found, e.g. "Second screen: 1240 x 1080, in use"
 };
 
-enum settings_id { st_shape = 1, st_scaling, st_shader, st_scanlines, st_sides, st_fullscreen, st_volume, st_free_play, st_players, st_country, st_clips, st_news, st_pause, st_menu_music, st_menu_sounds, st_menu_volume, st_tv, st_save_states, st_quick_pad, st_max_wide, st_touch, st_touch_size, st_touch_opacity, st_touch_arrange, st_touch_reset, st_frame_log, st_perf_hud, st_dual_screen, st_frame_rate, st_mht_version, st_mod_messages, st_names, st_full_height, st_chat, st_chat_filter };
+enum settings_id { st_shape = 1, st_scaling, st_shader, st_scanlines, st_sides, st_fullscreen, st_volume, st_free_play, st_players, st_country, st_clips, st_news, st_pause, st_menu_music, st_menu_sounds, st_menu_volume, st_tv, st_save_states, st_quick_pad, st_max_wide, st_touch, st_touch_size, st_touch_opacity, st_touch_arrange, st_touch_reset, st_frame_log, st_perf_hud, st_dual_screen, st_frame_rate, st_mht_version, st_mod_messages, st_names, st_full_height, st_chat, st_chat_filter, st_zoom0 = 80 };
 
 // The controller buttons held for half a second to open the pause menu (U5.1). There is no
 // "none": Esc and the Guide button always open it as well, so it can never be unbound.
@@ -102,6 +105,10 @@ const std::vector<std::string> &quick_pad_names();
 
 screen make_settings(const settings_state &st);
 void show_settings(screen &s, const settings_state &st);        // the widgets take the state's values (a key changed one)
+// On the Court view tab: a drawing of the court with what the highlighted game shows of it; columns,
+// lines and full as court_view_for gives them
+int settings_court(const screen &s);                             // the game it is about, -1 on another tab
+void draw_court_view(canvas &cv, const screen &s, const theme &th, int columns, int lines, int full);
 void read_settings(const screen &s, settings_state &st);        // the state takes the widgets' values
 
 // ---------------------------------------------------------------- Lua mods (U3.4)
@@ -141,7 +148,7 @@ struct controls_state
 	std::string pad;                     // the player's controller, empty: none connected
 	bool has_pad = false;
 	int plays_as = 0;                    // the cabinet player that controller plays as (0-3)
-	struct action { std::string name, binding; bool held = false; };
+	struct action { std::string name, binding; bool held = false; std::string key; };   // key: on the keyboard
 	std::vector<action> actions;
 	int capturing = -1, seconds = 0;     // the action waiting for a press, and how long it still waits
 	std::vector<std::string> shortcut_sets;
@@ -355,9 +362,10 @@ struct photo_bar
 {
 	std::string moment;                  // "This moment", "+12 frames", or a replay's time
 	std::string look;                    // the look's name
+	double at = -1, now = 1;             // the timeline, 0 to 1: this picture, and where the game was paused; below 0: none
 };
-enum photo_bar_id { pb_none, pb_zoom_out, pb_zoom_in, pb_step_back, pb_step_forward, pb_score, pb_look, pb_save, pb_reset, pb_hide, pb_back };
-constexpr int kPhotoBarH = 30;
+enum photo_bar_id { pb_none, pb_zoom_out, pb_zoom_in, pb_step_back, pb_step_forward, pb_score, pb_look, pb_save, pb_reset, pb_hide, pb_back, pb_line };
+constexpr int kPhotoBarH = 38;
 std::vector<bar_spot> draw_photo_bar(canvas &cv, const photo_bar &b, device d);
 int photo_bar_gap(device d, int width);                    // pixels between two controls
 
@@ -384,6 +392,7 @@ struct pause_state
 	struct person { int place = 0; std::string name, status; bool me = false; };
 	std::vector<person> people;
 	bool can_kick = false, watching = false;
+	int zoom = -1;                       // how much of the court is seen, 0 to 100; -1: this game cannot
 	int names = 2;                       // a names_at
 	bool chat = true;                    // online chat is on (N6)
 	int open_seats = 0;                  // a bit each
@@ -395,7 +404,7 @@ struct pause_state
 };
 
 enum pause_id { ps_resume = 1, ps_volume, ps_shot, ps_video, ps_controls, ps_mods, ps_help, ps_quit, ps_coin0 = 20, ps_service = 30, ps_test, ps_reset,
-                ps_slot = 40, ps_state_save, ps_state_load, ps_lobby = 50, ps_leave, ps_names, ps_photo, ps_say, ps_seat0 = 60, ps_person0 = 70 };
+                ps_slot = 40, ps_state_save, ps_state_load, ps_lobby = 50, ps_leave, ps_names, ps_photo, ps_say, ps_zoom, ps_seat0 = 60, ps_person0 = 70 };
 
 screen make_pause(const pause_state &st);
 void update_pause(screen &s, const pause_state &st);

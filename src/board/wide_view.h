@@ -20,6 +20,8 @@
 // the frame is done.
 #pragma once
 #include "machine.h"
+#include <algorithm>
+#include <array>
 #include <vector>
 
 // What differs between the games that have the wide view (from their sources):
@@ -41,6 +43,7 @@ struct wide_symbols
 	u32 display = 0, objlst = 0, worldtlx = 0, worldtly = 0, gndx = 0, gndpos_t = 0, dtype = 0, dpage = 0;
 	u32 pcnt = 0;   // optional: the frame counter whose low bit shifts shadows by a pixel
 	u32 scrntl = 0, scrnlr = 0;   // optional: the game's screen box (Y:X); its rows bound flat objects
+	u32 ballobj = 0;   // optional: the ball's object (ballobj_p): a closer view goes up with it
 	bool complete() const { return display && objlst && worldtlx && worldtly && gndx && gndpos_t && dtype && dpage; }
 };
 
@@ -66,10 +69,16 @@ public:
 	// bars and messages, and the numbers and CPU signs over the players
 	void set_clean(bool on) { m_clean = on; }
 
+	// a closer view: this many rows less. It shows the floor down to the bottom row, and goes up
+	// with a ball in the air; the on-screen text stays at the edges of what is seen
+	void set_crop(int rows) { m_crop = m_top = m_done_top = std::clamp(rows, 0, HEIGHT / 2); }
+	int lines() const { return HEIGHT - m_crop; }
+	int top() const { return m_done_top; }         // the first row of the game's picture that is seen
+
 	int columns() const { return m_cols; }
 	// the last finished frame: 16-bit pixels (palette and colour, as the board's video RAM),
-	// columns() wide and HEIGHT high, `pitch()` pixels a row.
-	const u16 *picture() const { return m_tiles == 1 ? &m_done[size_t(m_done_page) * PITCH + m_left] : m_joined.data(); }
+	// columns() wide and lines() high (HEIGHT without a crop), `pitch()` pixels a row.
+	const u16 *picture() const { return (m_tiles == 1 ? &m_done[size_t(m_done_page) * PITCH + m_left] : m_joined.data()) + size_t(m_done_top) * pitch(); }
 	int pitch() const { return m_tiles == 1 ? PITCH : m_cols; }
 	bool full_court() const { return m_full; }
 	bool is_wide() const { return m_done_wide; }
@@ -78,6 +87,8 @@ public:
 	// would flash the shape. Back to 4:3 at once when play stops.
 	static constexpr int STEADY = 30;
 	bool show_wide() const { return m_done_wide && m_steady >= STEADY; }
+	// in place of another view of the same game: shown as soon as it has a picture
+	void go_on() { m_steady = STEADY; }
 	// the wide camera of the last frame, from mid-court, and the game's own
 	int render_centre() const { return m_done_rc; }
 	int game_centre() const { return m_done_gc; }
@@ -101,6 +112,10 @@ private:
 	{
 		u16 ctrl, pal, cons;
 		int shift;
+		int drop = 0;          // rows down (on-screen text in a closer view)
+		bool text = false;     // fixed to the screen
+		bool back = false;     // the large ball behind a name: over the crowd, under the players
+		bool solid = false;    // a player, the ball, a hoop
 		bool own = false;
 		u16 regs[18] = {};
 		u32 sag = 0;
@@ -125,6 +140,8 @@ private:
 	void draw_skipped(size_t upto);  // 3D objects the game left out, up to list index `upto`
 	static constexpr int HUD_TOP = 48;   // screen rows above this hold the players' names and turbo bars
 	int hud_shift(int centre, int bottom) const;   // on-screen text at screen x `centre`, lowest row `bottom` (W3.4)
+	int hud_drop(int top, int bottom) const;
+	void follow_ball();
 	int gndpos(s32 gndx, int line) const;
 
 	arcade_machine &m;
@@ -135,6 +152,11 @@ private:
 	int m_cols, m_left;            // the view is columns m_left .. m_left + m_cols - 1
 	bool m_full = false;           // the whole court: the camera stands still
 	bool m_clean = false;          // no score, names or messages
+	int m_crop = 0;                // rows left out
+	int m_top = 0, m_done_top = 0; // of them above the view
+	std::vector<std::array<u16, 18>> m_back, m_late;   // a closer view: on-screen text goes over everything, as the crowd is now where it stands
+	void blit_text(u16 *regs, bool back = false);
+	void blit_kept(std::vector<std::array<u16, 18>> &list) { for (auto &t : list) blit(t.data()); list.clear(); }
 	int m_tiles = 1;               // 2: the halves are drawn apart, each into its own picture
 	int m_tile_w = 0, m_tile_left = 0;   // a half's width, and its first column in its picture
 	std::vector<u16> m_work, m_done;     // one picture (PITCH x ROWS) per tile

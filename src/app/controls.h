@@ -5,14 +5,15 @@
 // can be exported to controller_profiles/export/ or imported from
 // controller_profiles/import/ (or by dropping a file onto the window).
 #pragma once
+#include "double_tap.h"
 #include <SDL.h>
 #include <string>
 #include <vector>
 
 // 9 cabinet buttons, then shortcuts: one pad input that holds several cabinet
 // buttons at once (e.g. shove = turbo + pass, the same for every game)
-enum { kNumButtons = 9, kNumCombos = 4, kNumActions = kNumButtons + kNumCombos };
-enum { A_UP, A_DOWN, A_LEFT, A_RIGHT, A_SHOOT, A_PASS, A_TURBO, A_START, A_COIN, A_SHOVE, A_TURBO_SHOT, A_CUSTOM1, A_CUSTOM2 };
+enum { kNumButtons = 9, kNumCombos = 4, kNumActions = kNumButtons + kNumCombos + 1 };
+enum { A_UP, A_DOWN, A_LEFT, A_RIGHT, A_SHOOT, A_PASS, A_TURBO, A_START, A_COIN, A_SHOVE, A_TURBO_SHOT, A_CUSTOM1, A_CUSTOM2, A_DRIBBLE };
 extern const char *const kActionNames[kNumActions];
 std::string combo_mask_text(unsigned mask);                  // "turbo+pass"
 
@@ -37,7 +38,7 @@ struct pad_profile
 
 	static pad_profile defaults();                           // the original fixed layout
 	bool pressed(SDL_GameController *c, int action) const;
-	unsigned buttons(SDL_GameController *c) const;            // cabinet buttons held (bit = action), shortcuts expanded
+	unsigned buttons(SDL_GameController *c) const;            // cabinet buttons held (bit = action), shortcuts expanded; the dribble move has its own bit
 	std::string action_text(int action) const;               // "a, y" or "-" when unbound
 	void add(int action, const pad_input &in);               // adds (a second press of the same input removes it)
 	std::string serialize() const;

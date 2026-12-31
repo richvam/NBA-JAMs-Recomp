@@ -73,7 +73,8 @@ Insert a coin and press Start: `5` then `1` on the keyboard, Back then Start on 
 | Controller | stick or d-pad | A | B | X | Start | Back |
 | Keyboard | arrow keys | Z | X | C | 1 | 5 |
 
-Useful keys: F4 look, F5 scaling, F7 shape (Original 4:3, Widescreen, Full court, Stretch), F8 sides,
+Useful keys: F4 look, F5 scaling, F7 shape (Original 4:3, Widescreen, Full court, Stretch), [ and ] court view
+closer or wider, F8 sides,
 F11 fullscreen, F12 screenshot. Players 2 to 4, rebinding and every shortcut are in
 [Controls](docs/GUIDE.md#controls).
 

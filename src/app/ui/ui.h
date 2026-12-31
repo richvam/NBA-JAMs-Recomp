@@ -58,9 +58,10 @@ struct raw_event
 struct event
 {
 	act a = act::none;
-	enum ptr_t { p_none, hover, click, scroll } ptr = p_none;
+	enum ptr_t { p_none, hover, click, scroll, drag } ptr = p_none;
 	float x = 0, y = 0;              // hover / click / scroll position in canvas units
 	float amount = 0;                // scroll: rows, positive = further down the list
+	float from_x = 0, from_y = 0;    // drag: where the button or finger went down
 };
 
 // Turns raw events into menu events, with hold-to-repeat that speeds up in long lists.
@@ -88,7 +89,8 @@ private:
 	act m_held = act::none;
 	unsigned m_next = 0, m_interval = 0;
 	int m_stick_x = 0, m_stick_y = 0;        // -1, 0, 1 after the dead zone
-	bool m_mouse_down = false, m_touch = false, m_dragged = false;
+	bool m_mouse_down = false, m_touch = false, m_dragged = false, m_slid = false;
+	float m_at_x = 0, m_at_y = 0;            // the mouse pointer: the wheel scrolls what is under it
 	float m_down_x = 0, m_down_y = 0, m_last_y = 0;
 	unsigned m_last_move = 0;                // the last mouse motion while another device was in use
 };
@@ -137,6 +139,9 @@ struct panel
 	std::vector<item> items;
 	int cols = 1;               // more than 1: a button grid
 	int focus = 0, scroll = 0;  // focus: index into items; scroll: first visible row
+	bool away = false;          // scrolled by hand: the focused item may be out of sight until it is used
+	int about = -1;             // what the items are about (a game, a script): another one starts at the top
+	void turn_to(int what) { if (about != what) { about = what; focus = scroll = 0; away = false; } }
 };
 
 struct tab { std::string name; std::vector<panel> panels; };
@@ -194,6 +199,10 @@ public:
 	rectf panel_rect(int p) const;
 	rectf tab_rect(int t) const;
 	int rows_visible(int p) const;
+	int rows_total(int p) const;
+	bool more(int p, bool down) const;  // there is more above or below: its mark is shown
+	rectf scroll_mark(int p, bool down) const;   // where that mark can be pressed
+	rectf slider_bar(const rectf &row) const;    // the bar of a slider in this row
 
 	// kW: the menu picture's width. 400 is 4:3; on a wider window the program sets it to the
 	// window's shape (up to 712, 21:9) and the panels spread out, the rows staying 300 high.
@@ -209,7 +218,13 @@ private:
 	bool move_in_panel(int step);       // by `step` items; false if nothing usable in that direction
 	bool move_to_panel(int dx, int dy);
 	void keep_visible(panel &p) const;
-	bool scroll_text(int by);           // a panel with nothing to select: the directions scroll it
+	bool usable(int p) const;           // it has something to select
+	bool reads(int p) const;            // nothing to select, and longer than its box: focus can go there to scroll it
+	bool scroll_by(int p, int rows);
+	bool in_view(const panel &p) const; // the focused item can be seen
+	bool step_row(int dir);             // one item, or one line where there is only text
+	bool show_focus();                  // brings a focused item that is out of sight back; true: it was
+	bool set_slider(item &it, const rectf &row, float x, result &r) const;
 	result change(item &it, int dir);
 	result press(item &it);
 	void set_tab(int t);
@@ -217,6 +232,11 @@ private:
 	int m_dialog_id = 0;
 	bool m_dialog_yes = false;
 	unsigned m_toast_until = 0;
+	bool m_reading = false;             // focus went to a panel of text
+	// where each picker's value was drawn, for the mouse: panel, item, left and right end
+	struct drawn { int panel, index; float x0, x1; };
+	mutable std::vector<drawn> m_drawn;
+	mutable int m_drawn_tab = -1;
 };
 
 } // namespace ui
