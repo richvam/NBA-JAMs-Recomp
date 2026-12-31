@@ -181,11 +181,11 @@ screen make_settings(const settings_state &st)
 	for (size_t i = 0; i < st.courts.size(); i++) cz.items.push_back(slider(st_zoom0 + int(i), st.courts[i].game, float(st.courts[i].zoom), 0, 100, 10));
 	panel cn;
 	cn.r = { 0.02f, 0.49f, 0.48f, 0.47f };
-	add_text(cn.items, "0 is the closest, 50 fills the window, 100 is the whole court. It uses the Widescreen shape. In a 4:3 window nothing is closer than 50."
+	add_text(cn.items, "0 is the closest, 50 fills the window, 100 is the whole court. In the Widescreen shape. In a 4:3 window 50 is the closest."
 #ifndef __ANDROID__
 	         " In a game: [ closer, ] wider."
 #endif
-	         , int((screen::kW - 16) * 0.48f) - 16);
+	         , int((screen::kW - 16) * 0.48f) - 30);
 	panel cd;
 	cd.title = "What you see";
 	cd.r = { 0.52f, 0.49f, 0.46f, 0.47f };

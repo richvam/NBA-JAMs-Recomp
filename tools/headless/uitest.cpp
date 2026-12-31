@@ -765,7 +765,8 @@ int main(int argc, char **argv)
 				auto key = std::make_tuple(s.cur_tab, s.cur_panel, s.tabs[size_t(s.cur_tab)].panels[size_t(s.cur_panel)].focus);
 				if (seen.count(key)) continue;
 				seen.insert(key);
-				ok = ok && s.focus_ok() && (!s.focused() || s.focused()->focusable());
+				// on an item that can be used, or in a text longer than its box, to read it
+				ok = ok && s.focus_ok() && (!s.focused() || s.focused()->focusable() || s.rows_total(s.cur_panel) > s.rows_visible(s.cur_panel));
 				{ screen b = s; back = back && b.handle(ev(act::back)).what == result::back; }
 				for (act m : moves) { screen n = s; n.handle(ev(m)); todo.push_back(n); }
 			}
@@ -907,7 +908,8 @@ int main(int argc, char **argv)
 				auto key = std::make_tuple(s.cur_tab, s.cur_panel, s.tabs[size_t(s.cur_tab)].panels[size_t(s.cur_panel)].focus);
 				if (seen.count(key)) continue;
 				seen.insert(key);
-				ok = ok && s.focus_ok() && (!s.focused() || s.focused()->focusable());
+				// on an item that can be used, or in a text longer than its box, to read it
+				ok = ok && s.focus_ok() && (!s.focused() || s.focused()->focusable() || s.rows_total(s.cur_panel) > s.rows_visible(s.cur_panel));
 				{ screen b = s; back = back && b.handle(ev(act::back)).what == result::back; }
 				for (act m : moves) { screen n = s; n.handle(ev(m)); todo.push_back(n); }
 			}
