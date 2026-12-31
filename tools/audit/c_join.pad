@@ -53,7 +53,7 @@ shot
 tap guide
 wait 500
 expect pause
-tap down 5
+tap down 6
 tap a
 wait 300
 tap left

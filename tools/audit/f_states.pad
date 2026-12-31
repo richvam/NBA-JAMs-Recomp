@@ -35,7 +35,7 @@ wait 2000
 tap guide
 wait 500
 expect pause
-tap down 7
+tap down 8
 tap a
 wait 1500
 expect menu
