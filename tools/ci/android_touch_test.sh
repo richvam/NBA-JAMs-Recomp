@@ -13,7 +13,7 @@ adb logcat -c
 # Settings (2nd row of the menu), then the Touch tab (E moves a tab on), then down to
 # "Arrange the controls" (the labels are skipped) and Enter
 adb shell input tap $(( W * 60 / 1000 )) $(( H * 625 / 1000 )); sleep 2
-key E E E E; sleep 1
+key E E E E E; sleep 1
 adb exec-out screencap -p > android-shots/settings-touch.png
 key DPAD_DOWN DPAD_DOWN DPAD_DOWN ENTER; sleep 2
 adb exec-out screencap -p > android-shots/arrange-1.png
