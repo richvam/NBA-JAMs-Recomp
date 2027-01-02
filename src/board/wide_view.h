@@ -89,6 +89,8 @@ public:
 	bool show_wide() const { return m_done_wide && m_steady >= STEADY; }
 	// in place of another view of the same game: shown as soon as it has a picture
 	void go_on() { m_steady = STEADY; }
+	// the machine was put back to an earlier moment: the picture being drawn is not finished
+	void drop_unfinished() { m_started = false; }
 	// the wide camera of the last frame, from mid-court, and the game's own
 	int render_centre() const { return m_done_rc; }
 	int game_centre() const { return m_done_gc; }

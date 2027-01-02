@@ -690,6 +690,7 @@ private:
 	int m_pic_age = 2, m_pic_pan = 0, m_pic_crop = 0, m_pic_top = 0; // the newest: for draw_mod_overlay
 	bool m_pic_pair = false;           // both pictures are there and the same size
 	void keep_picture(bool ran);
+	void draw_still_wide();                      // a new wide view's first picture while the game stands still
 	int m_vsync = -1;                  // as last set: -1 not yet, 0 off, 1 on
 	void set_vsync(bool on);
 	double display_hz() const;
@@ -800,6 +801,7 @@ private:
 	void set_court(const std::string &game, int zoom);
 	court_view court_now(const std::string &game, int zoom) const;
 	int m_wide_wait = 0;                         // frames until a changed wide view has its first picture
+	bool m_wide_asked = false;                   // draw_still_wide was tried for this view
 	// overlays / borders (overlay.h)
 	std::vector<overlay_entry> m_overlays;
 	bool use_overlay(const std::string &name);   // loads it into the presenter; false if it is not there or unreadable
@@ -2439,6 +2441,7 @@ void app::update_wide()
 	m_wide->set_crop(wide_view::HEIGHT - view.lines);
 	m_wide->set_clock([this] { return m_mods.frame_count(); });
 	m_wide_wait = shown ? 8 : 0;
+	m_wide_asked = false;
 	if (shown) m_wide->go_on();
 }
 
@@ -4457,10 +4460,33 @@ bool app::step_game(bool menu_open)
 	return ran;
 }
 
+// A wide view draws along with the game, so one made while the game stands still (a paused game
+// or replay, the shape or court view changed) would have no picture until it goes on. The game
+// runs the frame or two that takes, and is then put back exactly as it was.
+void app::draw_still_wide()
+{
+	if (!m_wide || m_wide->frames() > 0 || m_wide_asked || m_net_game || m_play.seeking()) return;
+	m_wide_asked = true;
+	std::vector<u8> now;
+	if (!m_mach->save_state_to(now)) return;
+	const u32 hash = m_mach->state_hash();
+	const std::vector<u32> px(m_mach->frame(), m_mach->frame() + size_t(m_mach->width()) * m_mach->height());
+	m_wide->go_on();
+	for (int i = 0; i < 8 && m_wide->frames() < 1; i++) m_mach->run_frame();
+	m_mach->load_state(now);
+	m_mach->show_frame(px);
+	m_abuf.clear();
+	m_mach->take_audio(m_abuf);
+	m_abuf.clear();
+	m_wide->drop_unfinished();
+	if (m_scripted) SDL_Log("picture drawn while paused: %d columns, %s", m_wide->columns(), m_mach->state_hash() == hash ? "the game state as it was" : "the game state is NOT as it was");
+}
+
 // the game's picture now, kept as the newest of two (the frame rate setting blends them)
 void app::keep_picture(bool ran)
 {
 	update_wide();
+	if (!ran) draw_still_wide();
 	if (m_wide_wait > 0 && m_wide && m_wide->frames() < 1 && !m_pic[m_pic_cur].empty())
 	{
 		m_wide_wait -= ran;

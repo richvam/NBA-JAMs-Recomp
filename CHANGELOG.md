@@ -219,6 +219,7 @@ Sections, in this order: **Added**, **Changed**, **Fixed**, **Online**, **Known 
 - The README files describe the menus and the pause menu first; the F-keys are shortcuts.
 
 ### Fixed
+- Changing the picture shape (F7) or the court view ([ and ]) while a game or a replay is paused shows the new picture at once. Before, Widescreen and Full court appeared only when play went on.
 - Fantasy draft (T.E. and SE): the button presses of team select could take the first player before the draft was even seen.
 - Fantasy draft and Panel info on Special Edition: many players had another player's name in the text (the face, the ratings and the player on court were right), because SE has its own list, with Jordan, O'Neal, Lewis, Laimbeer and Petrovic.
 - Menus: the mouse wheel scrolls the box under the pointer (it scrolled the one last used), the small arrows of a box can be clicked, a click on < or > of a setting goes the way it points, sliders follow the mouse and a finger, and long texts can be read to the end with the keys or a controller.
